@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV wall · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--muted:#B9BCD6}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#000;color:var(--shell);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+  body.idle-cursor{cursor:none}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  .slide{position:absolute;inset:0;opacity:0;transition:opacity 1.2s ease;overflow:hidden;background:#000}
+  .slide.on{opacity:1}
+  .back{position:absolute;inset:-6%;background:center/cover no-repeat;filter:blur(48px) brightness(.42) saturate(1.2)}
+  .slide img,.slide video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .slide.on img{animation:drift var(--dur,8s) linear forwards}
+  @keyframes drift{from{transform:scale(1)}to{transform:scale(1.045)}}
+  @media (prefers-reduced-motion:reduce){.slide.on img{animation:none}.slide{transition:none}}
+  .cap{position:absolute;left:4vw;bottom:4.5vh;max-width:58vw;padding:1.4vh 1.6vw;border-radius:1.2vw;background:linear-gradient(90deg,rgba(18,23,48,.82),rgba(18,23,48,.55));opacity:0;transform:translateY(1vh);transition:opacity .8s ease .5s,transform .8s ease .5s}
+  .slide.on .cap{opacity:1;transform:none}
+  .cap .who{font-family:Georgia,serif;font-size:2.4vw;line-height:1.15}
+  .cap .ev{display:inline-block;margin-left:.8vw;padding:.2vh .7vw;border-radius:999px;background:var(--marigold);color:var(--ink);font:800 1vw/1.6 system-ui,sans-serif;letter-spacing:.08vw;vertical-align:middle;text-transform:uppercase}
+  .cap .note{margin-top:.6vh;font-family:Georgia,serif;font-style:italic;font-size:1.5vw;color:#E9E2D4}
+  .corner{position:absolute;right:2.4vw;bottom:3.2vh;display:flex;align-items:center;gap:1vw;padding:1vw;border-radius:1.2vw;background:rgba(18,23,48,.86);z-index:5;transition:opacity .4s}
+  .corner.off{opacity:0}
+  .corner .qr{width:8.5vw;height:8.5vw;min-width:84px;min-height:84px;background:var(--shell);border-radius:.6vw;padding:.35vw}
+  .corner .qr svg{width:100%;height:100%;display:block}
+  .corner .t{font-size:1.05vw;line-height:1.4;color:var(--muted);max-width:14vw}
+  .corner .t b{display:block;font-family:Georgia,serif;font-size:1.5vw;color:var(--shell);font-weight:600}
+  .idle{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vh;background:var(--ink);text-align:center;padding:4vw;z-index:4;transition:opacity .8s}
+  .idle.off{opacity:0;pointer-events:none}
+  .idle .k{font-family:Georgia,serif;font-size:1.8vw;color:var(--marigold)}
+  .idle h1{margin:0;font-family:Georgia,serif;font-size:4.4vw;font-weight:600;line-height:1.05}
+  .idle .codes{display:flex;gap:4vw;margin-top:1vh}
+  .idle .code{display:flex;flex-direction:column;align-items:center;gap:1.2vh;font-size:1.4vw}
+  .idle .code .qr{width:min(18vw,34vh);height:min(18vw,34vh);background:var(--shell);border-radius:1vw;padding:.7vw}
+  .idle .code .qr svg{width:100%;height:100%;display:block}
+  .idle .code b{color:var(--marigold);letter-spacing:.2vw;font-size:1.1vw}
+  .idle .hint{color:var(--muted);font-size:1.15vw}
+  .paused{position:absolute;top:3vh;right:2.4vw;padding:.6vh 1vw;border-radius:.8vw;background:rgba(18,23,48,.86);font:700 1vw/1.4 system-ui,sans-serif;z-index:6;display:none}
+  .paused.show{display:block}
+  .help{position:absolute;top:3vh;left:2.4vw;padding:1vh 1.2vw;border-radius:.8vw;background:rgba(18,23,48,.86);font-size:1vw;line-height:1.7;z-index:6;opacity:0;transition:opacity .4s;pointer-events:none}
+  .help.show{opacity:1}
+  kbd{display:inline-block;padding:0 .4vw;border-radius:.3vw;background:var(--dusk);font:700 .9vw/1.5 system-ui,sans-serif}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div class="idle" id="idle">
+  <div class="k" id="couple"></div>
+  <h1>Photos appear here as guests send them</h1>
+  <div class="codes">
+    <div class="code"><b>1 · JOIN WI-FI</b><div class="qr" id="qrWifiBig" role="img" aria-label="QR code to join the Wi-Fi"></div><span id="ssidBig"></span></div>
+    <div class="code"><b>2 · OPEN &amp; SEND</b><div class="qr" id="qrUrlBig" role="img" aria-label="QR code to open the send page"></div><span id="urlBig">Looking for the network…</span></div>
+  </div>
+  <div class="hint" id="idleHint">Approve photos on the laptop’s review screen to start the show.</div>
+</div>
+
+<div class="corner off" id="corner">
+  <div class="qr" id="qrUrl" role="img" aria-label="QR code to send photos"></div>
+  <div class="t"><b>Send yours</b><span id="cornerWifi"></span><br><span id="cornerUrl"></span></div>
+</div>
+<div class="paused" id="paused">Paused · Space to resume</div>
+<div class="help" id="help"><kbd>F</kbd> full screen · <kbd>Space</kbd> pause · <kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>Q</kbd> show/hide QR</div>
+
+<script src="/vendor/qrcode.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var cfg = { photo: 8, video: 60 };
+  var list = [];          // approved items, oldest approval first
+  var byId = {};
+  var fresh = [];         // ids approved since the wall started: shown next
+  var seen = null;        // ids known at the last poll (null before the first poll)
+  var history = [];       // ids shown, for "previous"
+  var cursor = -1;        // position in `list` for the normal loop
+  var current = null;     // slide on screen: { id, el, timer }
+  var pending = null;     // slide still loading
+  var paused = false, showQr = true;
+
+  // ---- QR codes (same encoding as the join screen)
+  function wifiEscape(s) { return String(s).replace(/([\\;,:"])/g, "\\$1"); }
+  function svgFor(text) {
+    var q = qrcode(0, "M"); q.addData(text); q.make();
+    var n = q.getModuleCount(), m = 2, size = n + m * 2, parts = [];
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) parts.push("M" + (c + m) + " " + (r + m) + "h1v1h-1z");
+    return '<svg viewBox="0 0 ' + size + " " + size + '" shape-rendering="crispEdges" aria-hidden="true"><path fill="#121730" d="' + parts.join("") + '"/></svg>';
+  }
+  var netKey = "";
+  function net() {
+    fetch("/api/net", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (n) {
+      $("couple").textContent = n.couple || "";
+      var key = [n.wifi_name, n.wifi_password, n.guest_url].join("|");
+      if (key === netKey) return;
+      netKey = key;
+      var wifi = "WIFI:T:" + (n.wifi_password ? "WPA" : "nopass") + ";S:" + wifiEscape(n.wifi_name) + ";" + (n.wifi_password ? "P:" + wifiEscape(n.wifi_password) + ";" : "") + ";";
+      $("qrWifiBig").innerHTML = svgFor(wifi);
+      $("ssidBig").textContent = "Wi-Fi: " + n.wifi_name + (n.wifi_password ? " · " + n.wifi_password : "");
+      $("cornerWifi").textContent = "Wi-Fi: " + n.wifi_name;
+      if (n.guest_url) {
+        var short = n.guest_url.replace(/^http:\/\//, "").replace(/\/$/, "");
+        $("qrUrlBig").innerHTML = svgFor(n.guest_url); $("qrUrl").innerHTML = svgFor(n.guest_url);
+        $("urlBig").textContent = short; $("cornerUrl").textContent = short;
+      } else {
+        $("qrUrlBig").innerHTML = ""; $("qrUrl").innerHTML = "";
+        $("urlBig").textContent = "Turn on the hotspot on the laptop"; $("cornerUrl").textContent = "";
+      }
+    }).catch(function () {});
+  }
+
+  // ---- playlist
+  function poll() {
+    fetch("/api/wall", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      cfg.photo = Math.max(3, Number(j.photo_seconds) || 8);
+      cfg.video = Math.max(5, Number(j.video_max_seconds) || 60);
+      list = j.items; byId = {};
+      list.forEach(function (it) { byId[it.id] = it; });
+      if (seen) list.forEach(function (it) { if (!seen[it.id] && fresh.indexOf(it.id) < 0) fresh.push(it.id); });
+      seen = {}; list.forEach(function (it) { seen[it.id] = 1; });
+      fresh = fresh.filter(function (id) { return byId[id]; });
+      $("idle").classList.toggle("off", list.length > 0);
+      $("corner").classList.toggle("off", !list.length || !showQr);
+      // Taken off the wall or rejected on the laptop: leave the screen right away.
+      if (current && !byId[current.id]) { clearTimeout(current.timer); retire(); current = null; next(); }
+      else if (!current && !pending && list.length && !paused) next();
+    }).catch(function () {});
+  }
+
+  function pickNext() {
+    while (fresh.length) { var id = fresh.shift(); if (byId[id]) { cursor = indexIn(id); return byId[id]; } }
+    if (!list.length) return null;
+    cursor = (cursor + 1) % list.length;
+    return list[cursor];
+  }
+  function indexIn(id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return i; return -1; }
+
+  function next() { show(pickNext(), true); }
+  function prev() {
+    if (history.length < 2) return;
+    history.pop();
+    var id = history.pop();
+    if (byId[id]) { cursor = indexIn(id); show(byId[id], true); }
+  }
+
+  // ---- slides
+  var failures = 0;
+  function show(it, remember) {
+    if (current) clearTimeout(current.timer);
+    if (pending) pending.cancel();
+    pending = null;
+    if (!it) { retire(); current = null; return; }
+    var slide = document.createElement("div"); slide.className = "slide";
+    var cap = caption(it);
+    var token = { id: it.id, el: slide, timer: null, cancelled: false };
+    token.cancel = function () {
+      token.cancelled = true;
+      var v = slide.querySelector("video") || token.video;
+      if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+    };
+    pending = token;
+    function ready() {
+      if (token.cancelled) return;
+      pending = null;
+      failures = 0;
+      $("stage").appendChild(slide);
+      void slide.offsetWidth;  // start the fade from 0
+      retire();
+      slide.classList.add("on");
+      current = token;
+      if (remember) { history.push(it.id); if (history.length > 50) history.shift(); }
+      if (it.kind !== "video" && !paused) token.timer = setTimeout(next, cfg.photo * 1000);
+    }
+    function skip() {
+      if (token.cancelled) return;
+      pending = null;
+      failures += 1;
+      if (failures > list.length) { failures = 0; token.timer = setTimeout(next, 5000); return; }
+      setTimeout(next, 50);
+    }
+    if (it.kind === "video") {
+      var v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = "auto"; v.src = it.url;
+      token.video = v;
+      var started = false;
+      v.addEventListener("canplay", function () { if (started) return; started = true; slide.appendChild(v); slide.appendChild(cap); ready(); v.play().catch(function () {}); token.timer = setTimeout(function () { if (current === token) next(); }, cfg.video * 1000); });
+      v.addEventListener("ended", function () { if (current === token && !paused) next(); });
+      v.addEventListener("error", function () { if (!started) skip(); else if (current === token) next(); });
+    } else {
+      var img = new Image();
+      img.decoding = "async"; img.alt = "";
+      img.onload = function () {
+        var back = document.createElement("div"); back.className = "back"; back.style.backgroundImage = "url(" + it.url + ")";
+        slide.style.setProperty("--dur", (cfg.photo + 1.5) + "s");
+        slide.appendChild(back); slide.appendChild(img); slide.appendChild(cap); ready();
+      };
+      img.onerror = skip;  // e.g. HEIC on Windows: skip quietly
+      img.src = it.url;
+    }
+  }
+
+  function retire() {
+    var old = Array.prototype.slice.call($("stage").querySelectorAll(".slide.on"));
+    old.forEach(function (s) {
+      s.classList.remove("on");
+      setTimeout(function () {
+        var v = s.querySelector("video"); if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+        if (s.parentNode) s.parentNode.removeChild(s);
+      }, 1400);
+    });
+  }
+
+  function caption(it) {
+    var cap = document.createElement("div"); cap.className = "cap";
+    if (!it.guest && !it.event && !it.note) { cap.style.display = "none"; return cap; }
+    var who = document.createElement("div"); who.className = "who"; who.textContent = it.guest || "A guest";
+    if (it.event) { var ev = document.createElement("span"); ev.className = "ev"; ev.textContent = it.event; who.appendChild(ev); }
+    cap.appendChild(who);
+    if (it.note) { var n = document.createElement("div"); n.className = "note"; n.textContent = "“" + it.note + "”"; cap.appendChild(n); }
+    return cap;
+  }
+
+  // ---- controls
+  function togglePause() {
+    paused = !paused;
+    $("paused").classList.toggle("show", paused);
+    if (!current) { if (!paused) next(); return; }
+    var v = current.el.querySelector("video");
+    if (paused) { clearTimeout(current.timer); if (v) v.pause(); }
+    else if (v) v.play().catch(function () {});
+    else current.timer = setTimeout(next, 2000);
+  }
+  function fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    else document.documentElement.requestFullscreen().catch(function () {});
+  }
+  document.addEventListener("keydown", function (e) {
+    var k = e.key.toLowerCase();
+    if (k === " ") togglePause();
+    else if (k === "arrowright") { if (paused) togglePause(); next(); }
+    else if (k === "arrowleft") { if (paused) togglePause(); prev(); }
+    else if (k === "f") fullscreen();
+    else if (k === "q") { showQr = !showQr; $("corner").classList.toggle("off", !list.length || !showQr); }
+    else return;
+    e.preventDefault();
+  });
+  document.addEventListener("dblclick", fullscreen);
+  var idleTimer = null;
+  document.addEventListener("mousemove", function () {
+    document.body.classList.remove("idle-cursor"); $("help").classList.add("show");
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () { document.body.classList.add("idle-cursor"); $("help").classList.remove("show"); }, 2500);
+  });
+
+  net(); poll();
+  setInterval(poll, 3000);
+  setInterval(net, 30000);
+})();
+</script>
+</body>
+</html>

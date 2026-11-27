@@ -69,7 +69,18 @@ class ServerTest(unittest.TestCase):
         return last
 
     def sidecars(self):
-        return [m for m in self.store.list_review()]
+        return self.store.arrivals()
+
+    def upload(self, blob=None, name="IMG_9.jpg", guest="Riya", **kw):
+        """Send one file; return its id (SHA-256)."""
+        blob = blob if blob is not None else os.urandom(4096)
+        uid = "u" + hashlib.sha256(blob).hexdigest()[:20]
+        self.assertEqual(self.send_all(uid, blob, name=name, guest=guest, **kw)["status"], "done")
+        return hashlib.sha256(blob).hexdigest()
+
+    def move(self, ids, to, ctype="application/json"):
+        body = json.dumps({"ids": ids, "to": to}).encode()
+        return self.req("POST", "/api/items/move", body=body, headers={"Content-Type": ctype})
 
     # -- tests
     def test_chunked_upload_lands_in_review_with_metadata(self):
@@ -147,12 +158,17 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([r["status"] for r in results], ["done", "done"])
 
     def test_guest_cannot_see_laptop_pages(self):
+        sha = self.upload()
         self.as_guest()
-        for path in ("/api/review", "/api/net", "/share", "/check"):
+        for path in ("/api/review", "/api/net", "/share", "/check", "/review", "/wall",
+                     "/api/items", "/api/items?status=approved", "/api/wall", "/media/" + sha):
             st, _ = self.req("GET", path)
             self.assertEqual(st, 404, path)
         st, body = self.req("POST", "/api/open-folder")
         self.assertEqual(st, 404)
+        st, body = self.move([sha], "approved")
+        self.assertEqual(st, 404)
+        self.assertEqual(self.store.list("review")[0]["status"], "review")
         st, body = self.req("GET", "/")
         self.assertEqual(st, 200)
         self.assertIn(b"Who\xe2\x80\x99s sending?", body)
@@ -162,6 +178,8 @@ class ServerTest(unittest.TestCase):
 
     def test_laptop_gets_check_page_and_review_list(self):
         st, body = self.req("GET", "/")
+        self.assertIn(b"<title>Review", body)
+        st, body = self.req("GET", "/check")
         self.assertIn(b"Phone test", body)
         st, net = self.req("GET", "/api/net")
         self.assertEqual(st, 200)
@@ -172,6 +190,132 @@ class ServerTest(unittest.TestCase):
         self.assertIn("items", rv)
         st, js = self.req("GET", "/vendor/qrcode.js")
         self.assertEqual(st, 200)
+        for page, marker in (("/review", b"<title>Review"), ("/wall", b"<title>TV wall")):
+            st, body = self.req("GET", page)
+            self.assertEqual(st, 200, page)
+            self.assertIn(marker, body)
+
+    # -- stage 2: review, library, wall, media
+    def test_approve_moves_to_event_folder_and_shows_on_wall(self):
+        blob = os.urandom(70000)
+        sha = self.upload(blob, name="wall.jpg")
+        st, body = self.move([sha], "approved")
+        self.assertEqual(st, 200)
+        self.assertEqual(body["moved"], [sha])
+        path = self.store.path_of(sha)
+        self.assertEqual(os.path.dirname(path), os.path.join(self.store.library, "Haldi"))
+        with open(path + ".json", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        self.assertEqual(meta["status"], "approved")
+        self.assertTrue(meta["approved_at"])
+        self.assertFalse(any(n.startswith(os.path.basename(path)) for n in os.listdir(self.store.review)))
+        st, wall = self.req("GET", "/api/wall")
+        self.assertIn(sha, [i["id"] for i in wall["items"]])
+        item = [i for i in wall["items"] if i["id"] == sha][0]
+        self.assertEqual((item["kind"], item["guest"], item["event"]), ("photo", "Riya", "Haldi"))
+        self.assertEqual(wall["photo_seconds"], 8)
+        st, data = self.req("GET", item["url"])
+        self.assertEqual((st, data), (200, blob))
+
+    def test_reject_then_restore_round_trip(self):
+        sha = self.upload()
+        self.assertEqual(self.move([sha], "rejected")[1]["moved"], [sha])
+        self.assertTrue(self.store.path_of(sha).startswith(self.store.rejected))
+        st, wall = self.req("GET", "/api/wall")
+        self.assertNotIn(sha, [i["id"] for i in wall["items"]])
+        st, rej = self.req("GET", "/api/items?status=rejected")
+        self.assertIn(sha, [i["id"] for i in rej["items"]])
+        self.assertEqual(self.move([sha], "review")[1]["moved"], [sha])
+        self.assertEqual(os.path.dirname(self.store.path_of(sha)), self.store.review)
+        st, rv = self.req("GET", "/api/items?status=review")
+        self.assertIn(sha, [i["id"] for i in rv["items"]])
+        self.assertEqual(sum(rv["counts"].values()), len(self.store.items))
+
+    def test_move_validates_input(self):
+        sha = self.upload()
+        st, body = self.move([sha], "approved", ctype="text/plain")  # cross-site form posts
+        self.assertEqual(st, 400)
+        st, body = self.move([sha], "deleted")
+        self.assertEqual(st, 400)
+        st, body = self.move(["../../etc"], "approved")
+        self.assertEqual(st, 400)
+        st, body = self.move(["0" * 64], "approved")
+        self.assertEqual((st, body["missing"]), (200, ["0" * 64]))
+        st, body = self.req("GET", "/api/items?status=nope")
+        self.assertEqual(st, 400)
+
+    def test_resend_of_approved_photo_is_duplicate(self):
+        blob = os.urandom(50000)
+        sha = self.upload(blob)
+        self.move([sha], "approved")
+        res = self.send_all("resend-approved-01", blob, name="again.jpg")
+        self.assertEqual(res["status"], "duplicate")
+        self.assertEqual(self.store.counts()["review"], len(self.store.list("review")))
+
+    def test_same_photo_twice_at_once_saved_once(self):
+        blob = os.urandom(3 * 1024 * 1024)
+        results = [None, None]
+
+        def go(i):
+            results[i] = self.send_all("twin-upload-%02d" % i, blob, step=262144, name="twin.jpg")
+        threads = [threading.Thread(target=go, args=(i,)) for i in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(sorted(r["status"] for r in results), ["done", "duplicate"])
+
+    def test_same_name_same_second_does_not_overwrite(self):
+        blobs = [os.urandom(5000), os.urandom(5001)]
+        ids = [self.upload(b, name="image.jpg", guest="") for b in blobs]
+        paths = [self.store.path_of(i) for i in ids]
+        self.assertNotEqual(paths[0], paths[1])
+        for p, b in zip(paths, blobs):
+            with open(p, "rb") as fh:
+                self.assertEqual(fh.read(), b)
+
+    def test_event_folder_is_sanitised(self):
+        sha = self.upload()
+        self.store.items[sha]["meta"]["event"] = "../../outside"
+        self.move([sha], "approved")
+        path = self.store.path_of(sha)
+        self.assertTrue(os.path.abspath(path).startswith(self.store.library + os.sep))
+        self.assertEqual(app.folder_name(""), "Unsorted")
+        self.assertEqual(app.folder_name("con"), "_con")
+        self.assertEqual(app.folder_name("Bou Bhaat"), "Bou Bhaat")
+
+    def test_media_range_requests(self):
+        blob = bytes(range(256)) * 40  # 10240 bytes
+        sha = self.upload(blob, name="clip.mp4")
+        url = "/media/" + sha
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", url, headers={"Range": "bytes=100-199"})
+        r = c.getresponse()
+        self.assertEqual(r.status, 206)
+        self.assertEqual(r.getheader("Content-Range"), "bytes 100-199/10240")
+        self.assertEqual(r.getheader("Content-Type"), "video/mp4")
+        self.assertEqual(r.read(), blob[100:200])
+        c.close()
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", url, headers={"Range": "bytes=-16"})
+        r = c.getresponse()
+        self.assertEqual((r.status, r.read()), (206, blob[-16:]))
+        c.close()
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", url, headers={"Range": "bytes=99999-"})
+        r = c.getresponse()
+        r.read()
+        self.assertEqual(r.status, 416)
+        c.close()
+        st, _ = self.req("GET", "/media/" + "f" * 64)
+        self.assertEqual(st, 404)
+
+    def test_index_rebuilds_from_disk(self):
+        sha = self.upload()
+        self.move([sha], "approved")
+        fresh = app.Store(self.tmp, 1024)
+        self.assertEqual(fresh.items[sha]["meta"]["status"], "approved")
+        self.assertEqual(fresh.counts(), self.store.counts())
 
 
 class HelperTest(unittest.TestCase):

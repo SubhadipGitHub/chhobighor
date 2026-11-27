@@ -5,5 +5,7 @@
   "wifi_password": "change-me",
   "port": 8080,
   "folder": "ChhobighorData",
-  "max_file_mb": 1024
+  "max_file_mb": 1024,
+  "wall_photo_seconds": 8,
+  "wall_video_max_seconds": 60
 }
