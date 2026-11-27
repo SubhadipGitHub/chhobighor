@@ -1,0 +1,71 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unittest:
+    name: unittest (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }   # minimum supported
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: windows-latest, python: "3.12" }  # the wedding laptop runs Windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Compile check
+        run: python -m py_compile chhobighor.py
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+  offline-guard:
+    name: offline + stdlib guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: No external URLs loaded by web pages
+        run: |
+          if grep -nE '(src|href)=["'"'"']https?://' web/*.html; then
+            echo "::error::web/ pages must not load anything from the internet (the app runs offline)."
+            exit 1
+          fi
+      - name: No third-party imports in the server
+        run: |
+          python - <<'EOF'
+          import ast, sys
+          tree = ast.parse(open("chhobighor.py", encoding="utf-8").read())
+          mods = set()
+          for node in ast.walk(tree):
+              if isinstance(node, ast.Import):
+                  mods.update(a.name.split(".")[0] for a in node.names)
+              elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                  mods.add(node.module.split(".")[0])
+          bad = sorted(m for m in mods if m not in sys.stdlib_module_names)
+          if bad:
+              print("::error::Non-stdlib imports in chhobighor.py: " + ", ".join(bad))
+              sys.exit(1)
+          print("stdlib only:", ", ".join(sorted(mods)))
+          EOF
+      - name: No real config or guest data committed
+        run: |
+          if git ls-files | grep -E '^(config\.json|ChhobighorData/)'; then
+            echo "::error::config.json and ChhobighorData/ must not be committed."
+            exit 1
+          fi

@@ -16,6 +16,14 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 
 `start_windows.bat` and `start_mac.command` are double-click launchers for non-technical users. There is no linter config, no package manager and no build step for the web pages. Git remote: private GitHub repo `SubhadipGitHub/chhobighor`, branch `main`. `.gitignore` excludes `ChhobighorData/`, test data, `config.json` and build output.
 
+## Git workflow (see CONTRIBUTING.md)
+
+- Never commit to `main`. Branch first using `feat/`, `fix/`, `perf/`, `refactor/`, `test/`, `docs/`, `chore/` or `ci/` plus a kebab-case description.
+- Commits use Conventional Commits: `type(scope): summary`, with the reason in the body.
+- Open PRs with `gh pr create` and fill in every section of `.github/pull_request_template.md`, including **How it was validated** with the real test output. Don't tick boxes for checks that weren't done.
+- PRs are squash-merged. A human merges; Claude doesn't merge unless asked.
+- CI runs `.github/workflows/tests.yml` (unit tests plus the offline/stdlib guard). PR review is **manual** for now. The GitHub workflow `.github/workflows/claude-review.yml` is disabled, and no `ANTHROPIC_API_KEY` secret is set. Don't re-enable it unless the user asks. When asked to review, use the local `pr-reviewer` agent (`.claude/agents/pr-reviewer.md`).
+
 ## Hard constraints
 
 - **Python standard library only.** Nothing to pip install, so the app runs on a borrowed laptop with no internet. Do not add third-party dependencies to `chhobighor.py`. PyInstaller is used only by the optional build script.
