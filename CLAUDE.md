@@ -2,7 +2,7 @@
 
 Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. A laptop runs a small web server. Guests' phones join the same Wi-Fi with no internet, scan a QR code on the TV, and upload full-quality photos and videos. The laptop is the hub for collecting, reviewing, displaying and managing everything.
 
-**Current state: stage 5 (`VERSION = "0.5.0"`), the last planned stage.** Built:
+**Current state: `VERSION = "0.6.0"`.** All five planned stages are built, plus laptop import (`/import`). Built:
 - guest uploads (stage 1);
 - review/approve, the event-filed library and the TV wall (stage 2);
 - the Library screen with capture times, moments, favourites, event fixes and album export (stage 3);
@@ -17,7 +17,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (44, about 4 s)
+python -m unittest discover -s tests -v    # all tests (48, about 4 s)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -97,6 +97,8 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - `GET /api/upload/status?id=` returns the bytes already received.
   - A per-upload lock serialises the chunks of one file.
   - An extension outside `ALLOWED_EXT` is recovered from the MIME type via `TYPE_EXT`, because some Android galleries send names with no extension.
+  - `done` and `duplicate` responses include `id` (the SHA-256).
+  - **Laptop import.** `X-Import: 1` counts only when `is_laptop()` is true. It raises the size cap from `max_file_mb` to `IMPORT_MAX` (64 GB) and records `source: "import"` and `device: "Imported on the laptop"` in the sidecar. Guest uploads record `source: "guest"`.
 - **Access control.** `Handler.is_laptop()` treats loopback (`127.0.0.1`, `::1`) as the laptop and everything else as a guest. The same path can serve different pages: `/` is `guest.html` for phones and `review.html` on the laptop. Route tables: `GUEST_FILES`, `LAPTOP_FILES`, `VENDOR_FILES`. Everything except the guest routes is laptop-only, including `/media/*`. The TV wall is a laptop browser window on the HDMI screen, so it counts as the laptop.
 - **Networking.** `local_ipv4s()` collects private IPv4s (socket tricks plus `ipconfig`/`ip`/`ifconfig`) and ranks them. Windows Mobile Hotspot `192.168.137.1` ranks first, then phone-hotspot ranges, then LAN. `network_mode()` labels the result. `start_server()` binds `0.0.0.0` on the first free port from `port` to `port+5`.
 
@@ -119,6 +121,13 @@ Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Pr
   - a full-screen viewer with swipe, prev/next, **Save to phone** (`?dl=1`) and an iOS long-press tip. The phone's back button closes the viewer (via `history.pushState`).
   - It polls `/api/gallery` every 20 s.
 - `guest.html` shows a Gallery button and a "See the wedding gallery" link after sending when `/api/info` says `gallery: true`.
+- `import.html` (`/import`) is the laptop import screen. Files come from a multi-file picker, a `webkitdirectory` folder picker, or drag-and-drop; dropped folders are walked recursively with `webkitGetAsEntry`, and each `File` gets a `chgPath` expando.
+  - Non-media and dot-files are left out and counted.
+  - It uses the same resumable chunked protocol as guests, with 8 MB chunks, 2 parallel workers and an upload id derived from `import|path|size|lastModified`.
+  - `eventFor()` picks the deepest folder name that matches a configured event (case-insensitive), else the chosen event.
+  - With **Straight to the library**, ids reported as `done` are moved to `approved` in batches of 20. Duplicates are left where they are, so an earlier rejection is never overridden.
+  - **Stop** puts in-flight files back in the queue.
+  - "From" is remembered in `localStorage` (`chg-import-from`).
 - `share.html` is the join screen with two QR codes: one for joining the Wi-Fi (from `wifi_name`/`wifi_password`) and one for the guest URL.
 - `check.html` is the network check / phone test page. It shows network mode and IPs, an arrivals table from `/api/review`, and buttons to open the hotspot settings and the folder.
 - Palette tokens are defined on `:root`: `--ink #121730`, `--dusk #242C52`, `--marigold #F2A93B`, `--sindoor #C4402B`, `--shell #F7F1E6`. Headings use a Georgia serif. Touch targets are at least 44 px. Keep this look when adding pages.
@@ -136,6 +145,10 @@ Module-level builders `jpeg_with_exif()` and `mp4_with_creation()` make tiny med
 Update those tests if that copy changes. Helpers: `upload()` returns an item's sha, and `move()` posts to `/api/items/move`. New server behaviour should come with a test in the same style.
 
 For a visual check, run a server on a scratch `--folder`, seed it over HTTP, and screenshot it with headless Edge: `msedge --headless=new --screenshot=... --virtual-time-budget=6000 http://localhost:PORT/review`. Use the GPU (no `--disable-gpu`), or the wall's blur renders wrongly. Headless Edge has a minimum viewport width of 496 px: a 390 px screenshot is a crop, not a phone layout, so check phone pages at about 520 px. Loading `/library` in headless Edge with a long virtual-time budget really runs `thumbs.js` and makes previews.
+
+To test page JavaScript that needs real files (the import page), drive headless Edge over the DevTools protocol from PowerShell. Start Edge with `--remote-debugging-port`, read `/json` for the page's WebSocket URL, and connect with `System.Net.WebSockets.ClientWebSocket`. Then:
+- `Runtime.evaluate` with `awaitPromise` can build `File`s, assign them to an input via `DataTransfer`, and click buttons;
+- `DOM.setFileInputFiles` with a **directory** path on the `webkitdirectory` input gives real `webkitRelativePath` values.
 
 CSS gotchas:
 - `font: 600 14px/1 inherit` is invalid shorthand and the browser drops the whole declaration. Spell out the font family.

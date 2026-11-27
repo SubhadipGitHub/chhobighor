@@ -32,6 +32,15 @@ Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall show
 
 Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR, **F** full screen.
 
+## Importing from the laptop
+
+**Import** in the top bar adds photos and videos that are on (or plugged into) the laptop: a camera's memory card, a phone connected by USB, or the photographer's drive.
+
+- **Choose what to import:** click **Choose photos & videos** or **Choose a folder**, or drag files and whole folders onto the page. Folders are searched all the way down. Anything that isn't a photo or video (documents, RAW files, `Thumbs.db`, hidden files) is left out and counted.
+- **From** is shown as the sender, for example "Photographer" or your names. **Event** is where the photos go. With **Use folder names that match an event** ticked, a photo inside a folder named after one of your events (any capitalisation, at any depth) goes to that event instead.
+- **Straight to the library** (default) puts new photos on the wall and files them by event right away. **To Review first** sends them to the Review screen.
+- Files are copied in and the originals are never touched. Anything already in Chhobighor is skipped, whatever its name. Laptop imports aren't held to the guests' file-size limit. **Stop** halts after the current files; importing the same files again resumes where it stopped.
+
 ## After the event: the Library
 
 **Library** (from the top bar) shows everything approved, grouped into **moments**: photos from the same event taken within `moment_gap_minutes` (default 45) of each other. Switch to **Guests** to see who sent what.
@@ -130,6 +139,7 @@ web/review.html      review and approve screen (laptop only)
 web/library.html     library: moments, guests, favourites, album export, gallery switch (laptop only)
 web/gallery.html     the guests' gallery (phones, when opened)
 web/setup.html       first-run setup and Settings (laptop only)
+web/import.html      import photos and videos from the laptop (laptop only)
 web/thumbs.js        makes small previews in the laptop's browser
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)

@@ -90,11 +90,13 @@ class ServerTest(unittest.TestCase):
         return r.status, (json.loads(data) if "json" in ctype else data)
 
     def chunk(self, uid, offset, total, data, name="IMG_1.jpg", guest="Riya", ftype="", ua=ANDROID_UA,
-              event="Haldi", modified=""):
+              event="Haldi", modified="", imported=False):
         h = {"X-Upload-Id": uid, "X-Offset": str(offset), "X-File-Size": str(total),
              "X-File-Name": quote(name), "X-Guest-Name": quote(guest), "X-Guest-Event": quote(event),
              "X-Guest-Note": quote("Turmeric fight"), "User-Agent": ua,
              "Content-Type": "application/octet-stream", "X-File-Type": ftype, "X-File-Modified": modified}
+        if imported:
+            h["X-Import"] = "1"
         return self.req("POST", "/api/upload", body=data, headers=h)
 
     def send_all(self, uid, blob, step=2 * 1024 * 1024, **kw):
@@ -661,6 +663,55 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(app.validate_config({"events": ["Haldi", "haldi"]})[1])  # case-insensitive duplicate
         self.assertTrue(app.validate_config({"wifi_name": "é" * 17})[1])  # 34 bytes in UTF-8
         self.assertTrue(app.validate_config(["not", "a", "dict"])[1])
+
+    # -- laptop import
+    def test_upload_reports_item_id(self):
+        blob = os.urandom(7000)
+        res = self.send_all("idreport-0001", blob, name="id.jpg")
+        self.assertEqual((res["status"], res["id"]), ("done", hashlib.sha256(blob).hexdigest()))
+        res = self.send_all("idreport-0002", blob, name="id-again.jpg")
+        self.assertEqual((res["status"], res["id"]), ("duplicate", hashlib.sha256(blob).hexdigest()))
+
+    def test_laptop_import_is_marked_and_may_exceed_guest_limit(self):
+        limit = self.store.max_bytes
+        self.store.max_bytes = 1048576  # guests: 1 MB for this test
+        try:
+            blob = os.urandom(2 * 1048576 + 5)
+            st, body = self.chunk("guestbig-0001", 0, len(blob), blob[:1024], name="big.mp4")
+            self.assertEqual(st, 400)  # a guest is held to the limit
+            res = self.send_all("import-big-01", blob, name="DSC_0001.mp4", guest="Photographer",
+                                event="Bibaho", imported=True)
+            self.assertEqual(res["status"], "done")
+            meta = self.store.items[res["id"]]["meta"]
+            self.assertEqual((meta["source"], meta["device"], meta["guest"], meta["event"]),
+                             ("import", "Imported on the laptop", "Photographer", "Bibaho"))
+            self.assertEqual(meta["status"], "review")
+            st, body = self.move([res["id"]], "approved")  # what the Import screen does next
+            self.assertEqual(body["moved"], [res["id"]])
+            self.assertEqual(os.path.basename(os.path.dirname(self.store.path_of(res["id"]))), "Bibaho")
+        finally:
+            self.store.max_bytes = limit
+
+    def test_phone_cannot_claim_to_be_an_import(self):
+        limit = self.store.max_bytes
+        self.store.max_bytes = 1048576
+        try:
+            self.as_guest()
+            blob = os.urandom(2 * 1048576)
+            st, body = self.chunk("fakeimport-01", 0, len(blob), blob[:1024], name="big.mp4", imported=True)
+            self.assertEqual(st, 400)
+            res = self.send_all("fakeimport-02", os.urandom(3000), name="small.jpg", imported=True)
+            meta = self.store.items[res["id"]]["meta"]
+            self.assertEqual(meta["source"], "guest")
+            self.assertTrue(meta["device"].startswith("Android"))
+            self.assertEqual(self.req("GET", "/import")[0], 404)
+        finally:
+            self.store.max_bytes = limit
+
+    def test_import_page_served_on_laptop(self):
+        st, body = self.req("GET", "/import")
+        self.assertEqual(st, 200)
+        self.assertIn(b"<title>Import", body)
 
     def test_index_rebuilds_from_disk(self):
         sha = self.upload()

@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  [hidden]{display:none!important}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 var(--font)}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
+  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  a.btn,button.btn,label.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 var(--font);text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
+  .btn[aria-current=page]{background:var(--dusk);border-color:var(--dusk)}
+  .btn:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  label.btn:focus-within{outline:2px dashed var(--marigold);outline-offset:3px}
+  main{max-width:900px;margin:0 auto;padding:24px 20px 64px;display:flex;flex-direction:column;gap:16px}
+  h1{margin:0;font-size:34px;font-weight:600;line-height:1.15}
+  .sub{margin:6px 0 0;color:var(--muted)}
+  section.card{padding:20px;border-radius:20px;background:var(--card);display:flex;flex-direction:column;gap:12px}
+  section.card h2{margin:0;font-size:18px;display:flex;align-items:center;gap:10px}
+  .num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--dusk);color:var(--marigold);display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:800}
+  .help{margin:0;color:var(--muted);font-size:14px}
+  .drop{min-height:190px;border-radius:18px;border:2px dashed rgba(242,169,59,.55);background:rgba(36,44,82,.45);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px;transition:background .15s,border-color .15s}
+  .drop.over{background:rgba(242,169,59,.12);border-color:var(--marigold)}
+  .drop strong{font-size:18px}
+  .drop .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .summary{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+  .pill{padding:4px 12px;border-radius:999px;background:var(--dusk)}
+  .pill.warn{color:#FFD7A0}
+  label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
+  input[type=text],select{height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.22);background:var(--ink);color:var(--shell);font:16px var(--font)}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .check{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--soft)}
+  .check input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--marigold);flex:none}
+  .dest{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+  .dest label{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;border:2px solid rgba(247,241,230,.12);cursor:pointer}
+  .dest label:has(input:checked){border-color:var(--marigold)}
+  .dest input{accent-color:var(--marigold);width:18px;height:18px;margin:2px 0 0;flex:none}
+  .dest b{display:block}
+  .dest span{font-size:13px;color:var(--muted)}
+  .track{height:10px;border-radius:10px;background:var(--dusk);overflow:hidden}
+  .track i{display:block;height:100%;width:0;background:var(--marigold);transition:width .3s}
+  .track i.done{background:var(--ok)}
+  .stats{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--soft)}
+  .stats b{color:var(--shell)}
+  .now{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fails{margin:0;padding-left:18px;color:#FFB3A6;font-size:13px;max-height:160px;overflow:auto}
+  .actions{display:flex;flex-wrap:wrap;gap:8px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+  </div>
+  <nav aria-label="Laptop screens">
+    <a class="btn" href="/review">Review</a>
+    <a class="btn" href="/library">Library</a>
+    <a class="btn" href="/import" aria-current="page">Import</a>
+    <a class="btn" href="/check">Network check</a>
+    <a class="btn" href="/setup">Settings</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
+  </nav>
+</header>
+
+<main>
+  <div>
+    <h1 class="serif">Import</h1>
+    <p class="sub">Add photos and videos from this laptop: your camera’s memory card, a phone plugged in by USB, or the photographer’s drive. Files are copied in; the originals are not touched. Anything already in Chhobighor is skipped.</p>
+  </div>
+
+  <section class="card" aria-labelledby="h1">
+    <h2 id="h1"><span class="num">1</span>Choose what to import</h2>
+    <div class="drop" id="drop">
+      <strong>Drop photos, videos or whole folders here</strong>
+      <div class="row">
+        <label class="btn">Choose photos &amp; videos<input class="sr" type="file" id="pickFiles" multiple accept="image/*,video/*,.heic,.heif,.mov,.3gp"></label>
+        <label class="btn">Choose a folder<input class="sr" type="file" id="pickFolder" webkitdirectory multiple></label>
+      </div>
+      <span class="help">Folders are searched inside too. Other files (documents, RAW, sidecars) are left out.</span>
+    </div>
+    <div class="summary" id="summary" aria-live="polite"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h2">
+    <h2 id="h2"><span class="num">2</span>Details</h2>
+    <div class="grid2">
+      <label class="f">From (shown as the sender)
+        <input type="text" id="from" maxlength="40" placeholder="e.g. Photographer, or your names">
+      </label>
+      <label class="f">Event
+        <select id="event"></select>
+      </label>
+    </div>
+    <label class="check"><input type="checkbox" id="useFolders" checked>
+      <span>Use folder names that match an event. For example, photos in a folder called “Haldi” go to Haldi, whatever is picked above.</span></label>
+    <div class="dest" role="radiogroup" aria-label="Where imported photos go">
+      <label><input type="radio" name="dest" value="approved" checked><span><b>Straight to the library</b><span>Shown on the TV wall and filed by event right away.</span></span></label>
+      <label><input type="radio" name="dest" value="review"><span><b>To Review first</b><span>Check them on the Review screen before they reach the TV.</span></span></label>
+    </div>
+    <div class="actions">
+      <button class="btn primary" type="button" id="start" disabled>Import</button>
+      <button class="btn" type="button" id="clear" disabled>Clear selection</button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h3" id="progressCard" hidden>
+    <h2 id="h3"><span class="num">3</span><span id="pTitle">Importing…</span></h2>
+    <div class="track"><i id="bar"></i></div>
+    <div class="stats" aria-live="polite">
+      <span><b id="sDone">0</b> of <b id="sTotal">0</b></span>
+      <span id="sBytes"></span>
+      <span id="sSpeed"></span>
+      <span>Added <b id="sAdded">0</b></span>
+      <span>Already there <b id="sDup">0</b></span>
+      <span>Failed <b id="sFail">0</b></span>
+    </div>
+    <div class="now" id="now"></div>
+    <ol class="fails" id="fails" hidden></ol>
+    <div class="actions">
+      <button class="btn" type="button" id="stop">Stop</button>
+      <a class="btn primary" id="toLibrary" href="/library" hidden>Open Library</a>
+      <a class="btn" id="toReview" href="/review" hidden>Open Review</a>
+      <button class="btn" type="button" id="again" hidden>Import more</button>
+    </div>
+    <p class="help" id="resumeHint" hidden>Stopped files resume where they left off if you import them again.</p>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var MEDIA = /\.(jpe?g|png|heic|heif|webp|gif|mp4|mov|m4v|3gp|webm)$/i;
+  var CHUNK = 8 * 1024 * 1024, WORKERS = 2;
+  var events = [], picked = [], skipped = 0, running = false, stopping = false;
+
+  // ---- setup
+  try { $("from").value = localStorage.getItem("chg-import-from") || ""; } catch (e) {}
+  fetch("/api/config", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    events = j.config.events || [];
+    var sel = $("event"); sel.innerHTML = "";
+    events.concat([""]).forEach(function (e) { var o = document.createElement("option"); o.value = e; o.textContent = e || "Unsorted (no event)"; sel.appendChild(o); });
+  }).catch(function () {});
+
+  function fmtSize(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  function pathOf(f) { return f.chgPath || f.webkitRelativePath || f.name; }
+
+  // ---- choosing
+  function add(files) {
+    if (running) return;
+    var seen = {};
+    picked.forEach(function (f) { seen[pathOf(f) + "|" + f.size] = 1; });
+    files.forEach(function (f) {
+      var name = f.name || "";
+      if (name.charAt(0) === "." || !MEDIA.test(name)) { skipped++; return; }
+      var key = pathOf(f) + "|" + f.size;
+      if (seen[key]) return;
+      seen[key] = 1; picked.push(f);
+    });
+    summary();
+  }
+  function summary() {
+    var box = $("summary"); box.innerHTML = "";
+    var photos = picked.filter(function (f) { return !/\.(mp4|mov|m4v|3gp|webm)$/i.test(f.name); }).length;
+    var bytes = picked.reduce(function (n, f) { return n + f.size; }, 0);
+    if (picked.length) {
+      [plural(photos, "photo"), plural(picked.length - photos, "video"), fmtSize(bytes)].forEach(function (t) {
+        var p = document.createElement("span"); p.className = "pill"; p.textContent = t; box.appendChild(p);
+      });
+    }
+    if (skipped) { var s = document.createElement("span"); s.className = "pill warn"; s.textContent = plural(skipped, "other file") + " left out"; box.appendChild(s); }
+    $("start").disabled = !picked.length || running;
+    $("clear").disabled = (!picked.length && !skipped) || running;
+    $("start").textContent = picked.length ? "Import " + plural(picked.length, "file") : "Import";
+  }
+  $("pickFiles").addEventListener("change", function () { add(Array.prototype.slice.call(this.files)); this.value = ""; });
+  $("pickFolder").addEventListener("change", function () { add(Array.prototype.slice.call(this.files)); this.value = ""; });
+  $("clear").addEventListener("click", function () { picked = []; skipped = 0; summary(); });
+
+  // Drag and drop, including folders (walked recursively).
+  var drop = $("drop");
+  ["dragenter", "dragover"].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (t) { drop.addEventListener(t, function () { drop.classList.remove("over"); }); });
+  document.addEventListener("dragover", function (e) { e.preventDefault(); });
+  document.addEventListener("drop", function (e) { e.preventDefault(); });
+  drop.addEventListener("drop", function (e) {
+    e.preventDefault();
+    var items = e.dataTransfer.items, entries = [];
+    if (items && items.length && items[0].webkitGetAsEntry) {
+      for (var i = 0; i < items.length; i++) { var en = items[i].webkitGetAsEntry(); if (en) entries.push(en); }
+      $("summary").textContent = "Reading folders…";
+      Promise.all(entries.map(walk)).then(function (lists) { add([].concat.apply([], lists)); });
+    } else {
+      add(Array.prototype.slice.call(e.dataTransfer.files));
+    }
+  });
+  function walk(entry) {
+    if (entry.isFile) {
+      return new Promise(function (resolve) {
+        entry.file(function (f) { f.chgPath = entry.fullPath.replace(/^\//, ""); resolve([f]); }, function () { resolve([]); });
+      });
+    }
+    if (!entry.isDirectory) return Promise.resolve([]);
+    var reader = entry.createReader(), all = [];
+    return new Promise(function (resolve) {
+      (function more() {  // readEntries returns batches; keep reading until empty
+        reader.readEntries(function (batch) {
+          if (!batch.length) return Promise.all(all.map(walk)).then(function (l) { resolve([].concat.apply([], l)); });
+          all = all.concat(Array.prototype.slice.call(batch)); more();
+        }, function () { resolve([]); });
+      })();
+    });
+  }
+
+  // ---- event for a file: the deepest folder whose name is an event, else the chosen one
+  function eventFor(f) {
+    if ($("useFolders").checked) {
+      var parts = pathOf(f).split("/").slice(0, -1);
+      for (var i = parts.length - 1; i >= 0; i--) {
+        for (var k = 0; k < events.length; k++) if (events[k].toLowerCase() === parts[i].trim().toLowerCase()) return events[k];
+      }
+    }
+    return $("event").value;
+  }
+
+  // ---- uploading (same resumable protocol as guests' phones, marked as a laptop import)
+  function fnv(str, seed) {
+    var h = seed >>> 0;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return ("00000000" + h.toString(16)).slice(-8);
+  }
+  function uploadId(f) {
+    var key = "import|" + pathOf(f) + "|" + f.size + "|" + (f.lastModified || 0);
+    return "i" + fnv(key, 2166136261) + fnv(key, 3323198485) + f.size.toString(16);
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  var st;
+  function sendFile(f) {
+    var id = uploadId(f), from = $("from").value.trim(), ev = eventFor(f), tries = 0, counted = 0;
+    function chunk(offset) {
+      var end = Math.min(offset + CHUNK, f.size);
+      return fetch("/api/upload", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream", "X-Import": "1", "X-Upload-Id": id,
+          "X-Offset": String(offset), "X-File-Size": String(f.size), "X-File-Name": encodeURIComponent(f.name),
+          "X-File-Type": f.type || "", "X-File-Modified": String(f.lastModified || ""),
+          "X-Guest-Name": encodeURIComponent(from), "X-Guest-Event": encodeURIComponent(ev)
+        },
+        body: f.slice(offset, end)
+      }).then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); });
+    }
+    function progress(got) { st.bytesDone += got - counted; counted = got; }
+    function step(offset) {
+      if (stopping) return Promise.resolve("stopped");
+      return chunk(offset).then(function (res) {
+        if (res.code === 409) { progress(res.body.received || 0); return step(res.body.received || 0); }
+        if (res.code >= 400) { var e = new Error(res.body.error || "Refused"); e.fatal = true; throw e; }
+        tries = 0;
+        var got = res.body.received || 0; progress(got);
+        if (res.body.status === "done" || res.body.status === "duplicate") return res.body;
+        return step(got);
+      }).catch(function (err) {
+        if (err.fatal || ++tries > 5) throw err;
+        return sleep(600 * tries).then(function () { return step(offset); });
+      });
+    }
+    return fetch("/api/upload/status?id=" + id, { cache: "no-store" }).then(function (r) { return r.json(); })
+      .then(function (j) { progress(j.received || 0); return step(j.received || 0); }, function () { return step(0); })
+      .then(function (body) {
+        if (body === "stopped") { st.bytesDone -= counted; return "stopped"; }
+        st.done++;
+        if (body.status === "done") { st.added++; st.newIds.push(body.id); }
+        else st.dup++;
+      }, function (err) {
+        st.done++; st.failed++; st.bytesDone += f.size - counted;
+        var li = document.createElement("li"); li.textContent = pathOf(f) + ": " + (err.message || "failed"); $("fails").appendChild(li); $("fails").hidden = false;
+      });
+  }
+
+  // Approve newly added files in batches, so they reach the library and the wall as the import runs.
+  function flush(all) {
+    if (st.dest !== "approved" || !st.newIds.length || (!all && st.newIds.length < 20)) return Promise.resolve();
+    var ids = st.newIds.splice(0, st.newIds.length);
+    return fetch("/api/items/move", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: ids, to: "approved" }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j.failed && j.failed.length) st.newIds = st.newIds.concat(j.failed); })
+      .catch(function () { st.newIds = ids.concat(st.newIds); });
+  }
+
+  function render() {
+    var pct = st.bytesTotal ? Math.min(100, st.bytesDone * 100 / st.bytesTotal) : 100;
+    $("bar").style.width = pct.toFixed(1) + "%";
+    $("sDone").textContent = st.done; $("sTotal").textContent = st.total;
+    $("sBytes").textContent = fmtSize(Math.max(0, st.bytesDone)) + " of " + fmtSize(st.bytesTotal);
+    var secs = (Date.now() - st.started) / 1000;
+    $("sSpeed").textContent = secs > 2 && st.bytesDone > 0 ? (st.bytesDone / 1048576 / secs).toFixed(0) + " MB/s" : "";
+    $("sAdded").textContent = st.added; $("sDup").textContent = st.dup; $("sFail").textContent = st.failed;
+  }
+
+  $("start").addEventListener("click", function () {
+    if (!picked.length || running) return;
+    try { localStorage.setItem("chg-import-from", $("from").value.trim()); } catch (e) {}
+    var queue = picked.slice();
+    st = { total: queue.length, done: 0, added: 0, dup: 0, failed: 0, newIds: [], started: Date.now(),
+           bytesTotal: queue.reduce(function (n, f) { return n + f.size; }, 0), bytesDone: 0,
+           dest: document.querySelector("input[name=dest]:checked").value };
+    running = true; stopping = false;
+    $("progressCard").hidden = false; $("fails").innerHTML = ""; $("fails").hidden = true;
+    ["toLibrary", "toReview", "again", "resumeHint"].forEach(function (id) { $(id).hidden = true; });
+    $("stop").hidden = false; $("stop").disabled = false; $("bar").classList.remove("done");
+    $("pTitle").textContent = "Importing…"; summary();
+    $("progressCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    var ticker = setInterval(render, 400);
+    function worker() {
+      if (stopping || !queue.length) return Promise.resolve();
+      var f = queue.shift();
+      $("now").textContent = "Now: " + pathOf(f) + " (" + fmtSize(f.size) + ")";
+      return sendFile(f).then(function (r) { if (r === "stopped") queue.unshift(f); return flush(false); }).then(worker);
+    }
+    var pool = [];
+    for (var w = 0; w < WORKERS; w++) pool.push(worker());
+    Promise.all(pool).then(function () { return flush(true); }).then(function () {
+      clearInterval(ticker); running = false; render();
+      var stopped = stopping && st.done < st.total;
+      $("pTitle").textContent = stopped ? "Stopped" : "Import finished";
+      $("bar").classList.toggle("done", !stopped);
+      $("now").textContent = stopped
+        ? plural(st.done, "file") + " done before stopping; " + plural(st.total - st.done, "file") + " not imported."
+        : plural(st.added, "new file") + " added" + (st.dest === "approved" ? " to the library" : " to Review") +
+          (st.dup ? ", " + plural(st.dup, "file") + " already there" : "") + (st.failed ? ", " + st.failed + " failed (see below)" : "") + ".";
+      $("stop").hidden = true; $("again").hidden = false; $("resumeHint").hidden = !stopped;
+      $(st.dest === "approved" ? "toLibrary" : "toReview").hidden = false;
+      picked = stopped ? queue : []; skipped = 0; summary();
+    });
+  });
+  $("stop").addEventListener("click", function () { stopping = true; $("stop").disabled = true; $("pTitle").textContent = "Stopping after the current files…"; });
+  $("again").addEventListener("click", function () { $("progressCard").hidden = true; window.scrollTo({ top: 0, behavior: "smooth" }); });
+  window.addEventListener("beforeunload", function (e) { if (running) { e.preventDefault(); e.returnValue = ""; } });
+  summary();
+})();
+</script>
+</body>
+</html>
