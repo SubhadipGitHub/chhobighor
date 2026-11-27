@@ -64,6 +64,7 @@
   .pcard{position:absolute;left:50%;top:44%;background:#FBF8F1;padding:1vw 1vw 0;border-radius:.25vw;box-shadow:0 2.4vh 6vh rgba(0,0,0,.6);transform:translate(-50%,-50%) rotate(var(--rot,0deg)) scale(.97);transition:transform 1.2s ease}
   .slide.on .pcard{transform:translate(-50%,-50%) rotate(var(--rot,0deg)) scale(1)}
   .slide .pcard img,.slide .pcard video{position:static;display:block;width:var(--w);height:var(--h);object-fit:cover;animation:none}
+  body.no-captions .cap,body.no-captions .pcap > *{display:none}
   .pcap{min-height:9.5vh;padding:1vh .3vw 1.2vh;color:#2A2F45;display:flex;flex-direction:column;justify-content:center;gap:.3vh}
   .pcap b{font:italic 400 2.1vw/1.15 Georgia,serif}
   .pcap span{font:700 .95vw/1.3 system-ui,sans-serif;letter-spacing:.12vw;text-transform:uppercase;color:#7A6F66}
@@ -119,7 +120,7 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var cfg = { photo: 8, video: 60, frame: "none", collageEvery: 0 };
+  var cfg = { photo: 8, video: 60, frame: "none", collageEvery: 0, captions: true };
   var list = [];          // approved items, oldest approval first
   var byId = {};
   var fresh = [];         // ids approved since the wall started: shown next
@@ -186,6 +187,8 @@
       cfg.video = Math.max(5, Number(j.video_max_seconds) || 60);
       cfg.collageEvery = Math.max(0, Number(j.collage_every) || 0);
       cfg.frame = j.frame || "none";
+      cfg.captions = j.captions !== false;
+      document.body.classList.toggle("no-captions", !cfg.captions);  // also hides captions already on screen
       applyFrame(cfg.frame, j.frame_version || 0, j.couple);
       list = j.items; byId = {};
       list.forEach(function (it) { byId[it.id] = it; });
@@ -347,10 +350,13 @@
     c.style.setProperty("--h", Math.round((h || 9) * s) + "px");
     c.style.setProperty("--rot", (Math.random() * 3.6 - 1.8).toFixed(2) + "deg");
     c.appendChild(media);
+    // The white strip stays (it's the polaroid look); words only when the guest gave them.
     var pc = document.createElement("div"); pc.className = "pcap";
-    var b = document.createElement("b"); b.textContent = it.guest || "A guest"; pc.appendChild(b);
-    if (it.note) { var i = document.createElement("i"); i.textContent = "“" + it.note + "”"; pc.appendChild(i); }
-    if (it.event) { var e = document.createElement("span"); e.textContent = it.event; pc.appendChild(e); }
+    if (it.guest || it.note) {
+      if (it.guest) { var b = document.createElement("b"); b.textContent = it.guest; pc.appendChild(b); }
+      if (it.note) { var i = document.createElement("i"); i.textContent = "“" + it.note + "”"; pc.appendChild(i); }
+      if (it.event) { var e = document.createElement("span"); e.textContent = it.event; pc.appendChild(e); }
+    }
     c.appendChild(pc);
     return c;
   }
@@ -358,7 +364,8 @@
   function collageCaption(items, event) {
     var cap = document.createElement("div"); cap.className = "cap";
     var names = [];
-    items.forEach(function (p) { var g = p.guest || "a guest"; if (names.indexOf(g) < 0) names.push(g); });
+    items.forEach(function (p) { if (p.guest && names.indexOf(p.guest) < 0) names.push(p.guest); });
+    if (!names.length) { cap.style.display = "none"; return cap; }  // nobody named: no caption
     var who = document.createElement("div"); who.className = "who";
     who.textContent = names.length > 1 ? names.slice(0, -1).join(", ") + " & " + names[names.length - 1] : names[0];
     // Label only what all the photos share (a collage can mix events when one is too small).
@@ -377,10 +384,11 @@
 
   function caption(it) {
     var cap = document.createElement("div"); cap.className = "cap";
-    if (!it.guest && !it.event && !it.note) { cap.style.display = "none"; return cap; }
-    var who = document.createElement("div"); who.className = "who"; who.textContent = it.guest || "A guest";
+    // Only what the guest actually wrote: no name and no message means no caption at all.
+    if (!it.guest && !it.note) { cap.style.display = "none"; return cap; }
+    var who = document.createElement("div"); who.className = "who"; who.textContent = it.guest || "";
     if (it.event) { var ev = document.createElement("span"); ev.className = "ev"; ev.textContent = it.event; who.appendChild(ev); }
-    cap.appendChild(who);
+    if (it.guest || it.event) cap.appendChild(who);
     if (it.note) { var n = document.createElement("div"); n.className = "note"; n.textContent = "“" + it.note + "”"; cap.appendChild(n); }
     return cap;
   }

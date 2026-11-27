@@ -598,7 +598,8 @@ class ServerTest(unittest.TestCase):
         bad = [{"wifi_password": "short"}, {"wifi_password": "x" * 64}, {"couple": "  "},
                {"events": ["A"] * 2}, {"events": ["E%d" % i for i in range(13)]}, {"events": "Haldi"},
                {"wifi_name": "x" * 33}, {"wall_photo_seconds": 2}, {"wall_photo_seconds": "8"},
-               {"wall_collage_every": True}, {"wall_frame": "gold"}, {"port": 9000}, {"folder": "C:\\"}, {}]
+               {"wall_collage_every": True}, {"wall_frame": "gold"}, {"port": 9000}, {"folder": "C:\\"}, {},
+               {"wall_captions": "no"}, {"wall_captions": 0}]
         for payload in bad:
             st, body = self.post("/api/config", payload)
             self.assertEqual(st, 400, payload)
@@ -656,6 +657,26 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.req("GET", "/api/wall")[1]["frame"], "none")
         finally:
             self.app["config"]["wall_frame"] = "none"
+
+    def test_captions_switch_reaches_the_wall(self):
+        self.assertTrue(self.req("GET", "/api/wall")[1]["captions"])  # on by default
+        try:
+            st, body = self.post("/api/config", {"wall_captions": False})
+            self.assertEqual((st, body["config"]["wall_captions"]), (200, False))
+            self.assertFalse(self.req("GET", "/api/wall")[1]["captions"])
+            with open(self.cfg_path, encoding="utf-8") as fh:
+                self.assertIs(json.load(fh)["wall_captions"], False)
+        finally:
+            self.app["config"]["wall_captions"] = True
+
+    def test_album_never_invents_a_guest_name(self):
+        sha = self.upload(os.urandom(3000), name="nameless.jpg", guest="")
+        st, res = self.post("/api/export", {"ids": [sha], "name": "Nameless"})
+        with open(os.path.join(self.tmp, "albums", res["name"], "index.html"), encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertNotIn("A guest", page)
+        self.assertNotIn("<b></b>", page)
+        self.assertIn("Haldi", page)
 
     def test_validate_config_unit(self):
         clean, errors = app.validate_config({"events": [], "wifi_password": "12345678", "wall_collage_every": 0})

@@ -57,6 +57,7 @@ DEFAULT_CONFIG = {
     "gallery_zip_max_mb": 500,
     "wall_frame": "none",
     "wall_collage_every": 6,       # a collage slide after every N single slides; 0 = never
+    "wall_captions": True,         # guest name and message on the TV (never shown when empty)
 }
 
 FRAMES = ("none", "classic", "polaroid", "custom")
@@ -68,7 +69,8 @@ INT_RANGES = {
     "max_file_mb": (10, 4096), "wall_photo_seconds": (3, 60), "wall_video_max_seconds": (5, 600),
     "moment_gap_minutes": (5, 480), "gallery_zip_max_mb": (50, 4096), "wall_collage_every": (0, 50),
 }
-EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame") + tuple(INT_RANGES)
+BOOLS = ("wall_captions",)
+EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame") + BOOLS + tuple(INT_RANGES)
 
 
 def validate_config(body):
@@ -114,6 +116,11 @@ def validate_config(body):
         if body["wall_frame"] not in FRAMES:
             errors.append("Frame must be one of: %s." % ", ".join(FRAMES))
         clean["wall_frame"] = body["wall_frame"]
+    for key in BOOLS:
+        if key in body:
+            if not isinstance(body[key], bool):
+                errors.append("%s: true or false." % key.replace("_", " "))
+            clean[key] = body[key]
     for key, (lo, hi) in INT_RANGES.items():
         if key in body:
             v = body[key]
@@ -613,9 +620,12 @@ def write_album_index(folder, album, couple, entries):
                  else '<img src="%s" loading="lazy" alt="">' % href)
         when = (meta.get("taken_at") or "").replace("T", " ")[:16]
         bits = [html.escape(x) for x in (meta.get("event"), when) if x]
-        note = ' · “%s”' % html.escape(meta["note"]) if meta.get("note") else ""
-        figs.append('<figure><a href="%s">%s</a><figcaption><b>%s</b> · %s%s</figcaption></figure>'
-                    % (href, media, html.escape(meta.get("guest") or "A guest"), " · ".join(bits), note))
+        if meta.get("guest"):  # no made-up "A guest" when nobody gave a name
+            bits.insert(0, "<b>%s</b>" % html.escape(meta["guest"]))
+        if meta.get("note"):
+            bits.append("“%s”" % html.escape(meta["note"]))
+        figs.append('<figure><a href="%s">%s</a><figcaption>%s</figcaption></figure>'
+                    % (href, media, " · ".join(bits)))
     page = ALBUM_PAGE.format(title=html.escape(album), album=html.escape(album), couple=html.escape(couple or ""),
                              count=len(entries), figures="\n".join(figs))
     with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as fh:
@@ -1370,6 +1380,7 @@ class Handler(BaseHTTPRequestHandler):
                     "video_max_seconds": cfg["wall_video_max_seconds"],
                     "frame": frame, "frame_version": store.frame_version(),
                     "collage_every": cfg["wall_collage_every"],
+                    "captions": cfg["wall_captions"] is not False,
                 })
             m = MEDIA_RE.match(path)
             if m:

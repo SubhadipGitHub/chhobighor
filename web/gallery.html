@@ -192,8 +192,8 @@
     else { el = document.createElement("img"); el.alt = "Photo by " + (it.guest || "a guest"); el.src = "/g/" + it.id; }
     $("stage").appendChild(el);
     $("vWho").innerHTML = "";
-    var b = document.createElement("b"); b.textContent = it.guest || "A guest";
-    var s = document.createElement("span"); s.textContent = [it.event, fmtWhen(it.taken_at)].filter(Boolean).join(" · ");
+    var b = document.createElement("b"); b.textContent = it.guest || it.event || "";
+    var s = document.createElement("span"); s.textContent = [it.guest ? it.event : "", fmtWhen(it.taken_at)].filter(Boolean).join(" · ");
     $("vWho").appendChild(b); $("vWho").appendChild(s);
     $("vSave").href = "/g/" + it.id + "?dl=1";
     $("vSave").textContent = it.kind === "video" ? "Save video" + (it.size ? " (" + fmtMb(it.size) + ")" : "") : "Save to phone";
