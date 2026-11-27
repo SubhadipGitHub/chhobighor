@@ -11,12 +11,23 @@ A small web server on the laptop. Guests' phones join the same Wi-Fi, scan a QR 
 
 Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR, **F** full screen.
 
+## After the event: the Library
+
+**Library** (from the top bar) shows everything approved, grouped into **moments**: photos from the same event taken within `moment_gap_minutes` (default 45) of each other. Switch to **Guests** to see who sent what.
+
+- **Star favourites:** hover a photo and tap ★, or press **S** in the large view. **★ Favourites** filters to just those.
+- **Fix the event:** a guest picked the wrong one? Select the photos and use **Move to event…**. The files are refiled into that event's folder.
+- **Export an album:** select photos (or **Select moment**), then **Export album…**. The originals stay put. Copies go to `ChhobighorData\albums\<name>\`, numbered in the order they were taken, with an `index.html` that opens them as a gallery in any browser. Copy that folder to a USB stick or share it as it is.
+
+"When it was taken" comes from the photo itself (camera EXIF for JPEG, recording time for MP4/MOV). If that's missing, it comes from a dated file name such as `IMG_20251214_180509.jpg`, then the date the phone gives the file, then WhatsApp's `IMG-20251214-WA0007` day stamp, and finally the time it arrived. WhatsApp removes the camera time, so forwarded photos get the time they were saved on the phone.
+
 Where files go:
 
 ```
 ChhobighorData\_review\            waiting for review
 ChhobighorData\library\<event>\    approved, filed by the event the guest picked ("Unsorted" if none)
 ChhobighorData\_rejected\          rejected (still on disk; can be restored from the Rejected tab)
+ChhobighorData\albums\<name>\      exported albums (copies, with an index.html gallery)
 ```
 
 Each photo keeps its `.json` note beside it wherever it moves. Photo time and maximum video time on the wall are `wall_photo_seconds` and `wall_video_max_seconds` in `config.json`.
@@ -81,6 +92,7 @@ chhobighor.py        the app
 config.json          names, events, Wi-Fi details, port, folder, wall timing (copy from config.example.json)
 web/guest.html       the page guests see
 web/review.html      review and approve screen (laptop only)
+web/library.html     library: moments, guests, favourites, album export (laptop only)
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)
 web/check.html       the network check / phone test page (laptop only)
@@ -95,6 +107,5 @@ build_windows.bat    optional: makes a single Chhobighor.exe with PyInstaller
 
 ## Coming next
 
-- **Stage 3, library and collation:** browse the library by event, guest and time; auto-grouping; favourites; export an album folder.
 - **Stage 4, share back to guests:** guests browse and download approved photos by QR.
 - **Stage 5, collages, frames and a setup wizard.**

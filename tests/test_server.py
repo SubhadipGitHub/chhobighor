@@ -1,10 +1,12 @@
 """Tests for the stage-1 upload server. Run: python -m unittest discover -s tests -v"""
 
+import datetime as dt
 import hashlib
 import http.client
 import json
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import threading
@@ -19,6 +21,36 @@ CFG = dict(app.DEFAULT_CONFIG, couple="Sneha & Subhadip", events=["Haldi", "Biba
 ANDROID_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 REAL_IS_LAPTOP = app.Handler.is_laptop
 IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+
+
+def jpeg_with_exif(when, big_endian=False, tag=0x9003, filler=2048):
+    """A minimal JPEG whose APP1 Exif says it was taken at `when` (YYYY:MM:DD HH:MM:SS)."""
+    e = ">" if big_endian else "<"
+    head = (b"MM" if big_endian else b"II") + struct.pack(e + "HI", 42, 8)
+    if tag == 0x0132:  # DateTime directly in IFD0
+        ifd0 = struct.pack(e + "H", 1) + struct.pack(e + "HHII", 0x0132, 2, 20, 26) + struct.pack(e + "I", 0)
+        tiff = head + ifd0 + when.encode() + b"\x00"
+    else:              # IFD0 -> Exif sub-IFD -> DateTimeOriginal
+        ifd0 = struct.pack(e + "H", 1) + struct.pack(e + "HHII", 0x8769, 4, 1, 26) + struct.pack(e + "I", 0)
+        sub = struct.pack(e + "H", 1) + struct.pack(e + "HHII", tag, 2, 20, 44) + struct.pack(e + "I", 0)
+        tiff = head + ifd0 + sub + when.encode() + b"\x00"
+    app1 = b"Exif\x00\x00" + tiff
+    app0 = b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    return (b"\xff\xd8" + b"\xff\xe0" + struct.pack(">H", len(app0) + 2) + app0
+            + b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1
+            + b"\xff\xda" + os.urandom(filler) + b"\xff\xd9")
+
+
+def mp4_with_creation(utc, version=0):
+    """ftyp + a big mdat + moov/mvhd with creation_time = `utc` (moov at the end, like phones)."""
+    secs = int((utc - dt.datetime(1904, 1, 1, tzinfo=dt.timezone.utc)).total_seconds())
+    body = (b"\x01\x00\x00\x00" + struct.pack(">QQIQ", secs, secs, 1000, 5000) if version
+            else b"\x00\x00\x00\x00" + struct.pack(">IIII", secs, secs, 1000, 5000))
+    mvhd = struct.pack(">I4s", 8 + len(body), b"mvhd") + body
+    moov = struct.pack(">I4s", 8 + len(mvhd), b"moov") + mvhd
+    ftyp = struct.pack(">I4s4sI", 16, b"ftyp", b"isom", 0)
+    mdat = struct.pack(">I4s", 8 + 5000, b"mdat") + os.urandom(5000)
+    return ftyp + mdat + moov
 
 
 class ServerTest(unittest.TestCase):
@@ -53,11 +85,12 @@ class ServerTest(unittest.TestCase):
         ctype = r.getheader("Content-Type", "")
         return r.status, (json.loads(data) if "json" in ctype else data)
 
-    def chunk(self, uid, offset, total, data, name="IMG_1.jpg", guest="Riya", ftype="", ua=ANDROID_UA):
+    def chunk(self, uid, offset, total, data, name="IMG_1.jpg", guest="Riya", ftype="", ua=ANDROID_UA,
+              event="Haldi", modified=""):
         h = {"X-Upload-Id": uid, "X-Offset": str(offset), "X-File-Size": str(total),
-             "X-File-Name": quote(name), "X-Guest-Name": quote(guest), "X-Guest-Event": quote("Haldi"),
+             "X-File-Name": quote(name), "X-Guest-Name": quote(guest), "X-Guest-Event": quote(event),
              "X-Guest-Note": quote("Turmeric fight"), "User-Agent": ua,
-             "Content-Type": "application/octet-stream", "X-File-Type": ftype}
+             "Content-Type": "application/octet-stream", "X-File-Type": ftype, "X-File-Modified": modified}
         return self.req("POST", "/api/upload", body=data, headers=h)
 
     def send_all(self, uid, blob, step=2 * 1024 * 1024, **kw):
@@ -81,6 +114,9 @@ class ServerTest(unittest.TestCase):
     def move(self, ids, to, ctype="application/json"):
         body = json.dumps({"ids": ids, "to": to}).encode()
         return self.req("POST", "/api/items/move", body=body, headers={"Content-Type": ctype})
+
+    def post(self, path, payload):
+        return self.req("POST", path, body=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
 
     # -- tests
     def test_chunked_upload_lands_in_review_with_metadata(self):
@@ -190,7 +226,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn("items", rv)
         st, js = self.req("GET", "/vendor/qrcode.js")
         self.assertEqual(st, 200)
-        for page, marker in (("/review", b"<title>Review"), ("/wall", b"<title>TV wall")):
+        for page, marker in (("/review", b"<title>Review"), ("/wall", b"<title>TV wall"),
+                             ("/library", b"<title>Library")):
             st, body = self.req("GET", page)
             self.assertEqual(st, 200, page)
             self.assertIn(marker, body)
@@ -310,6 +347,100 @@ class ServerTest(unittest.TestCase):
         st, _ = self.req("GET", "/media/" + "f" * 64)
         self.assertEqual(st, 404)
 
+    # -- stage 3: capture time, library, favourites, albums
+    def test_upload_records_taken_at_from_exif(self):
+        sha = self.upload(jpeg_with_exif("2025:12:14 18:05:09"), name="exif.jpg")
+        meta = self.store.items[sha]["meta"]
+        self.assertEqual((meta["taken_at"], meta["taken_source"]), ("2025-12-14T18:05:09", "file"))
+        with open(self.store.path_of(sha) + ".json", encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["taken_at"], "2025-12-14T18:05:09")
+
+    def test_upload_falls_back_to_phone_date_then_arrival(self):
+        ms = int(dt.datetime(2025, 12, 15, 9, 30, 0).timestamp() * 1000)
+        sha = self.upload(os.urandom(3000), name="noexif.png", modified=str(ms))
+        meta = self.store.items[sha]["meta"]
+        self.assertEqual((meta["taken_at"], meta["taken_source"]), ("2025-12-15T09:30:00", "phone"))
+        sha = self.upload(os.urandom(3000), name="nodate.png", modified="12")  # 1970: ignored
+        self.assertEqual(self.store.items[sha]["meta"]["taken_source"], "received")
+        sha = self.upload(os.urandom(3000), name="IMG_20251216_201500.png", modified=str(ms))
+        self.assertEqual(self.store.items[sha]["meta"]["taken_at"], "2025-12-16T20:15:00")  # name beats phone date
+        sha = self.upload(os.urandom(3000), name="IMG-20251216-WA0001.png", modified=str(ms))
+        self.assertEqual(self.store.items[sha]["meta"]["taken_source"], "phone")  # day-only name loses to phone date
+
+    def test_favourite_and_event_change(self):
+        sha = self.upload()
+        self.move([sha], "approved")
+        st, body = self.post("/api/items/update", {"ids": [sha], "favourite": True})
+        self.assertEqual((st, body["changed"]), (200, [sha]))
+        self.assertEqual(os.path.basename(os.path.dirname(self.store.path_of(sha))), "Haldi")
+        st, body = self.post("/api/items/update", {"ids": [sha], "event": " Sangeet "})
+        self.assertEqual(body["changed"], [sha])
+        path = self.store.path_of(sha)
+        self.assertEqual(os.path.dirname(path), os.path.join(self.store.library, "Sangeet"))
+        with open(path + ".json", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        self.assertEqual((meta["event"], meta["favourite"]), ("Sangeet", True))
+        self.assertFalse(os.path.exists(os.path.join(self.store.library, "Haldi", os.path.basename(path) + ".json")))
+        fresh = app.Store(self.tmp, 1024)
+        self.assertTrue(fresh.public(sha, fresh.items[sha])["favourite"])
+        for bad in ({"ids": [sha]}, {"ids": [sha], "favourite": "yes"}, {"ids": [sha], "event": "x" * 41},
+                    {"ids": ["nope"], "favourite": True}):
+            st, _ = self.post("/api/items/update", bad)
+            self.assertEqual(st, 400, bad)
+
+    def test_library_groups_moments(self):
+        shas = [self.upload(jpeg_with_exif(w), name="m%d.jpg" % i, event="Bou Bhaat")
+                for i, w in enumerate(["2025:12:16 19:00:00", "2025:12:16 19:20:00", "2025:12:16 22:00:00"])]
+        self.move(shas, "approved")
+        st, lib = self.req("GET", "/api/library")
+        self.assertEqual(st, 200)
+        mine = [m for m in lib["moments"] if m["event"] == "Bou Bhaat"]
+        self.assertEqual([m["ids"] for m in mine], [shas[:2], shas[2:]])
+        self.assertEqual((mine[0]["start"], mine[0]["end"]), ("2025-12-16T19:00:00", "2025-12-16T19:20:00"))
+        item = [i for i in lib["items"] if i["id"] == shas[0]][0]
+        self.assertEqual((item["taken_at"], item["favourite"]), ("2025-12-16T19:00:00", False))
+
+    def test_export_album_in_taken_order_with_safe_index(self):
+        times = ["2025:12:14 20:00:00", "2025:12:14 18:00:00", "2025:12:14 19:00:00"]
+        shas = [self.upload(jpeg_with_exif(t), name="e%d.jpg" % i, guest='<script>alert(1)</script>')
+                for i, t in enumerate(times)]
+        st, res = self.post("/api/export", {"ids": shas, "name": "Haldi / best?"})
+        self.assertEqual(st, 200, res)
+        self.assertEqual(res["count"], 3)
+        self.assertNotIn("folder", res)
+        folder = os.path.join(self.tmp, "albums", res["name"])
+        self.assertTrue(os.path.isdir(folder))
+        files = sorted(f for f in os.listdir(folder) if f != "index.html")
+        self.assertEqual([f.split("_")[1] for f in files], ["20251214-180000", "20251214-190000", "20251214-200000"])
+        with open(os.path.join(folder, files[0]), "rb") as fh:
+            self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), shas[1])
+        with open(os.path.join(folder, "index.html"), encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertIn('src="%s"' % files[0], page)
+        st, again = self.post("/api/export", {"ids": shas[:1], "name": "Haldi / best?"})
+        self.assertEqual(again["name"], res["name"] + "-2")
+        self.assertIn(res["name"], self.store.albums())
+        st, _ = self.post("/api/export", {"ids": ["0" * 64], "name": "x"})
+        self.assertEqual(st, 400)
+
+    def test_folder_to_open_only_known_folders(self):
+        s = self.store
+        self.assertEqual(s.folder_to_open({}), s.review)
+        self.assertEqual(s.folder_to_open({"which": "library"}), s.library)
+        self.assertIsNone(s.folder_to_open({"which": "albums", "album": "../_review"}))
+        self.assertIsNone(s.folder_to_open({"which": "C:\\Windows"}))
+
+    def test_guest_cannot_use_library(self):
+        sha = self.upload()
+        self.as_guest()
+        for path in ("/library", "/api/library"):
+            self.assertEqual(self.req("GET", path)[0], 404, path)
+        self.assertEqual(self.post("/api/items/update", {"ids": [sha], "favourite": True})[0], 404)
+        self.assertEqual(self.post("/api/export", {"ids": [sha], "name": "x"})[0], 404)
+        self.assertFalse(self.store.items[sha]["meta"].get("favourite"))
+
     def test_index_rebuilds_from_disk(self):
         sha = self.upload()
         self.move([sha], "approved")
@@ -333,6 +464,47 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(app.network_mode(["172.20.10.3"]), "phone-hotspot")
         self.assertEqual(app.network_mode(["192.168.1.20"]), "shared-network")
         self.assertEqual(app.network_mode([]), "none")
+
+    def test_capture_time_jpeg_and_mp4(self):
+        tmp = tempfile.mkdtemp(prefix="chg-ct-")
+        try:
+            def write(name, data):
+                p = os.path.join(tmp, name)
+                with open(p, "wb") as fh:
+                    fh.write(data)
+                return p
+            self.assertEqual(app.capture_time(write("le.jpg", jpeg_with_exif("2025:12:14 18:05:09"))), "2025-12-14T18:05:09")
+            self.assertEqual(app.capture_time(write("be.jpg", jpeg_with_exif("2025:12:14 18:05:10", big_endian=True))), "2025-12-14T18:05:10")
+            self.assertEqual(app.capture_time(write("dt.jpeg", jpeg_with_exif("2025:12:14 18:05:11", tag=0x0132))), "2025-12-14T18:05:11")
+            utc = dt.datetime(2025, 12, 14, 12, 0, 0, tzinfo=dt.timezone.utc)
+            local = utc.astimezone().replace(tzinfo=None).isoformat(timespec="seconds")
+            self.assertEqual(app.capture_time(write("v0.mp4", mp4_with_creation(utc))), local)
+            self.assertEqual(app.capture_time(write("v1.mov", mp4_with_creation(utc, version=1))), local)
+            # Nonsense or missing dates are ignored rather than trusted.
+            self.assertIsNone(app.capture_time(write("old.jpg", jpeg_with_exif("1970:01:01 00:00:00"))))
+            self.assertIsNone(app.capture_time(write("junk.jpg", os.urandom(5000))))
+            self.assertIsNone(app.capture_time(write("junk.mp4", os.urandom(5000))))
+            self.assertIsNone(app.capture_time(write("trunc.jpg", jpeg_with_exif("2025:12:14 18:05:09")[:40])))
+            self.assertIsNone(app.capture_time(os.path.join(tmp, "missing.jpg")))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_name_time(self):
+        self.assertEqual(app.name_time("IMG_20251214_180509.jpg"), ("2025-12-14T18:05:09", True))
+        self.assertEqual(app.name_time("PXL_20251214_180509123.MP.jpg"), ("2025-12-14T18:05:09", True))
+        self.assertEqual(app.name_time("20251214_180509.mp4"), ("2025-12-14T18:05:09", True))
+        self.assertEqual(app.name_time("VID-20251214-WA0007.mp4"), ("2025-12-14T12:00:00", False))
+        self.assertEqual(app.name_time("image.jpg"), (None, False))
+        self.assertEqual(app.name_time("IMG_20251399_999999.jpg"), (None, False))  # not a real date
+        self.assertEqual(app.name_time("1000012345"), (None, False))
+
+    def test_group_moments(self):
+        items = [{"id": "a", "event": "Haldi", "taken_at": "2025-12-14T10:00:00"},
+                 {"id": "b", "event": "Haldi", "taken_at": "2025-12-14T10:40:00"},
+                 {"id": "c", "event": "Haldi", "taken_at": "2025-12-14T12:00:00"},
+                 {"id": "d", "event": "", "taken_at": "2025-12-14T09:00:00"}]
+        got = app.group_moments(items, 45)
+        self.assertEqual([(m["event"], m["ids"]) for m in got], [("", ["d"]), ("Haldi", ["a", "b"]), ("Haldi", ["c"])])
 
     def test_local_ipv4s_runs(self):
         ips = app.local_ipv4s()
