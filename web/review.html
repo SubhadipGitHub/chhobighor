@@ -5,6 +5,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review · Chhobighor</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
   :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B}
   [hidden]{display:none!important}
@@ -74,9 +75,8 @@
   .nav.prev{left:8px}.nav.next{right:8px}
   .lb-bot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px 18px}
   .lb-bot .note{flex:1;min-width:200px;color:var(--soft);font-style:italic}
-  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:none;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-radius:14px;background:var(--shell);color:var(--ink);font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:20;max-width:calc(100vw - 32px)}
-  .toast.show{display:flex}
-  .toast button{min-height:36px;padding:0 14px;border-radius:10px;border:none;background:var(--ink);color:var(--shell);font:700 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+  .badge .ui-ico{width:12px;height:12px;vertical-align:-2px;margin-left:3px}
+  .btn.music{border-color:var(--marigold);color:var(--marigold)}
   .err{color:#FFB3A6}
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
@@ -88,13 +88,13 @@
     <b>chhobighor</b>
   </div>
   <nav aria-label="Laptop screens">
-    <a class="btn" href="/review" aria-current="page">Review</a>
-    <a class="btn" href="/library">Library</a>
-    <a class="btn" href="/import">Import</a>
-    <a class="btn" href="/check">Network check</a>
-    <a class="btn" href="/setup">Settings</a>
-    <a class="btn" href="/share" target="_blank" rel="noopener">Join screen</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
+    <a class="btn" href="/review" aria-current="page" data-icon="check">Review</a>
+    <a class="btn" href="/library" data-icon="grid">Library</a>
+    <a class="btn" href="/import" data-icon="upload">Import</a>
+    <a class="btn" href="/check" data-icon="wifi">Network check</a>
+    <a class="btn" href="/setup" data-icon="settings">Settings</a>
+    <a class="btn" href="/share" target="_blank" rel="noopener" data-icon="qr">Join screen</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
   </nav>
 </header>
 
@@ -143,8 +143,7 @@
   </div>
 </div>
 
-<div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="undo">Undo</button></div>
-
+<script src="/ui.js"></script>
 <script>
 (function () {
   "use strict";
@@ -175,11 +174,17 @@
         return r.json();
       })
       .then(function (j) {
+        if (down) { down = false; UI.toast("Connected again"); }
         if (!j || status !== state.status) return;
         state.items = j.items; counts(j.counts); filters(j.events || []); render();
       })
-      .catch(function () { $("empty").hidden = false; $("empty").innerHTML = '<span class="err">The app isn’t responding. Is it still running?</span>'; });
+      .catch(function () {
+        if (!down) UI.toast("The app isn’t responding. Is it still running?", { type: "err" });
+        down = true;
+        if (!state.items.length) { $("empty").hidden = false; $("empty").innerHTML = '<span class="err">The app isn’t responding. Is it still running?</span>'; }
+      });
   }
+  var down = false;
 
   function counts(c) { Object.keys(c).forEach(function (k) { var el = $("n-" + k); if (el) el.textContent = c[k]; }); }
 
@@ -193,12 +198,12 @@
         (j.moved || []).forEach(function (id) { delete state.picked[id]; });
         if (!quiet) {
           var n = (j.moved || []).length, msg = n + (n === 1 ? " item " : " items ") + DONE[to];
-          if ((j.failed || []).length) msg += " · " + j.failed.length + " busy, try again";
+          if ((j.failed || []).length) UI.toast(j.failed.length + " were busy (open in another window?). Try again.", { type: "err" });
           toast(msg, n ? { ids: j.moved, to: from, from: to } : null);
         }
         return load();
       })
-      .catch(function () { state.busy = false; toast("Couldn’t reach the app. Try again.", null); });
+      .catch(function () { state.busy = false; UI.toast("Couldn’t reach the app. Try again.", { type: "err" }); });
   }
 
   // ---- filters
@@ -235,7 +240,7 @@
     state.shown.forEach(function (it, i) {
       keep[it.id] = 1;
       var t = state.tiles[it.id];
-      if (t && t.dataset.thumb !== String(it.thumb)) {  // a preview just arrived: swap the tile
+      if (t && t.dataset.sig !== tileSig(it)) {  // a preview arrived or the video's sound changed: swap the tile
         var fresh = tile(it); t.parentNode && t.parentNode.replaceChild(fresh, t); t = fresh; state.tiles[it.id] = t;
       }
       t = t || (state.tiles[it.id] = tile(it));
@@ -254,24 +259,32 @@
     if (state.open >= 0) { var id = $("lb").dataset.id; var idx = indexOf(id); if (idx < 0) openAt(Math.min(state.open, state.shown.length - 1)); else state.open = idx; }
   }
 
+  function tileSig(it) { return it.thumb + "|" + it.audio; }
+  function videoBadge(th, it) {
+    var vb = document.createElement("span"); vb.className = "badge"; vb.textContent = "VIDEO";
+    if (it.audio === "music") { vb.insertAdjacentHTML("beforeend", UI.icon("music")); vb.title = "Plays under the wall music (its own sound is off)"; }
+    th.appendChild(vb);
+  }
   function tile(it) {
-    var t = document.createElement("div"); t.className = "tile"; t.tabIndex = 0; t.dataset.id = it.id; t.dataset.thumb = String(it.thumb);
+    var t = document.createElement("div"); t.className = "tile"; t.tabIndex = 0; t.dataset.id = it.id; t.dataset.sig = tileSig(it);
     t.setAttribute("role", "button");
     t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + " from " + (it.guest || "a guest") + (it.event ? ", " + it.event : ""));
     var th = document.createElement("div"); th.className = "thumb";
     if (it.thumb) {
       var pv = document.createElement("img"); pv.loading = "lazy"; pv.decoding = "async"; pv.alt = ""; pv.src = "/thumb/" + it.id;
       th.appendChild(pv);
-      if (it.kind === "video") { var vb = document.createElement("span"); vb.className = "badge"; vb.textContent = "VIDEO"; th.appendChild(vb); }
+      if (it.kind === "video") videoBadge(th, it);
     } else if (it.kind === "video") {
       th.innerHTML = '<div class="vid"><svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#F2A93B"/><path d="M10 8l6 4-6 4z" fill="#121730"/></svg><span></span></div>';
       th.querySelector("span").textContent = fmtSize(it.size);
-      var bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "VIDEO"; th.appendChild(bd);
+      videoBadge(th, it);
     } else if (!canShow(it)) {
       th.textContent = it.ext.slice(1).toUpperCase() + " · can’t preview here";
     } else {
       var img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.src = it.url;
-      img.onerror = function () { th.textContent = "Can’t preview"; };
+      img.onerror = function () {  // only the picture is swapped: the tick stays usable
+        var s = document.createElement("span"); s.textContent = "Can’t preview"; if (img.parentNode) th.replaceChild(s, img);
+      };
       th.appendChild(img);
     }
     var tick = document.createElement("span"); tick.className = "tick"; tick.textContent = "✓"; tick.setAttribute("aria-hidden", "true"); th.appendChild(tick);
@@ -341,7 +354,7 @@
     if (i < 0 || !state.shown.length) return closeLb();
     i = Math.max(0, Math.min(i, state.shown.length - 1));
     var it = state.shown[i], lb = $("lb");
-    if (lb.dataset.id === it.id && lb.classList.contains("show")) { state.open = i; return pos(); }
+    if (lb.dataset.id === it.id && lb.classList.contains("show")) { state.open = i; audioButton(it); return pos(); }
     state.open = i; lb.dataset.id = it.id;
     clearStage();
     var st = $("lbStage"), el;
@@ -361,8 +374,32 @@
       btn.addEventListener("click", function () { act(a[0]); });
       acts.appendChild(btn);
     });
+    audioButton(it);
     pos();
     if (!lb.classList.contains("show")) { lb.classList.add("show"); $("lbClose").focus(); }
+  }
+
+  // Videos: play their own sound on the wall (default), or stay silent under the music.
+  function audioButton(it) {
+    var acts = $("lbActions"), btn = acts.querySelector(".audio");
+    if (it.kind !== "video") { if (btn) acts.removeChild(btn); return; }
+    if (!btn) {
+      btn = document.createElement("button"); btn.type = "button"; acts.insertBefore(btn, acts.firstChild);
+      btn.addEventListener("click", function () {
+        var cur = state.shown[state.open]; if (!cur) return;
+        var want = cur.audio === "music" ? "own" : "music";
+        UI.busy(btn, UI.api("/api/items/update", { ids: [cur.id], audio: want })).then(function () {
+          cur.audio = want; audioButton(cur);
+          UI.toast(want === "music" ? "This video now plays silently under the wall music" : "This video now plays its own sound on the wall");
+          load();
+        }).catch(function () {});
+      });
+    }
+    var music = it.audio === "music";
+    btn.className = "btn audio" + (music ? " music" : "");
+    btn.innerHTML = UI.icon(music ? "music" : "volume");
+    btn.appendChild(document.createTextNode(music ? " Wall: music keeps playing" : " Wall: its own sound"));
+    btn.title = "How this video sounds on the TV wall. Click to switch.";
   }
 
   function pos() { $("lbPos").textContent = (state.open + 1) + " of " + state.shown.length; }
@@ -402,19 +439,14 @@
     e.preventDefault();
   });
 
-  // ---- undo toast
-  var toastTimer = null;
+  // ---- undo toast (one at a time: a newer action replaces the older Undo)
+  var lastToast = null;
   function toast(msg, undo) {
-    state.undo = undo;
-    $("toastMsg").textContent = msg; $("undo").hidden = !undo;
-    $("toast").classList.add("show");
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { $("toast").classList.remove("show"); state.undo = null; }, 6000);
+    if (lastToast) lastToast.close();
+    lastToast = UI.toast(msg, undo ? { action: "Undo", timeout: 6000, onAction: function () {
+      move(undo.ids, undo.to, undo.from, true).then(function () { UI.toast("Undone", { type: "info", timeout: 2000 }); });
+    } } : {});
   }
-  $("undo").addEventListener("click", function () {
-    var u = state.undo; if (!u) return;
-    $("toast").classList.remove("show"); state.undo = null;
-    move(u.ids, u.to, u.from, true);
-  });
 
   // Reminder, not a nag: only when auto-open's hosts entries exist but the hotspot is off.
   function autoOpenReminder() {

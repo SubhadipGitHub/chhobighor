@@ -5,6 +5,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Setup · Chhobighor</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
   :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   [hidden]{display:none!important}
@@ -67,6 +68,11 @@
   .bar .msg.err{color:#FFB3A6}
   .bar .msg.ok{color:var(--ok)}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  input[type=range]{flex:1;min-width:140px;accent-color:var(--marigold);height:46px}
+  output{min-width:44px;align-self:center;font-weight:700;color:var(--shell)}
+  #soundOpts{display:flex;flex-direction:column;gap:12px}
+  #soundOpts.off{opacity:.5}
+  .songs{color:var(--ok);font-weight:700}
 </style>
 </head>
 <body>
@@ -76,12 +82,12 @@
     <b>chhobighor</b>
   </div>
   <nav aria-label="Laptop screens" id="nav">
-    <a class="btn" href="/review">Review</a>
-    <a class="btn" href="/library">Library</a>
-    <a class="btn" href="/import">Import</a>
-    <a class="btn" href="/check">Network check</a>
-    <a class="btn" href="/setup" aria-current="page">Settings</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
+    <a class="btn" href="/review" data-icon="check">Review</a>
+    <a class="btn" href="/library" data-icon="grid">Library</a>
+    <a class="btn" href="/import" data-icon="upload">Import</a>
+    <a class="btn" href="/check" data-icon="wifi">Network check</a>
+    <a class="btn" href="/setup" aria-current="page" data-icon="settings">Settings</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
   </nav>
 </header>
 
@@ -92,7 +98,7 @@
   </div>
   <div class="welcome" id="welcome" hidden>
     <b>Welcome to Chhobighor</b>
-    <p class="help" style="margin-top:6px">Five quick steps and the wall is ready. You can change all of this later from <strong>Settings</strong>.</p>
+    <p class="help" style="margin-top:6px">A few quick steps and the wall is ready. You can change all of this later from <strong>Settings</strong>.</p>
   </div>
 
   <section class="card" aria-labelledby="h1">
@@ -155,7 +161,27 @@
   </section>
 
   <section class="card" aria-labelledby="h5">
-    <h2 id="h5"><span class="num">5</span>Limits and library</h2>
+    <h2 id="h5"><span class="num">5</span>Music and sound on the TV</h2>
+    <label class="tick"><input type="checkbox" id="wall_sound">
+      <span><b>Play sound on the TV wall</b><br><span class="help">Songs under the photos, and videos with their own sound. Untick for a silent wall. Press <b>M</b> on the TV (or its sound button) to mute it for a moment.</span></span></label>
+    <div id="soundOpts">
+      <label class="f">Music folder (optional)
+        <span class="pw"><input type="text" id="musicFolder" spellcheck="false" autocomplete="off" placeholder="e.g. D:\Wedding songs">
+        <button class="btn small" type="button" id="browseMusic" data-icon="folder">Browse…</button></span>
+      </label>
+      <p class="help" id="musicHelp">MP3, M4A, AAC, OGG, OPUS, WAV or FLAC files in this folder (and folders inside it) play in a loop while photos show. Add songs any time: the wall picks them up within a minute.</p>
+      <div class="row">
+        <label class="f">Music volume <span class="pw"><input type="range" id="music_volume" min="0" max="100" step="5"><output id="music_volume_out" class="help"></output></span></label>
+        <label class="f">Video volume <span class="pw"><input type="range" id="video_volume" min="0" max="100" step="5"><output id="video_volume_out" class="help"></output></span></label>
+      </div>
+      <label class="tick"><input type="checkbox" id="music_shuffle">
+        <span><b>Shuffle the songs</b><br><span class="help">Otherwise they play in name order (01 First dance.mp3, 02 …).</span></span></label>
+      <p class="help" style="margin-top:8px">Videos play their own sound: the music fades out and comes back after. For a video that should play silently under the music, open it in the <b>Library</b> and choose <b>On the wall: music keeps playing</b>.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h6l">
+    <h2 id="h6l"><span class="num">6</span>Limits and library</h2>
     <div class="row">
       <label class="f">Largest file a guest can send, MB <input type="number" id="max_file_mb" min="10" max="4096"></label>
       <label class="f">New moment after a gap of, minutes <input type="number" id="moment_gap_minutes" min="5" max="480"></label>
@@ -168,16 +194,18 @@
   </section>
 
   <section class="card" aria-labelledby="h6">
-    <h2 id="h6"><span class="num">6</span>Folders</h2>
+    <h2 id="h6"><span class="num">7</span>Folders</h2>
     <p class="warn" id="folderWarn" hidden></p>
     <label class="f">Where photos are kept (data folder)
       <span class="pw"><input type="text" id="dataFolder" spellcheck="false" autocomplete="off">
+      <button class="btn small" type="button" id="browseData" data-icon="folder">Browse…</button>
       <button class="btn small" type="button" id="useData">Use this folder</button></span>
     </label>
     <p class="help" id="dataHelp">Created automatically if it doesn’t exist, together with its <code>library</code>, <code>_review</code> and <code>_rejected</code> folders. Switching takes effect at once. Photos already in the old folder stay there: copy them across first if you want them in the new one.</p>
     <div class="row" id="dataSuggest"></div>
     <label class="f">Backup folder (optional)
-      <input type="text" id="backupFolder" spellcheck="false" autocomplete="off" placeholder="e.g. E:\Wedding backup">
+      <span class="pw"><input type="text" id="backupFolder" spellcheck="false" autocomplete="off" placeholder="e.g. E:\Wedding backup">
+      <button class="btn small" type="button" id="browseBackup" data-icon="folder">Browse…</button></span>
     </label>
     <p class="help">Where <b>Back up</b> in the Library copies everything to; created automatically. Best on a USB stick or external drive, so the photos survive if this laptop doesn’t. Saved with <b>Save settings</b>.</p>
     <p class="warn" id="backupWarn" hidden>That folder is on a drive inside this laptop: if the laptop is lost or broken, the backup goes with it.</p>
@@ -193,11 +221,13 @@
   </div>
 </div>
 
+<script src="/ui.js"></script>
 <script>
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var NUMS = ["wall_photo_seconds", "wall_video_max_seconds", "wall_collage_every", "max_file_mb", "moment_gap_minutes", "gallery_zip_max_mb"];
+  var NUMS = ["wall_photo_seconds", "wall_video_max_seconds", "wall_collage_every", "max_file_mb", "moment_gap_minutes", "gallery_zip_max_mb",
+              "music_volume", "video_volume"];
   var state = { saved: null, events: [], frame: "none", custom: false, firstRun: false, ranges: {} };
 
   function msg(text, kind) { $("msg").textContent = text; $("msg").className = "msg" + (kind ? " " + kind : ""); }
@@ -205,7 +235,8 @@
   function current() {
     var out = { couple: $("couple").value.trim(), events: state.events.slice(), wifi_name: $("wifiName").value,
                 wifi_password: $("wifiPass").value, wall_frame: state.frame, wall_captions: $("wall_captions").checked,
-                backup_folder: $("backupFolder").value.trim() };
+                backup_folder: $("backupFolder").value.trim(), music_folder: $("musicFolder").value.trim(),
+                wall_sound: $("wall_sound").checked, music_shuffle: $("music_shuffle").checked };
     NUMS.forEach(function (k) { out[k] = $(k).value === "" ? null : Number($(k).value); });
     return out;
   }
@@ -214,6 +245,8 @@
     var name = $("couple").value.trim() || "Your names";
     $("couplePreview").textContent = name; $("ribbon").textContent = name;
     $("save").disabled = !dirty() && !state.firstRun;
+    ["music_volume", "video_volume"].forEach(function (k) { $(k + "_out").textContent = $(k).value + "%"; });
+    $("soundOpts").classList.toggle("off", !$("wall_sound").checked);
     if (dirty()) msg("Unsaved changes");
     else if (!state.firstRun && state.saved) msg("All changes saved", "ok");
   }
@@ -292,10 +325,39 @@
     state.events = (cfg.events || []).slice(); state.frame = cfg.wall_frame || "none";
     $("wall_captions").checked = cfg.wall_captions !== false;
     $("backupFolder").value = cfg.backup_folder || "";
+    $("musicFolder").value = cfg.music_folder || "";
+    $("wall_sound").checked = cfg.wall_sound !== false;
+    $("music_shuffle").checked = cfg.music_shuffle !== false;
     NUMS.forEach(function (k) { $(k).value = cfg[k]; });
-    renderEvents(); renderFrames(); backupWarn();
+    renderEvents(); renderFrames(); backupWarn(); songs();
     state.saved = current();
   }
+
+  // How many songs the saved music folder has (the wall plays these).
+  function songs() {
+    var help = $("musicHelp"), base = "MP3, M4A, AAC, OGG, OPUS, WAV or FLAC files in this folder (and folders inside it) play in a loop while photos show. Add songs any time: the wall picks them up within a minute.";
+    if (!$("musicFolder").value.trim()) { help.textContent = base; return; }
+    UI.api("/api/music?fresh=1", undefined, { quiet: true }).then(function (j) {
+      help.textContent = "";
+      var s = document.createElement("span"); s.className = j.tracks.length ? "songs" : "warn";
+      s.textContent = j.tracks.length ? j.tracks.length + (j.tracks.length === 1 ? " song" : " songs") + " found. " : "No songs in that folder yet. ";
+      help.appendChild(s); help.appendChild(document.createTextNode(base));
+    }).catch(function () { help.textContent = base; });
+  }
+
+  // "Browse…": the laptop's own folder picker (the app runs on this laptop).
+  function browse(input, title, after) {
+    var btn = this;
+    UI.busy(btn, UI.api("/api/pick-folder", { title: title, start: $(input).value.trim() })).then(function (j) {
+      if (!j.folder) return;
+      $(input).value = j.folder; $(input).focus();
+      if (after) after();
+      refresh();
+    }).catch(function () {});
+  }
+  $("browseMusic").addEventListener("click", function () { browse.call(this, "musicFolder", "Choose the folder with the wedding songs"); });
+  $("browseBackup").addEventListener("click", function () { browse.call(this, "backupFolder", "Choose where backups go (a USB drive is best)", backupWarn); });
+  $("browseData").addEventListener("click", function () { browse.call(this, "dataFolder", "Choose where photos are kept"); });
 
   function validateLocal(c) {
     var bad = [];
@@ -323,8 +385,9 @@
         $("title").textContent = "Settings"; $("save").textContent = "Save settings";
         refresh();
         msg(wasFirst ? "All set! Next, check that phones can reach this laptop." : "Saved. The TV wall and guest pages pick this up within a few seconds.", "ok");
+        UI.toast(wasFirst ? "All set" : "Settings saved");
       })
-      .catch(function (e) { msg(e.message, "err"); $("save").disabled = false; });
+      .catch(function (e) { msg(e.message, "err"); UI.toast(e.message, { type: "err" }); $("save").disabled = false; });
   });
 
   // ---- folders
@@ -376,6 +439,7 @@
   });
 
   document.addEventListener("input", refresh);
+  document.addEventListener("change", refresh);  // checkboxes
   window.addEventListener("beforeunload", function (e) { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
 
   fetch("/api/config", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {

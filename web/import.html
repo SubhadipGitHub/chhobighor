@@ -5,6 +5,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import · Chhobighor</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
   :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   [hidden]{display:none!important}
@@ -55,21 +56,28 @@
   .fails{margin:0;padding-left:18px;color:#FFB3A6;font-size:13px;max-height:160px;overflow:auto}
   .actions{display:flex;flex-wrap:wrap;gap:8px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .seg{display:inline-flex;flex-wrap:wrap;border-radius:12px;background:var(--ink);padding:3px;align-self:flex-start}
+  .seg button{min-height:40px;padding:0 14px;border:none;border-radius:9px;background:transparent;color:var(--muted);font:600 14px/1 var(--font);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+  .seg button[aria-pressed=true]{background:var(--dusk);color:var(--shell)}
+  .pw{display:flex;gap:8px}
+  .pw input{flex:1;min-width:0}
+  .places{display:flex;flex-wrap:wrap;gap:8px}
+  .btn.small{min-height:34px;padding:0 12px;font-size:13px;border-radius:10px}
 </style>
 </head>
-<body>
+<body data-activity-skip="import">
 <header>
   <div class="brand">
     <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
     <b>chhobighor</b>
   </div>
   <nav aria-label="Laptop screens">
-    <a class="btn" href="/review">Review</a>
-    <a class="btn" href="/library">Library</a>
-    <a class="btn" href="/import" aria-current="page">Import</a>
-    <a class="btn" href="/check">Network check</a>
-    <a class="btn" href="/setup">Settings</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
+    <a class="btn" href="/review" data-icon="check">Review</a>
+    <a class="btn" href="/library" data-icon="grid">Library</a>
+    <a class="btn" href="/import" aria-current="page" data-icon="upload">Import</a>
+    <a class="btn" href="/check" data-icon="wifi">Network check</a>
+    <a class="btn" href="/setup" data-icon="settings">Settings</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
   </nav>
 </header>
 
@@ -81,6 +89,19 @@
 
   <section class="card" aria-labelledby="h1">
     <h2 id="h1"><span class="num">1</span>Choose what to import</h2>
+    <div class="seg" role="group" aria-label="How to import" id="mode">
+      <button type="button" data-mode="folder" aria-pressed="true" data-icon="folder">A folder on this laptop (in the background)</button>
+      <button type="button" data-mode="browser" aria-pressed="false" data-icon="image">Pick or drop files</button>
+    </div>
+    <div id="folderPick">
+      <label class="f">Folder to import
+        <span class="pw"><input type="text" id="folder" spellcheck="false" autocomplete="off" placeholder="e.g. E:\DCIM or D:\Photographer">
+        <button class="btn" type="button" id="browse" data-icon="folder">Browse…</button></span>
+      </label>
+      <div class="places" id="places" style="margin-top:10px"></div>
+      <p class="help" style="margin-top:10px">Best for big imports (a memory card, a photographer’s drive): the app copies the files itself, so you can close this page or keep reviewing while it runs. Folders inside are included.</p>
+    </div>
+    <div id="browserPick" hidden>
     <div class="drop" id="drop">
       <strong>Drop photos, videos or whole folders here</strong>
       <div class="row">
@@ -89,7 +110,8 @@
       </div>
       <span class="help">Folders are searched inside too. Other files (documents, RAW, sidecars) are left out.</span>
     </div>
-    <div class="summary" id="summary" aria-live="polite"></div>
+    <div class="summary" id="summary" aria-live="polite" style="margin-top:12px"></div>
+    </div>
   </section>
 
   <section class="card" aria-labelledby="h2">
@@ -109,7 +131,7 @@
       <label><input type="radio" name="dest" value="review"><span><b>To Review first</b><span>Check them on the Review screen before they reach the TV.</span></span></label>
     </div>
     <div class="actions">
-      <button class="btn primary" type="button" id="start" disabled>Import</button>
+      <button class="btn primary" type="button" id="start" disabled data-icon="upload">Import</button>
       <button class="btn" type="button" id="clear" disabled>Clear selection</button>
     </div>
   </section>
@@ -128,15 +150,17 @@
     <div class="now" id="now"></div>
     <ol class="fails" id="fails" hidden></ol>
     <div class="actions">
-      <button class="btn" type="button" id="stop">Stop</button>
+      <button class="btn" type="button" id="stop" data-icon="stop">Stop</button>
       <a class="btn primary" id="toLibrary" href="/library" hidden>Open Library</a>
       <a class="btn" id="toReview" href="/review" hidden>Open Review</a>
       <button class="btn" type="button" id="again" hidden>Import more</button>
     </div>
     <p class="help" id="resumeHint" hidden>Stopped files resume where they left off if you import them again.</p>
+    <p class="help" id="bgHint" hidden>This runs in the app, not in this page: you can close it or go to Review. Progress shows in the corner of every laptop screen.</p>
   </section>
 </main>
 
+<script src="/ui.js"></script>
 <script>
 (function () {
   "use strict";
@@ -181,10 +205,31 @@
       });
     }
     if (skipped) { var s = document.createElement("span"); s.className = "pill warn"; s.textContent = plural(skipped, "other file") + " left out"; box.appendChild(s); }
-    $("start").disabled = !picked.length || running;
+    var folderMode = mode === "folder";
+    $("start").disabled = running || bgRunning || (folderMode ? !$("folder").value.trim() : !picked.length);
+    $("clear").hidden = folderMode;
     $("clear").disabled = (!picked.length && !skipped) || running;
-    $("start").textContent = picked.length ? "Import " + plural(picked.length, "file") : "Import";
+    $("start").lastChild.textContent = folderMode ? "Import this folder" : picked.length ? "Import " + plural(picked.length, "file") : "Import";
   }
+
+  // ---- mode: a folder copied by the app in the background, or files sent by this page
+  var mode = "folder", bgRunning = false;
+  try { mode = localStorage.getItem("chg-import-mode") === "browser" ? "browser" : "folder"; } catch (e) {}
+  function setMode(m) {
+    mode = m;
+    try { localStorage.setItem("chg-import-mode", m); } catch (e) {}
+    Array.prototype.forEach.call(document.querySelectorAll("#mode button"), function (b) { b.setAttribute("aria-pressed", String(b.dataset.mode === m)); });
+    $("folderPick").hidden = m !== "folder"; $("browserPick").hidden = m !== "browser";
+    summary();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("#mode button"), function (b) {
+    b.addEventListener("click", function () { if (!running) setMode(b.dataset.mode); });
+  });
+  $("folder").addEventListener("input", summary);
+  $("browse").addEventListener("click", function () {
+    UI.busy($("browse"), UI.api("/api/pick-folder", { title: "Choose the folder with the photos and videos", start: $("folder").value.trim() }))
+      .then(function (j) { if (j.folder) { $("folder").value = j.folder; summary(); } }).catch(function () {});
+  });
   $("pickFiles").addEventListener("change", function () { add(Array.prototype.slice.call(this.files)); this.value = ""; });
   $("pickFolder").addEventListener("change", function () { add(Array.prototype.slice.call(this.files)); this.value = ""; });
   $("clear").addEventListener("click", function () { picked = []; skipped = 0; summary(); });
@@ -312,6 +357,81 @@
   }
 
   $("start").addEventListener("click", function () {
+    if (mode === "folder") startBackground(); else startBrowser();
+  });
+
+  // ---- background import (the app copies the folder itself; this page only watches)
+  var bgTimer = null, bgWatched = false;
+  function startBackground() {
+    var folder = $("folder").value.trim();
+    if (!folder || bgRunning) return;
+    try { localStorage.setItem("chg-import-from", $("from").value.trim()); } catch (e) {}
+    var body = { folder: folder, from: $("from").value.trim(), event: $("event").value,
+                 use_folders: $("useFolders").checked, dest: document.querySelector("input[name=dest]:checked").value };
+    UI.busy($("start"), UI.api("/api/import/start", body)).then(function (s) {
+      UI.toast("Import started. You can close this page; it carries on.", { type: "info" });
+      bgShow(s, true);
+    }).catch(function () {});
+  }
+  function bgShow(s, scroll) {
+    bgRunning = !!s.running; summary();
+    if (!s.started_at) return;
+    var card = $("progressCard");
+    if (card.hidden || scroll) {
+      card.hidden = false; $("fails").innerHTML = ""; $("fails").hidden = true;
+      ["toLibrary", "toReview", "again", "resumeHint"].forEach(function (id) { $(id).hidden = true; });
+      if (scroll) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    $("bgHint").hidden = !s.running;
+    $("stop").hidden = !s.running; $("stop").disabled = false;
+    $("pTitle").textContent = s.running ? (s.phase === "scanning" ? "Finding photos and videos…" : "Importing in the background…")
+      : s.stopped ? "Stopped" : "Import finished";
+    var pct = s.bytes_total ? Math.min(100, s.bytes * 100 / s.bytes_total) : (s.running ? 0 : 100);
+    $("bar").style.width = pct.toFixed(1) + "%"; $("bar").classList.toggle("done", !s.running && !s.stopped);
+    $("sDone").textContent = s.files; $("sTotal").textContent = s.files_total;
+    $("sBytes").textContent = s.bytes_total ? fmtSize(s.bytes) + " of " + fmtSize(s.bytes_total) : "";
+    var secs = (Date.now() - new Date(s.started_at)) / 1000;
+    $("sSpeed").textContent = s.running && secs > 2 && s.bytes > 0 ? (s.bytes / 1048576 / secs).toFixed(0) + " MB/s" : "";
+    $("sAdded").textContent = s.added; $("sDup").textContent = s.duplicates; $("sFail").textContent = s.failed;
+    $("now").textContent = s.running ? (s.now ? "Now: " + s.now : "From " + s.folder)
+      : s.stopped ? "Stopped after " + plural(s.files, "file") + ". Import the same folder again to carry on: nothing is copied twice."
+      : plural(s.added, "new file") + " added" + (s.dest === "approved" ? " to the library" : " to Review") +
+        (s.duplicates ? ", " + plural(s.duplicates, "file") + " already there" : "") + (s.failed ? ", " + s.failed + " failed (see below)" : "") +
+        (s.skipped ? ". " + plural(s.skipped, "other file") + " left out." : ".");
+    var fails = $("fails"); fails.innerHTML = "";
+    (s.errors || []).forEach(function (e) { var li = document.createElement("li"); li.textContent = (e.file ? e.file + ": " : "") + e.error; fails.appendChild(li); });
+    fails.hidden = !(s.errors || []).length;
+    if (!s.running) {
+      $("again").hidden = false; $(s.dest === "approved" ? "toLibrary" : "toReview").hidden = false;
+      if (bgWatched) {
+        if (s.stopped) UI.toast("Import stopped", { type: "info" });
+        else if (s.failed && !s.added) UI.toast("Import finished with problems: " + s.failed + " couldn’t be copied.", { type: "err" });
+        else UI.toast("Import finished: " + plural(s.added, "new file") + " added");
+      }
+    }
+    bgWatched = !!s.running;
+  }
+  function bgPoll(first) {
+    clearTimeout(bgTimer);
+    UI.api("/api/import/status" + (first ? "?places=1" : ""), undefined, { quiet: !first }).then(function (s) {
+      if (first) places(s.places || []);
+      if (s.running || (bgWatched && s.started_at)) bgShow(s, false);
+      else if (first && s.started_at && s.finished_at && Date.now() - new Date(s.finished_at) < 600000) bgShow(s, false);  // finished in the last 10 minutes
+      bgTimer = setTimeout(bgPoll, s.running ? 1000 : 4000);
+    }).catch(function () { bgTimer = setTimeout(bgPoll, 4000); });
+  }
+  function places(list) {
+    var box = $("places"); box.innerHTML = "";
+    list.forEach(function (p) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "btn small";
+      b.innerHTML = UI.icon(/^Camera|^Drive/.test(p.label) ? "usb" : "folder");
+      b.appendChild(document.createTextNode(p.label)); b.title = p.path;
+      b.addEventListener("click", function () { $("folder").value = p.path; summary(); $("folder").focus(); });
+      box.appendChild(b);
+    });
+  }
+
+  function startBrowser() {
     if (!picked.length || running) return;
     try { localStorage.setItem("chg-import-from", $("from").value.trim()); } catch (e) {}
     var queue = picked.slice();
@@ -320,7 +440,7 @@
            dest: document.querySelector("input[name=dest]:checked").value };
     running = true; stopping = false;
     $("progressCard").hidden = false; $("fails").innerHTML = ""; $("fails").hidden = true;
-    ["toLibrary", "toReview", "again", "resumeHint"].forEach(function (id) { $(id).hidden = true; });
+    ["toLibrary", "toReview", "again", "resumeHint", "bgHint"].forEach(function (id) { $(id).hidden = true; });
     $("stop").hidden = false; $("stop").disabled = false; $("bar").classList.remove("done");
     $("pTitle").textContent = "Importing…"; summary();
     $("progressCard").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -345,12 +465,22 @@
       $("stop").hidden = true; $("again").hidden = false; $("resumeHint").hidden = !stopped;
       $(st.dest === "approved" ? "toLibrary" : "toReview").hidden = false;
       picked = stopped ? queue : []; skipped = 0; summary();
+      if (stopped) UI.toast("Import stopped", { type: "info" });
+      else if (st.failed && !st.added) UI.toast("Import finished with problems: " + st.failed + " failed.", { type: "err" });
+      else UI.toast("Import finished: " + plural(st.added, "new file") + " added");
     });
+  }
+  $("stop").addEventListener("click", function () {
+    if (bgRunning) {
+      UI.busy($("stop"), UI.api("/api/import/stop", {})).then(function () { $("pTitle").textContent = "Stopping…"; }).catch(function () {});
+      return;
+    }
+    stopping = true; $("stop").disabled = true; $("pTitle").textContent = "Stopping after the current files…";
   });
-  $("stop").addEventListener("click", function () { stopping = true; $("stop").disabled = true; $("pTitle").textContent = "Stopping after the current files…"; });
   $("again").addEventListener("click", function () { $("progressCard").hidden = true; window.scrollTo({ top: 0, behavior: "smooth" }); });
   window.addEventListener("beforeunload", function (e) { if (running) { e.preventDefault(); e.returnValue = ""; } });
-  summary();
+  setMode(mode);
+  bgPoll(true);
 })();
 </script>
 </body>

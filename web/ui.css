@@ -1,0 +1,50 @@
+/* Chhobighor laptop UI kit: icons, toasts, spinners, skeletons, the activity pill.
+   Shared by the laptop pages (review, library, import, setup, check). Offline: no fonts or CDNs. */
+
+.ui-ico{width:1.15em;height:1.15em;flex:none;display:inline-block;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ui-ico.fill{fill:currentColor;stroke:none}
+
+/* toasts: bottom-centre stack, newest at the bottom */
+.ui-toasts{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:60;width:max-content;max-width:calc(100vw - 32px);pointer-events:none}
+.ui-toast{pointer-events:auto;display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 10px 8px 14px;border-radius:14px;background:#F7F1E6;color:#121730;font:600 14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.38);border-left:5px solid #7FD69B;animation:ui-up .22s ease-out both;max-width:100%}
+.ui-toast.err{border-left-color:#E8604A}
+.ui-toast.info{border-left-color:#F2A93B}
+.ui-toast .ui-ico{width:20px;height:20px}
+.ui-toast.ok>.ui-ico{color:#2E8B57}
+.ui-toast.err>.ui-ico{color:#C4402B}
+.ui-toast.info>.ui-ico{color:#B9770E}
+.ui-toast .msg{flex:1;min-width:0}
+.ui-toast button{min-height:36px;padding:0 14px;border-radius:10px;border:none;background:#121730;color:#F7F1E6;font:700 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.ui-toast button.x{background:transparent;color:#5A5F7A;padding:0 8px;min-width:36px}
+.ui-toast button:focus-visible{outline:2px dashed #C4402B;outline-offset:2px}
+.ui-toast.out{animation:ui-down .2s ease-in both}
+
+/* busy buttons and spinners */
+.ui-spin{width:1em;height:1em;flex:none;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent;display:inline-block;animation:ui-rot .7s linear infinite;vertical-align:-.15em}
+.ui-spin.big{width:34px;height:34px;border-width:4px;color:#F2A93B}
+.is-busy{pointer-events:none;opacity:.75}
+.ui-loading{display:flex;align-items:center;justify-content:center;gap:12px;padding:40px 16px;color:#B9BCD6}
+
+/* skeleton placeholders: a soft shimmer while records load */
+.sk{position:relative;overflow:hidden;background:#242C52}
+.sk::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(247,241,230,.07),transparent);animation:ui-shimmer 1.3s ease-in-out infinite}
+.ui-in{animation:ui-fade .25s ease-out both}
+
+/* background work in progress (import, backup), on every laptop page */
+.ui-activity{position:fixed;right:16px;bottom:16px;z-index:55;display:flex;align-items:center;gap:10px;max-width:min(360px,calc(100vw - 32px));padding:10px 14px;border-radius:999px;background:#242C52;color:#F7F1E6;border:1px solid rgba(242,169,59,.45);box-shadow:0 10px 28px rgba(0,0,0,.35);font:600 13px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;animation:ui-up .25s ease-out both}
+.ui-activity .ui-spin{color:#F2A93B}
+.ui-activity .bar{width:64px;height:6px;border-radius:6px;background:rgba(247,241,230,.15);overflow:hidden;flex:none}
+.ui-activity .bar i{display:block;height:100%;background:#F2A93B;transition:width .5s}
+.ui-activity:focus-visible{outline:2px dashed #F2A93B;outline-offset:3px}
+@media (max-width:640px){.ui-activity{left:16px;right:16px;bottom:84px;border-radius:14px}}
+
+@keyframes ui-rot{to{transform:rotate(360deg)}}
+@keyframes ui-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes ui-down{to{opacity:0;transform:translateY(12px)}}
+@keyframes ui-fade{from{opacity:0}to{opacity:1}}
+@keyframes ui-shimmer{to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){
+  .ui-toast,.ui-toast.out,.ui-activity,.ui-in{animation:none}
+  .sk::after{animation:none}
+  .ui-spin{animation-duration:2s}
+}

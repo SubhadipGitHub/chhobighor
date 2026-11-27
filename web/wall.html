@@ -48,10 +48,19 @@
   .idle .code .qr svg{width:100%;height:100%;display:block}
   .idle .code b{color:var(--marigold);letter-spacing:.35vmin;font-size:2vmin}
   .idle .hint{color:var(--muted);font-size:2vmin}
-  .paused{position:absolute;top:calc(var(--fx-t) + 3vmin);right:calc(var(--fx-r) + 4.3vmin);padding:.8vmin 1.8vmin;border-radius:1.4vmin;background:rgba(18,23,48,.86);font:700 1.8vmin/1.4 system-ui,sans-serif;z-index:6;display:none}
+  .paused{position:absolute;top:calc(var(--fx-t) + 3vmin);left:50%;transform:translateX(-50%);padding:.8vmin 1.8vmin;border-radius:1.4vmin;background:rgba(18,23,48,.86);font:700 1.8vmin/1.4 system-ui,sans-serif;z-index:6;display:none}
   .paused.show{display:block}
   .help{position:absolute;top:3vmin;left:4.3vmin;padding:1vmin 2vmin;border-radius:1.4vmin;background:rgba(18,23,48,.86);font-size:1.8vmin;line-height:1.7;z-index:6;opacity:0;transition:opacity .4s;pointer-events:none}
   .help.show{opacity:1}
+  /* sound: a mute button that shows with the mouse, and a hint when the browser blocks sound */
+  .sound{position:absolute;top:calc(var(--fx-t) + 3vmin);right:calc(var(--fx-r) + 4.3vmin);z-index:7;display:flex;align-items:center;gap:1vmin;min-height:44px;padding:.8vmin 1.8vmin;border-radius:1.4vmin;border:none;background:rgba(18,23,48,.86);color:var(--shell);font:700 1.8vmin/1.3 system-ui,sans-serif;cursor:pointer;opacity:0;transition:opacity .4s}
+  .sound svg{width:2.6vmin;height:2.6vmin;min-width:20px;min-height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .sound.show,.sound:focus-visible,.sound.muted{opacity:1}
+  .sound.muted{color:var(--marigold)}
+  body.idle-cursor .sound.muted{opacity:.55}
+  .sound[hidden]{display:none}
+  .soundhint{position:absolute;bottom:3vmin;left:50%;transform:translateX(-50%);z-index:7;padding:1vmin 2.2vmin;border-radius:1.4vmin;background:rgba(18,23,48,.9);color:var(--shell);font:700 2vmin/1.4 system-ui,sans-serif;display:none}
+  .soundhint.show{display:block}
   kbd{display:inline-block;padding:0 .7vmin;border-radius:.5vmin;background:var(--dusk);font:700 1.6vmin/1.5 system-ui,sans-serif}
 
   /* ---- frames: each one sets the photo window (--fx-*) so it never covers a photo */
@@ -123,7 +132,10 @@
   <div class="t"><b>Send yours</b><span id="cornerWifi"></span><br><span id="cornerUrl"></span></div>
 </div>
 <div class="paused" id="paused">Paused · Space to resume</div>
-<div class="help" id="help"><kbd>F</kbd> full screen · <kbd>Space</kbd> pause · <kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>Q</kbd> show/hide QR</div>
+<div class="help" id="help"><kbd>F</kbd> full screen · <kbd>Space</kbd> pause · <kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>Q</kbd> show/hide QR · <kbd>M</kbd> sound on/off</div>
+<button class="sound" id="soundBtn" type="button" hidden aria-pressed="false"></button>
+<div class="soundhint" id="soundHint" role="status">Click anywhere or press M to turn on the sound</div>
+<audio id="music" preload="auto"></audio>
 
 <script src="/vendor/qrcode.js"></script>
 <script>
@@ -255,10 +267,21 @@
       cfg.frame = j.frame || "none";
       cfg.captions = j.captions !== false;
       document.body.classList.toggle("no-captions", !cfg.captions);  // also hides captions already on screen
+      var hadFolder = snd.folder, wasOn = snd.on;
+      snd.on = j.sound !== false; snd.folder = !!j.music_folder; snd.shuffle = j.music_shuffle !== false;
+      snd.musicVol = Math.max(0, Math.min(100, Number(j.music_volume == null ? 60 : j.music_volume))) / 100;
+      snd.videoVol = Math.max(0, Math.min(100, Number(j.video_volume == null ? 100 : j.video_volume))) / 100;
+      if (snd.folder !== hadFolder || (snd.on && !wasOn) || (snd.folder && !tracks.length)) loadMusic(); else soundUpdate();
+      hint();
       capRoom();
       applyFrame(cfg.frame, j.frame_version || 0, j.couple);
       list = j.items; byId = {};
       list.forEach(function (it) { byId[it.id] = it; });
+      if (current && current.video && byId[current.id]) {  // its sound was changed in the Library: apply now
+        var was = current.audio;
+        current.audio = byId[current.id].audio === "music" ? "music" : "own";
+        if (current.audio !== was) soundUpdate();
+      }
       if (seen) list.forEach(function (it) { if (!seen[it.id] && fresh.indexOf(it.id) < 0) fresh.push(it.id); });
       seen = {}; list.forEach(function (it) { seen[it.id] = 1; });
       fresh = fresh.filter(function (id) { return byId[id]; });
@@ -316,7 +339,7 @@
     if (current) clearTimeout(current.timer);
     if (pending) pending.cancel();
     pending = null;
-    if (!it) { retire(); current = null; return; }
+    if (!it) { retire(); current = null; soundUpdate(); return; }
     var slide = document.createElement("div"); slide.className = "slide";
     var cap = caption(it);
     var token = { id: it.id, el: slide, timer: null, cancelled: false, members: it.members };
@@ -337,6 +360,7 @@
       retire();
       slide.classList.add("on");
       current = token;
+      soundUpdate();  // music fades out under a video with its own sound, and back after
       if (remember && it.kind !== "collage") { history.push(it.id); if (history.length > 50) history.shift(); }
       if (it.kind !== "video" && !paused) token.timer = setTimeout(next, cfg.photo * (it.kind === "collage" ? 1600 : 1000));
     }
@@ -390,7 +414,7 @@
     } else if (it.kind === "video") {
       var v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = "auto"; v.src = it.url;
-      token.video = v;
+      token.video = v; token.audio = it.audio === "music" ? "music" : "own";  // unmuted by soundUpdate()
       var started = false;
       v.addEventListener("canplay", function () {
         if (started) return; started = true;
@@ -421,6 +445,7 @@
     var old = Array.prototype.slice.call($("stage").querySelectorAll(".slide.on"));
     old.forEach(function (s) {
       s.classList.remove("on");
+      var fading = s.querySelector("video"); if (fading) fading.muted = true;  // its sound stops with the slide
       setTimeout(function () {
         var v = s.querySelector("video"); if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
         if (s.parentNode) s.parentNode.removeChild(s);
@@ -578,15 +603,112 @@
     return cap;
   }
 
+  // ---- sound
+  // Songs from the music folder play under photos. A video whose sound is "own" (the
+  // default) fades the music out and plays with its own sound; a video set to "music"
+  // in the Library plays silently while the songs carry on. M (or the button) mutes
+  // everything on this screen; Settings can switch the wall's sound off altogether.
+  var snd = { on: true, musicVol: 0.6, videoVol: 1, shuffle: true, folder: false, blocked: false,
+              muted: (function () { try { return localStorage.getItem("chg-wall-muted") === "1"; } catch (e) { return false; } })() };
+  var music = $("music"), tracks = [], queue = [], trackId = null, fadeTimer = null, musicErrors = 0;
+  var ICON_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
+  var ICON_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';
+
+  function loadMusic() {
+    if (!snd.folder) { tracks = []; queue = []; soundUpdate(); return; }
+    fetch("/api/music", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      var ids = (j.tracks || []).map(function (t) { return t.id; }).join(",");
+      if (ids === tracks.map(function (t) { return t.id; }).join(",")) return;
+      tracks = j.tracks || []; queue = [];
+      soundUpdate();
+    }).catch(function () {});
+  }
+  function nextTrack() {
+    if (!tracks.length) return null;
+    if (!queue.length) {
+      queue = tracks.map(function (t) { return t.id; });
+      if (snd.shuffle) {
+        for (var i = queue.length - 1; i > 0; i--) { var k = Math.floor(Math.random() * (i + 1)), t = queue[i]; queue[i] = queue[k]; queue[k] = t; }
+        if (queue.length > 1 && queue[0] === trackId) queue.push(queue.shift());  // no song twice in a row
+      }
+    }
+    var id = queue.shift();
+    return tracks.filter(function (t) { return t.id === id; })[0] || null;
+  }
+  function playTrack(t) {
+    if (!t) return;
+    trackId = t.id; music.src = t.url; music.volume = 0;
+    music.play().then(function () { snd.blocked = false; hint(); musicErrors = 0; soundUpdate(); }, blockedOrBroken);
+  }
+  function blockedOrBroken(e) {
+    if (e && e.name === "NotAllowedError") { snd.blocked = true; hint(); }
+  }
+  music.addEventListener("ended", function () { playTrack(nextTrack()); });
+  music.addEventListener("error", function () {  // a file the browser can't play: try the next, not forever
+    if (++musicErrors <= tracks.length) setTimeout(function () { playTrack(nextTrack()); }, 300);
+  });
+
+  function fadeTo(target, then) {
+    clearInterval(fadeTimer);
+    fadeTimer = setInterval(function () {
+      var d = target - music.volume;
+      if (Math.abs(d) <= 0.04) { music.volume = target; clearInterval(fadeTimer); if (then) then(); return; }
+      music.volume = Math.max(0, Math.min(1, music.volume + (d > 0 ? 0.04 : -0.04)));
+    }, 40);
+  }
+
+  // Called whenever the slide, the settings, the playlist or mute changes.
+  function soundUpdate() {
+    var audible = snd.on && !snd.muted;
+    var tok = current && current.video ? current : null;
+    var own = !!(tok && tok.audio !== "music");
+    if (tok) {
+      var v = tok.video, wantSound = audible && own && !snd.blocked;
+      v.volume = snd.videoVol;
+      if (v.muted === wantSound) {
+        v.muted = !wantSound;
+        if (wantSound && !paused) v.play().catch(function (e) { v.muted = true; v.play().catch(function () {}); blockedOrBroken(e); });
+      }
+    }
+    var duck = own && !paused;  // a video with its own sound is on: the music steps aside
+    if (!audible || !tracks.length || duck) {
+      if (!music.paused) fadeTo(0, function () { music.pause(); });
+    } else if (music.paused || !music.src) {
+      if (music.src && trackId && tracks.some(function (t) { return t.id === trackId; })) {
+        music.volume = 0;
+        music.play().then(function () { snd.blocked = false; hint(); fadeTo(snd.musicVol); }, blockedOrBroken);
+      } else playTrack(nextTrack());
+    } else fadeTo(snd.musicVol);
+    var btn = $("soundBtn");
+    btn.hidden = !snd.on;
+    btn.classList.toggle("muted", snd.muted);
+    btn.setAttribute("aria-pressed", String(snd.muted));
+    btn.innerHTML = (snd.muted ? ICON_OFF : ICON_ON) + "<span>" + (snd.muted ? "Sound off" : "Sound on") + "</span>";
+    btn.title = (snd.muted ? "Turn sound on" : "Mute the wall") + " (M)";
+  }
+  function hint() { $("soundHint").classList.toggle("show", snd.blocked && snd.on && !snd.muted); }
+  function toggleMute() {
+    snd.muted = !snd.muted;
+    try { localStorage.setItem("chg-wall-muted", snd.muted ? "1" : "0"); } catch (e) {}
+    snd.blocked = false; hint();
+    soundUpdate();
+  }
+  $("soundBtn").addEventListener("click", function (e) { e.stopPropagation(); toggleMute(); });
+  // Browsers only allow sound after someone has clicked or pressed a key on the page.
+  function unblock() { if (snd.blocked) { snd.blocked = false; hint(); soundUpdate(); } }
+  document.addEventListener("click", unblock);
+  document.addEventListener("keydown", function (e) { if (e.key.toLowerCase() !== "m") unblock(); });
+
   // ---- controls
   function togglePause() {
     paused = !paused;
     $("paused").classList.toggle("show", paused);
-    if (!current) { if (!paused) next(); return; }
+    if (!current) { if (!paused) next(); soundUpdate(); return; }
     var v = current.el.querySelector("video");
     if (paused) { clearTimeout(current.timer); if (v) v.pause(); }
     else if (v) v.play().catch(function () {});
     else current.timer = setTimeout(next, 2000);
+    soundUpdate();
   }
   function fullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
@@ -598,6 +720,7 @@
     else if (k === "arrowright") { if (paused) togglePause(); next(); }
     else if (k === "arrowleft") { if (paused) togglePause(); prev(); }
     else if (k === "f") fullscreen();
+    else if (k === "m") toggleMute();
     else if (k === "q") {
       showQr = !showQr; $("corner").classList.toggle("off", !list.length || !showQr);
       capRoom(); if (current && current.layout) current.layout();
@@ -608,14 +731,15 @@
   document.addEventListener("dblclick", fullscreen);
   var idleTimer = null;
   document.addEventListener("mousemove", function () {
-    document.body.classList.remove("idle-cursor"); $("help").classList.add("show");
+    document.body.classList.remove("idle-cursor"); $("help").classList.add("show"); $("soundBtn").classList.add("show");
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(function () { document.body.classList.add("idle-cursor"); $("help").classList.remove("show"); }, 2500);
+    idleTimer = setTimeout(function () { document.body.classList.add("idle-cursor"); $("help").classList.remove("show"); $("soundBtn").classList.remove("show"); }, 2500);
   });
 
   net(); poll();
   setInterval(poll, 3000);
   setInterval(net, 30000);
+  setInterval(function () { if (snd.on) loadMusic(); }, 60000);  // songs added to the folder join the playlist
 })();
 </script>
 </body>

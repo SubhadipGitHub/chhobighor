@@ -1049,6 +1049,241 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(fresh.items[sha]["meta"]["status"], "approved")
         self.assertEqual(fresh.counts(), self.store.counts())
 
+    # -- music and sound on the wall
+    def test_music_folder_lists_and_streams_songs(self):
+        base = tempfile.mkdtemp(prefix="chg-music-")
+        songs = os.path.join(base, "Wedding songs")  # missing: created when saved
+        try:
+            st, body = self.post("/api/config", {"music_folder": songs, "music_volume": 40, "wall_sound": True})
+            self.assertEqual(st, 200, body)
+            self.assertEqual(body["config"]["music_folder"], os.path.abspath(songs))
+            self.assertTrue(os.path.isdir(songs))
+            self.assertEqual(self.req("GET", "/api/music?fresh=1")[1]["tracks"], [])
+            os.makedirs(os.path.join(songs, "Sangeet"))
+            for rel, data in (("02_Second_song.mp3", b"ID3" + b"b" * 5000), ("01 First dance.m4a", b"a" * 3000),
+                              (os.path.join("Sangeet", "Dance.ogg"), b"OggS" + b"c" * 100),
+                              ("cover.jpg", b"x"), ("notes.txt", b"x"), (".hidden.mp3", b"x")):
+                with open(os.path.join(songs, rel), "wb") as fh:
+                    fh.write(data)
+            tracks = self.req("GET", "/api/music?fresh=1")[1]["tracks"]
+            self.assertEqual([t["title"] for t in tracks], ["01 First dance", "02 Second song", "Dance"])
+            st, h, data = self.raw("GET", tracks[1]["url"], headers={"Range": "bytes=0-2"})
+            self.assertEqual((st, data, h["content-type"]), (206, b"ID3", "audio/mpeg"))
+            self.assertEqual(h["cache-control"], "no-store")
+            self.assertEqual(self.raw("GET", "/music/0123456789abcdef")[0], 404)
+            wall = self.req("GET", "/api/wall")[1]
+            self.assertEqual((wall["sound"], wall["music_volume"], wall["music_folder"]), (True, 40, True))
+            # a file is not a folder; a range or a bool where a number goes is refused
+            st, body = self.post("/api/config", {"music_folder": os.path.join(songs, "notes.txt")})
+            self.assertEqual(st, 400)
+            self.assertIn("Music folder", body["error"])
+            self.assertEqual(self.post("/api/config", {"music_volume": 101})[0], 400)
+            self.assertEqual(self.post("/api/config", {"video_volume": True})[0], 400)
+            self.assertEqual(self.post("/api/config", {"wall_sound": "yes"})[0], 400)
+            self.as_guest()
+            self.assertEqual(self.req("GET", "/api/music")[0], 404)
+            self.assertEqual(self.raw("GET", tracks[0]["url"])[0], 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.post("/api/config", {"music_folder": "", "music_volume": 60})
+            shutil.rmtree(base, ignore_errors=True)
+
+    def test_video_sound_choice_reaches_the_wall(self):
+        sha = self.upload(mp4_with_creation(dt.datetime(2026, 11, 1, 10, 0, tzinfo=dt.timezone.utc)), name="dance.mp4")
+        self.move([sha], "approved")
+        wall = {i["id"]: i for i in self.req("GET", "/api/wall")[1]["items"]}
+        self.assertEqual(wall[sha]["audio"], "own")  # the video's own sound by default
+        st, body = self.post("/api/items/update", {"ids": [sha], "audio": "music"})
+        self.assertEqual((st, body["changed"]), (200, [sha]))
+        self.assertEqual({i["id"]: i for i in self.req("GET", "/api/wall")[1]["items"]}[sha]["audio"], "music")
+        with open(self.store.path_of(sha) + ".json", encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["audio"], "music")
+        self.post("/api/items/update", {"ids": [sha], "audio": "own"})
+        with open(self.store.path_of(sha) + ".json", encoding="utf-8") as fh:
+            self.assertNotIn("audio", json.load(fh))
+        self.assertEqual(self.post("/api/items/update", {"ids": [sha], "audio": "loud"})[0], 400)
+        self.as_guest()
+        self.assertEqual(self.post("/api/items/update", {"ids": [sha], "audio": "music"})[0], 404)
+
+    # -- the Library loads its layout, then records on demand
+    def test_library_sections_and_details(self):
+        haldi = [self.upload(jpeg_with_exif("2026:11:20 10:%02d:00" % m), name="h%d.jpg" % m, guest="Riya", event="Haldi")
+                 for m in (1, 5)]
+        late = self.upload(jpeg_with_exif("2026:11:20 18:00:00"), name="late.jpg", guest="Amit", event="Haldi")
+        bibaho = self.upload(jpeg_with_exif("2026:11:21 20:00:00"), name="b.jpg", guest="Riya", event="Bibaho")
+        mine = haldi + [late, bibaho]
+        self.move(mine, "approved")
+
+        def sections(q=""):
+            st, body = self.req("GET", "/api/library/sections?view=moments" + q)
+            self.assertEqual(st, 200, body)
+            return body
+
+        body = sections()
+        self.assertEqual(body["total"], self.store.counts()["approved"])
+        for key in ("event_counts", "albums", "settings", "events", "counts", "favourites", "shown"):
+            self.assertIn(key, body)
+        ev = {g["title"]: g for g in body["groups"]}
+        found = [s["ids"] for s in ev["Haldi"]["sections"] if set(s["ids"]) & set(mine)]
+        self.assertIn(haldi, found)        # 10:01 and 10:05: one moment
+        self.assertIn([late], found)       # 18:00: a new moment after the gap
+        for g in body["groups"]:
+            for s in g["sections"]:
+                self.assertEqual(len(s["ids"]), len(s["sigs"]))
+                self.assertNotIn("items", s)  # ids only: records come from /api/items/details
+
+        only = sections("&event=Bibaho")
+        self.assertEqual([g["title"] for g in only["groups"]], ["Bibaho"])
+        self.assertIn(bibaho, [i for s in only["groups"][0]["sections"] for i in s["ids"]])
+
+        sig_before = {i: s for g in body["groups"] for sec in g["sections"] for i, s in zip(sec["ids"], sec["sigs"])}
+        self.post("/api/items/update", {"ids": [late], "favourite": True})
+        after = sections()
+        sig_after = {i: s for g in after["groups"] for sec in g["sections"] for i, s in zip(sec["ids"], sec["sigs"])}
+        self.assertNotEqual(sig_before[late], sig_after[late])     # the starred one changes
+        self.assertEqual(sig_before[haldi[0]], sig_after[haldi[0]])  # the others don't
+        favs = sections("&fav=1")
+        self.assertEqual({i for g in favs["groups"] for s in g["sections"] for i in s["ids"]} & set(mine), {late})
+
+        guests = self.req("GET", "/api/library/sections?view=guests")[1]
+        riya = [g for g in guests["groups"] if g["title"] == "Riya"][0]
+        self.assertTrue(set(haldi + [bibaho]) <= set(riya["sections"][0]["ids"]))
+        self.assertEqual(self.req("GET", "/api/library/sections?view=grid")[0], 400)
+
+        st, h, _ = self.raw("GET", "/api/library/sections?view=moments")
+        self.assertEqual(self.raw("GET", "/api/library/sections?view=moments", headers={"If-None-Match": h["etag"]})[0], 304)
+
+        st, body = self.post("/api/items/details", {"ids": [bibaho, late, "0" * 64]})
+        self.assertEqual(st, 200)
+        self.assertEqual([i["id"] for i in body["items"]], [bibaho, late])
+        self.assertEqual(body["items"][1]["favourite"], True)
+        self.assertEqual(self.post("/api/items/details", {"ids": [late] * 301})[0], 400)
+        self.assertEqual(self.post("/api/items/details", {"ids": "nope"})[0], 400)
+        self.as_guest()
+        self.assertEqual(self.req("GET", "/api/library/sections")[0], 404)
+        self.assertEqual(self.post("/api/items/details", {"ids": [late]})[0], 404)
+
+    # -- background folder import
+    def wait_import(self, timeout=20):
+        end = time.time() + timeout
+        while time.time() < end:
+            st = self.req("GET", "/api/import/status")[1]
+            if not st.get("running"):
+                return st
+            time.sleep(0.05)
+        self.fail("import didn't finish")
+
+    def test_folder_import_runs_in_background_and_skips_what_is_there(self):
+        src = tempfile.mkdtemp(prefix="chg-card-")
+        try:
+            files = {os.path.join("DCIM", "haldi", "IMG_1.jpg"): jpeg_with_exif("2026:11:20 09:00:00"),
+                     os.path.join("DCIM", "Misc", "IMG_2.JPG"): jpeg_with_exif("2026:11:20 09:30:00"),
+                     os.path.join("DCIM", "Misc", "clip.mp4"): mp4_with_creation(dt.datetime(2026, 11, 20, 4, 0, tzinfo=dt.timezone.utc)),
+                     os.path.join("DCIM", "notes.txt"): b"not a photo",
+                     os.path.join("DCIM", ".hidden.jpg"): os.urandom(100),
+                     os.path.join(".trash", "old.jpg"): os.urandom(100)}
+            for rel, data in files.items():
+                os.makedirs(os.path.dirname(os.path.join(src, rel)), exist_ok=True)
+                with open(os.path.join(src, rel), "wb") as fh:
+                    fh.write(data)
+            before = {rel: hashlib.sha256(d).hexdigest() for rel, d in files.items()}
+            st, body = self.post("/api/import/start", {"folder": src, "from": "Photographer", "event": "Bibaho",
+                                                       "use_folders": True, "dest": "approved"})
+            self.assertEqual(st, 200, body)
+            done = self.wait_import()
+            self.assertEqual((done["added"], done["duplicates"], done["failed"]), (3, 0, 0), done)
+            self.assertEqual(done["skipped"], 2)  # notes.txt and .hidden.jpg (.trash isn't even looked in)
+            self.assertTrue(done["done"])
+            sha1 = before[os.path.join("DCIM", "haldi", "IMG_1.jpg")]
+            meta = self.store.items[sha1]["meta"]
+            self.assertEqual((meta["status"], meta["event"], meta["guest"], meta["source"]), ("approved", "Haldi", "Photographer", "import"))
+            self.assertEqual(meta["taken_at"], "2026-11-20T09:00:00")
+            self.assertTrue(self.store.path_of(sha1).startswith(os.path.join(self.store.library, "Haldi")))
+            self.assertEqual(self.store.items[before[os.path.join("DCIM", "Misc", "IMG_2.JPG")]]["meta"]["event"], "Bibaho")
+            for rel, digest in before.items():  # originals untouched
+                with open(os.path.join(src, rel), "rb") as fh:
+                    self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), digest)
+            self.assertEqual(os.listdir(self.store.incoming), [n for n in os.listdir(self.store.incoming) if not n.startswith("import-")])
+
+            # Again: nothing new is copied
+            self.assertEqual(self.post("/api/import/start", {"folder": src, "dest": "review"})[0], 200)
+            again = self.wait_import()
+            self.assertEqual((again["added"], again["duplicates"]), (0, 3), again)
+
+            # Refusals: missing folder, the data folder, a folder inside it, bad dest, phones
+            self.assertEqual(self.post("/api/import/start", {"folder": os.path.join(src, "nope")})[0], 400)
+            self.assertEqual(self.post("/api/import/start", {"folder": self.tmp})[0], 400)
+            self.assertEqual(self.post("/api/import/start", {"folder": self.store.library})[0], 400)
+            self.assertEqual(self.post("/api/import/start", {"folder": src, "dest": "wall"})[0], 400)
+            self.assertEqual(self.post("/api/import/start", {})[0], 400)
+            # no switching data folders mid-import
+            self.app["importer"].state["running"] = True
+            try:
+                self.assertEqual(self.post("/api/import/start", {"folder": src})[0], 409)
+                st, body = self.post("/api/data-folder", {"folder": src + "-other"})
+                self.assertIn("import is running", body["error"])
+            finally:
+                self.app["importer"].state["running"] = False
+            self.as_guest()
+            self.assertEqual(self.post("/api/import/start", {"folder": src})[0], 404)
+            self.assertEqual(self.req("GET", "/api/import/status")[0], 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            shutil.rmtree(src, ignore_errors=True)
+            shutil.rmtree(src + "-other", ignore_errors=True)
+
+    def test_folder_import_stop_mid_copy_leaves_nothing_half_done(self):
+        src = tempfile.mkdtemp(prefix="chg-stop-")
+        imp = self.app["importer"]
+        real_add = self.store.add_file
+
+        def press_stop_then_copy(path, info, stop=None):  # Stop pressed while the first file copies
+            self.post("/api/import/stop", {})
+            return real_add(path, info, stop)
+        try:
+            for i in range(5):
+                with open(os.path.join(src, "IMG_%03d.jpg" % i), "wb") as fh:
+                    fh.write(os.urandom(2000))
+            self.store.add_file = press_stop_then_copy
+            self.assertEqual(self.post("/api/import/start", {"folder": src})[0], 200)
+            st = self.wait_import()
+            self.assertEqual((st["stopped"], st["done"], st["added"], st["files"]), (True, False, 0, 0), st)
+            self.assertFalse([n for n in os.listdir(self.store.incoming) if n.startswith("import-")])
+            self.assertFalse(imp.running())
+            self.assertIsInstance(self.req("GET", "/api/import/status?places=1")[1]["places"], list)
+        finally:
+            self.store.add_file = real_add
+            shutil.rmtree(src, ignore_errors=True)
+
+    def test_pick_folder_uses_the_laptops_picker(self):
+        real = self.app["pick_folder"]
+        try:
+            self.app["pick_folder"] = lambda title, start: "D:\\Songs" if "songs" in title else ""
+            self.assertEqual(self.post("/api/pick-folder", {"title": "Choose songs"})[1], {"folder": "D:\\Songs"})
+            self.assertEqual(self.post("/api/pick-folder", {"title": "x"})[1], {"folder": ""})  # cancelled
+
+            def broken(title, start):
+                raise OSError("No folder picker on this system")
+            self.app["pick_folder"] = broken
+            self.assertEqual(self.post("/api/pick-folder", {})[0], 501)
+            self.as_guest()
+            self.assertEqual(self.post("/api/pick-folder", {})[0], 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.app["pick_folder"] = real
+
+    def test_ui_kit_is_laptop_only_and_used_by_laptop_pages(self):
+        st, h, data = self.raw("GET", "/ui.js")
+        self.assertEqual((st, h["content-type"]), (200, "text/javascript; charset=utf-8"))
+        st, h, data = self.raw("GET", "/ui.css")
+        self.assertEqual((st, h["content-type"]), (200, "text/css; charset=utf-8"))
+        for page in ("/review", "/library", "/import", "/setup", "/check"):
+            body = self.raw("GET", page)[2]
+            self.assertIn(b'src="/ui.js"', body, page)
+            self.assertIn(b'href="/ui.css"', body, page)
+        self.as_guest()
+        self.assertEqual(self.raw("GET", "/ui.js")[0], 404)
+
 
 class ExtraPortTest(unittest.TestCase):
     """The second listener (port 80 in real use) serves the same app, best effort."""
@@ -1270,6 +1505,27 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(app.name_time("image.jpg"), (None, False))
         self.assertEqual(app.name_time("IMG_20251399_999999.jpg"), (None, False))  # not a real date
         self.assertEqual(app.name_time("1000012345"), (None, False))
+
+    def test_event_for_uses_the_deepest_matching_folder(self):
+        events = ["Haldi", "Bibaho"]
+        self.assertEqual(app.event_for(os.path.join("Bibaho", "haldi", "a.jpg"), events, "X"), "Haldi")
+        self.assertEqual(app.event_for("BIBAHO/Ma's phone/a.jpg", events, "X"), "Bibaho")
+        self.assertEqual(app.event_for("Haldi.jpg", events, "X"), "X")  # the file name itself doesn't count
+        self.assertEqual(app.event_for("Other/a.jpg", events, ""), "")
+
+    def test_list_music_skips_other_files(self):
+        base = tempfile.mkdtemp(prefix="chg-lm-")
+        try:
+            for rel in ("b.MP3", "a_song.flac", os.path.join("$RECYCLE.BIN", "x.mp3"), "c.txt"):
+                os.makedirs(os.path.dirname(os.path.join(base, rel)) or base, exist_ok=True)
+                open(os.path.join(base, rel), "wb").close()
+            got = app.list_music(base)
+            self.assertEqual([t[1] for t in got], ["a song", "b"])
+            self.assertEqual(got, app.list_music(base))  # ids are stable
+            self.assertEqual(app.list_music(os.path.join(base, "missing")), [])
+            self.assertEqual(app.list_music(""), [])
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
 
     def test_group_moments(self):
         items = [{"id": "a", "event": "Haldi", "taken_at": "2025-12-14T10:00:00"},
