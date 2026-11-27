@@ -10,5 +10,7 @@
   "wall_video_max_seconds": 60,
   "moment_gap_minutes": 45,
   "guest_gallery": "off",
-  "gallery_zip_max_mb": 500
+  "gallery_zip_max_mb": 500,
+  "wall_frame": "none",
+  "wall_collage_every": 6
 }

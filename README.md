@@ -2,6 +2,27 @@
 
 A small web server on the laptop. Guests' phones join the same Wi-Fi, scan a QR code on the TV and send photos and videos at full quality. Everything lands in `ChhobighorData\_review`. Someone from the couple's team approves items on the laptop's **Review** screen, and approved items play on the **TV wall**. Nothing reaches the TV without approval.
 
+## First run: setup
+
+The first time the app starts with no `config.json` next to it, **Set up your wall** opens in the browser. It has five steps:
+
+1. the couple's names;
+2. the events guests pick from;
+3. the Wi-Fi name and password guests will join (must match the hotspot exactly);
+4. the TV wall: frame, seconds per photo, longest video, collages;
+5. limits.
+
+**Save and continue** writes `config.json` and moves on to the network check. Change any of it later from **Settings** in the top bar. Changes apply at once, with no restart. Only the port and the data folder need you to edit `config.json` and restart.
+
+### Wall frames and collages
+
+- **None:** just the photos.
+- **Classic:** a marigold border with corner ornaments and the couple's names in a ribbon at the top.
+- **Polaroid:** each photo on a slightly tilted white card, with the guest's name and note written underneath.
+- **Your own:** upload a PNG (ideally 1920 × 1080) with a transparent middle, made by a designer or in Canva. It's laid over every slide.
+
+Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall shows a **collage**: 3 or 4 photos from the same event, taken close together, with the guests' names.
+
 ## On the day
 
 1. Start the app (below). The **Review** screen opens in the laptop's browser.
@@ -44,7 +65,7 @@ ChhobighorData\_rejected\          rejected (still on disk; can be restored from
 ChhobighorData\albums\<name>\      exported albums (copies, with an index.html gallery)
 ```
 
-Each photo keeps its `.json` note beside it wherever it moves. Photo time and maximum video time on the wall are `wall_photo_seconds` and `wall_video_max_seconds` in `config.json`.
+Each photo keeps its `.json` note beside it wherever it moves. Wall timing, frame and collages are set in **Settings**.
 
 HEIC photos are kept but can't be shown in Chrome or Edge on Windows, so the wall skips them. Most iPhones send JPEG through the browser anyway. Some iPhone videos (HEVC) may also not play on Windows; the wall skips those too.
 
@@ -70,10 +91,10 @@ netsh advfirewall firewall add rule name="Chhobighor" dir=in action=allow protoc
 
 ## The test (about 30 minutes)
 
-1. **Set the Wi-Fi details.** Copy `config.example.json` to `config.json` (it is kept out of git because it holds the real password), then edit it so `wifi_name` and `wifi_password` match the network guests will join exactly. The TV's first QR code is built from these.
+1. **Set the Wi-Fi details.** In **Settings** (or the first-run setup), enter the Wi-Fi name and password guests will join, exactly as the hotspot shows them. The TV's first QR code is built from these. `config.json` holds the real password, so it is kept out of git; `config.example.json` shows every key.
 2. **Turn on the network.** Pick one:
    - **Windows laptop hotspot.** Settings → Network & internet → Mobile hotspot (the check page has a button for it). Use the same name and password. **Test this with Wi-Fi switched off.** Windows sometimes refuses to start Mobile hotspot when there's no connection to share. If it refuses, note it, then either connect the laptop to any network as the source (venue Wi-Fi, or a phone over USB) or use the next option.
-   - **Phone hotspot or travel router, any laptop.** Turn it on, join the laptop to it, and set `config.json` to its name and password.
+   - **Phone hotspot or travel router, any laptop.** Turn it on, join the laptop to it, and enter its name and password in Settings.
 3. **Start the app**, then open **Join screen** and put it on the TV or a second window.
 4. **Five phones** (aim for 3 Android and 2 iPhone, including one old phone): scan code 1, then code 2, then send **5 photos and 1 video** each.
 5. **Read the Network check page.** Each phone appears in the arrivals table with its model, browser, time taken and speed.
@@ -103,11 +124,12 @@ Plus: which network mode you used, and whether Windows Mobile hotspot started wi
 
 ```
 chhobighor.py        the app
-config.json          names, events, Wi-Fi details, port, folder, wall timing (copy from config.example.json)
+config.json          names, events, Wi-Fi, wall settings, port, folder (written by Setup; see config.example.json)
 web/guest.html       the page guests see
 web/review.html      review and approve screen (laptop only)
 web/library.html     library: moments, guests, favourites, album export, gallery switch (laptop only)
 web/gallery.html     the guests' gallery (phones, when opened)
+web/setup.html       first-run setup and Settings (laptop only)
 web/thumbs.js        makes small previews in the laptop's browser
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)
@@ -121,6 +143,12 @@ build_windows.bat    optional: makes a single Chhobighor.exe with PyInstaller
 
 `build_windows.bat` needs internet once, to install PyInstaller, on the machine you build on. Try it once before the wedding week.
 
-## Coming next
+## Before the wedding
 
-- **Stage 5, collages, frames and a setup wizard.**
+All five planned stages are built. What's left is a dress rehearsal on the real laptop, TV and phones:
+
+- Run the phone test above with Android and iPhone guests.
+- Approve photos and watch the wall for a while in each frame style.
+- Open the gallery on a phone and save a photo.
+- Export an album.
+- Build the `.exe` once.
