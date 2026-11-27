@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121730">
+<title>Send photos · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#C4402B;--shell:#F7F1E6;--text:#141A33;--muted:#4A4F66;--line:#D9CFBE;--ok:#2F8F57}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--shell);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;-webkit-text-size-adjust:100%}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{background:var(--ink);color:var(--shell);padding:18px 20px 16px}
+  .brand{display:flex;align-items:center;gap:8px}
+  .brand b{font-family:Georgia,serif;font-size:18px;font-weight:600}
+  .help-btn{margin-left:auto;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.35);background:transparent;color:var(--shell);font:600 14px/1 inherit}
+  h1.couple{margin:10px 0 0;font-size:26px;line-height:1.15;font-weight:600}
+  .conn{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:#E9E2D4}
+  .dot{width:8px;height:8px;border-radius:50%;background:#7FD69B}
+  .bar{display:flex;gap:6px;padding:14px 20px 0}
+  .bar span{flex:1;height:5px;border-radius:5px;background:#E3D9C7}
+  .bar span.on{background:var(--sindoor)}
+  main{padding:16px 20px 28px;max-width:560px;margin:0 auto}
+  section{display:none;flex-direction:column;gap:14px}
+  section.show{display:flex}
+  h2{margin:0;font-size:28px;line-height:1.2;font-weight:600}
+  p.lead{margin:0;color:var(--muted)}
+  label.small{font-size:13px;font-weight:700;color:var(--muted)}
+  input[type=text]{height:52px;padding:0 16px;border-radius:14px;border:2px solid var(--line);background:#fff;font-size:17px;color:var(--text);width:100%}
+  input[type=text]:focus{outline:2px dashed var(--sindoor);outline-offset:2px;border-color:var(--sindoor)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{min-height:44px;padding:0 14px;border-radius:999px;border:2px solid var(--line);background:#fff;color:var(--text);font-size:15px}
+  .chip[aria-pressed=true]{background:var(--sindoor);border-color:var(--sindoor);color:#fff;font-weight:700}
+  .primary{height:56px;border-radius:16px;border:none;background:var(--ink);color:var(--shell);font-size:17px;font-weight:700;width:100%}
+  .primary:disabled{opacity:.5}
+  .pick{min-height:230px;border-radius:22px;border:2px dashed var(--sindoor);background:#FFFBF4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;cursor:pointer}
+  .pick strong{font-size:18px}
+  .pick span{font-size:13px;color:var(--muted)}
+  .consent{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#2A2F45}
+  .consent input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--sindoor)}
+  .file{display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;background:#fff}
+  .thumb{flex:none;width:48px;height:48px;border-radius:10px;background:#E3D9C7 center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--muted)}
+  .fname{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600}
+  .fname span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fname span:last-child{color:var(--muted);flex:none}
+  .track{height:6px;border-radius:6px;background:#EDE4D4;margin-top:8px;overflow:hidden}
+  .track i{display:block;height:100%;width:0;background:var(--sindoor)}
+  .track i.done{background:var(--ok)}
+  .notice{padding:14px 16px;border-radius:16px;font-size:15px}
+  .notice.ok{background:#E8F5EC;color:#1F5A37}
+  .notice.err{background:#FBE7E3;color:#7A2414}
+  .ghost{height:52px;border-radius:16px;border:2px solid var(--line);background:transparent;color:var(--text);font-size:16px;font-weight:600;width:100%}
+  .sheet-wrap{position:fixed;inset:0;background:rgba(18,23,48,.5);display:none;align-items:flex-end;z-index:5}
+  .sheet-wrap.show{display:flex}
+  .sheet{width:100%;max-width:560px;margin:0 auto;padding:20px 20px 28px;border-radius:24px 24px 0 0;background:var(--shell);display:flex;flex-direction:column;gap:12px}
+  .tip{padding:12px 14px;border-radius:14px;background:#fff;font-size:14px}
+  .close{margin-left:auto;width:44px;height:44px;border-radius:12px;border:none;background:transparent;font-size:22px;color:var(--text)}
+  button:focus-visible,a:focus-visible,.pick:focus-within{outline:2px dashed var(--sindoor);outline-offset:3px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+    <button class="help-btn" type="button" id="helpBtn">Trouble?</button>
+  </div>
+  <h1 class="couple serif" id="couple">Wedding wall</h1>
+  <div class="conn"><span class="dot"></span>Connected · no internet needed</div>
+</header>
+<div class="bar" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
+
+<main>
+  <section id="s1" class="show" aria-labelledby="h1">
+    <h2 class="serif" id="h1">Who’s sending?</h2>
+    <p class="lead">So the couple knows who took it.</p>
+    <label class="small" for="guest">Your name</label>
+    <input type="text" id="guest" autocomplete="name" maxlength="40" placeholder="e.g. Riya">
+    <div class="small" id="evLabel">Which event? (optional)</div>
+    <div class="chips" id="events" role="group" aria-labelledby="evLabel"></div>
+    <label class="small" for="note">A line for the couple (optional)</label>
+    <input type="text" id="note" maxlength="80" placeholder="e.g. The turmeric fight nobody won">
+    <button class="primary" type="button" id="next1">Next</button>
+  </section>
+
+  <section id="s2" aria-labelledby="h2">
+    <h2 class="serif" id="h2">Pick your photos</h2>
+    <p class="lead">Photos and videos, up to 50 at a time. Sent at full quality.</p>
+    <label class="pick" for="files">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#C4402B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+      <strong>Choose photos &amp; videos</strong>
+      <span>Opens your gallery · works on any phone</span>
+      <input class="sr" type="file" id="files" accept="image/*,video/*" multiple>
+    </label>
+    <label class="consent"><input type="checkbox" id="consent" checked> Okay to show on the TV and keep in the couple’s album</label>
+    <button class="ghost" type="button" id="back2">Back</button>
+  </section>
+
+  <section id="s3" aria-labelledby="h3" aria-live="polite">
+    <h2 class="serif" id="h3">Sending…</h2>
+    <p class="lead" id="sendHint">Keep this page open. It only takes a few seconds.</p>
+    <div id="list" style="display:flex;flex-direction:column;gap:10px"></div>
+    <div id="result"></div>
+    <button class="primary" type="button" id="more" hidden>Send more</button>
+    <button class="ghost" type="button" id="retry" hidden>Try again</button>
+  </section>
+</main>
+
+<div class="sheet-wrap" id="sheet" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="sheet">
+    <div style="display:flex;align-items:center"><b class="serif" id="helpTitle" style="font-size:22px">Quick help</b><button class="close" type="button" id="closeHelp" aria-label="Close help">×</button></div>
+    <div class="tip"><strong>Phone says “no internet”?</strong> That’s normal here. Android: tap <em>Keep Wi-Fi connection</em>. iPhone: tap <em>Use without internet</em>.</div>
+    <div class="tip"><strong>Stuck or stopped?</strong> Your phone may have switched to mobile data. Rejoin <span id="ssid">the wedding Wi-Fi</span>, reopen this page and tap Try again. Finished photos are not sent twice.</div>
+    <div class="tip"><strong>Still stuck?</strong> Ask anyone from the couple’s family. They can send it from their phone.</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var CHUNK = 2 * 1024 * 1024;
+  var MAX_FILES = 50;
+  var state = { event: "", queue: [], maxMb: 1024 };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function show(n) {
+    ["s1", "s2", "s3"].forEach(function (id, i) { $(id).classList.toggle("show", i + 1 === n); });
+    var bars = document.querySelectorAll(".bar span");
+    bars.forEach(function (b, i) { b.classList.toggle("on", i < n); });
+    window.scrollTo(0, 0);
+  }
+
+  // Remember the guest between visits on this phone.
+  try { $("guest").value = localStorage.getItem("chg-guest") || ""; } catch (e) {}
+
+  fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) {
+    if (info.couple) { $("couple").textContent = info.couple + "’s wall"; document.title = "Send photos · " + info.couple; }
+    if (info.wifi_name) $("ssid").textContent = info.wifi_name;
+    if (info.max_file_mb) state.maxMb = info.max_file_mb;
+    (info.events || []).forEach(function (ev) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.textContent = ev; b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", function () {
+        state.event = state.event === ev ? "" : ev;
+        document.querySelectorAll(".chip").forEach(function (c) { c.setAttribute("aria-pressed", String(c.textContent === state.event)); });
+      });
+      $("events").appendChild(b);
+    });
+  }).catch(function () {});
+
+  $("next1").addEventListener("click", function () {
+    try { localStorage.setItem("chg-guest", $("guest").value.trim()); } catch (e) {}
+    show(2);
+  });
+  $("back2").addEventListener("click", function () { show(1); });
+  $("helpBtn").addEventListener("click", function () { $("sheet").classList.add("show"); $("closeHelp").focus(); });
+  $("closeHelp").addEventListener("click", function () { $("sheet").classList.remove("show"); });
+  $("sheet").addEventListener("click", function (e) { if (e.target === $("sheet")) $("sheet").classList.remove("show"); });
+  $("more").addEventListener("click", function () { $("files").value = ""; show(2); });
+  $("retry").addEventListener("click", function () { run(); });
+
+  $("files").addEventListener("change", function () {
+    var picked = Array.prototype.slice.call($("files").files || []);
+    if (!picked.length) return;
+    if (!$("consent").checked) { alert("Please tick the box to say it’s okay to show these."); return; }
+    picked = picked.slice(0, MAX_FILES);
+    state.queue = picked.map(function (f) { return { file: f, done: false, el: null }; });
+    buildList();
+    show(3);
+    run();
+  });
+
+  function fmtMb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
+
+  function buildList() {
+    var list = $("list");
+    list.innerHTML = "";
+    state.queue.forEach(function (q) {
+      var row = document.createElement("div"); row.className = "file";
+      var th = document.createElement("div"); th.className = "thumb";
+      if (/^image\//.test(q.file.type) && q.file.size < 15 * 1048576 && window.URL) {
+        try { th.style.backgroundImage = "url(" + URL.createObjectURL(q.file) + ")"; } catch (e) {}
+      } else { th.textContent = /^video\//.test(q.file.type) ? "VIDEO" : "FILE"; }
+      var body = document.createElement("div"); body.style.cssText = "flex:1;min-width:0";
+      var nm = document.createElement("div"); nm.className = "fname";
+      var a = document.createElement("span"); a.textContent = q.file.name || "photo";
+      var b = document.createElement("span"); b.textContent = fmtMb(q.file.size);
+      nm.appendChild(a); nm.appendChild(b);
+      var tr = document.createElement("div"); tr.className = "track";
+      var bar = document.createElement("i"); tr.appendChild(bar);
+      body.appendChild(nm); body.appendChild(tr);
+      row.appendChild(th); row.appendChild(body);
+      list.appendChild(row);
+      q.label = b; q.bar = bar;
+    });
+  }
+
+  // Stable id per guest + file, so a re-send resumes instead of starting over.
+  function fnv(str, seed) {
+    var h = seed >>> 0;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return ("00000000" + h.toString(16)).slice(-8);
+  }
+  function uploadId(f) {
+    var key = $("guest").value.trim() + "|" + f.name + "|" + f.size + "|" + (f.lastModified || 0);
+    return "u" + fnv(key, 2166136261) + fnv(key, 3323198485) + f.size.toString(16);
+  }
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function status(id) {
+    return fetch("/api/upload/status?id=" + id, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) { return j.received || 0; });
+  }
+
+  function sendChunk(q, id, offset) {
+    var f = q.file, end = Math.min(offset + CHUNK, f.size);
+    return fetch("/api/upload", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Upload-Id": id,
+        "X-Offset": String(offset),
+        "X-File-Size": String(f.size),
+        "X-File-Name": encodeURIComponent(f.name || "photo"),
+        "X-File-Type": f.type || "",
+        "X-Guest-Name": encodeURIComponent($("guest").value.trim()),
+        "X-Guest-Event": encodeURIComponent(state.event),
+        "X-Guest-Note": encodeURIComponent($("note").value.trim())
+      },
+      body: f.slice(offset, end)
+    }).then(function (r) {
+      return r.json().then(function (j) { return { code: r.status, body: j }; });
+    });
+  }
+
+  function sendFile(q) {
+    var f = q.file;
+    if (!f.size) { q.label.textContent = "Empty, skipped"; q.done = true; return Promise.resolve(); }
+    if (f.size > state.maxMb * 1048576) { q.label.textContent = "Too big"; q.done = true; q.skipped = true; return Promise.resolve(); }
+    var id = uploadId(f), tries = 0;
+    function step(offset) {
+      if (offset >= f.size) return Promise.resolve();
+      return sendChunk(q, id, offset).then(function (res) {
+        if (res.code === 409) return step(res.body.received || 0);
+        if (res.code >= 400) { var e = new Error(res.body.error || "Rejected"); e.fatal = true; throw e; }
+        tries = 0;
+        var got = res.body.received || 0;
+        var pct = Math.round(got * 100 / f.size);
+        q.bar.style.width = pct + "%";
+        q.label.textContent = pct + "%";
+        if (res.body.status === "done" || res.body.status === "duplicate") return;
+        return step(got);
+      }).catch(function (err) {
+        if (err.fatal) throw err;
+        tries += 1;
+        if (tries > 8) throw err;
+        q.label.textContent = "Reconnecting…";
+        return sleep(Math.min(8000, 800 * tries)).then(function () { return status(id); }).then(step, function () { return step(offset); });
+      });
+    }
+    return status(id).then(step, function () { return step(0); }).then(function () {
+      q.done = true; q.bar.style.width = "100%"; q.bar.classList.add("done"); q.label.textContent = "Sent";
+    }, function (err) {
+      if (!err.fatal) throw err;
+      q.done = true; q.skipped = true; q.label.textContent = "Not sent"; q.reason = err.message;
+    });
+  }
+
+  function run() {
+    $("retry").hidden = true; $("more").hidden = true; $("result").innerHTML = "";
+    $("h3").textContent = "Sending…";
+    $("sendHint").textContent = "Keep this page open. It only takes a few seconds.";
+    var pending = state.queue.filter(function (q) { return !q.done; });
+    var chain = Promise.resolve();
+    pending.forEach(function (q) { chain = chain.then(function () { return sendFile(q); }); });
+    chain.then(function () {
+      var sent = state.queue.filter(function (q) { return q.done && !q.skipped; }).length;
+      var name = $("guest").value.trim();
+      $("h3").textContent = "Sent!";
+      $("sendHint").textContent = sent + (sent === 1 ? " item" : " items") + " reached the laptop.";
+      $("result").innerHTML = "";
+      var n = document.createElement("div"); n.className = "notice ok";
+      n.textContent = "Thank you" + (name ? ", " + name : "") + "! The couple’s team will check these, then they’ll appear on the big screen.";
+      $("result").appendChild(n);
+      var bad = state.queue.filter(function (q) { return q.skipped; });
+      if (bad.length) {
+        var w = document.createElement("div"); w.className = "notice err"; w.style.marginTop = "10px";
+        w.textContent = bad.length + " not sent: " + (bad[0].reason || "too big or not a photo/video") + ".";
+        $("result").appendChild(w);
+      }
+      $("more").hidden = false;
+    }).catch(function (err) {
+      $("h3").textContent = "Paused";
+      $("sendHint").textContent = "";
+      var n = document.createElement("div"); n.className = "notice err";
+      n.textContent = err && err.fatal ? (err.message || "The laptop refused this file.") : "Lost the connection to the laptop. Check you’re still on the wedding Wi-Fi, then tap Try again. Nothing already sent will be sent twice.";
+      $("result").innerHTML = ""; $("result").appendChild(n);
+      $("retry").hidden = false;
+    });
+  }
+})();
+</script>
+</body>
+</html>

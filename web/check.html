@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone test · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
+  .ver{font-size:13px;color:var(--muted)}
+  header .right{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 inherit;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
+  .btn:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  main{max-width:1200px;margin:0 auto;padding:24px 20px 48px;display:flex;flex-direction:column;gap:18px}
+  h1{margin:0;font-size:32px;font-weight:600;line-height:1.15}
+  .sub{margin:6px 0 0;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .card{padding:20px;border-radius:20px;background:var(--card)}
+  .card h2{margin:0 0 10px;font-size:17px;display:flex;align-items:center;gap:10px}
+  .num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--dusk);color:var(--marigold);display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:800}
+  .num.ok{background:var(--ok);color:var(--ink)}
+  .status{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--ok);flex:none}
+  .dot.bad{background:var(--sindoor)}
+  .url{font-size:22px;font-weight:700;margin:10px 0 4px;word-break:break-all}
+  .muted{color:var(--muted);font-size:14px}
+  .ips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .ips span{padding:4px 10px;border-radius:8px;background:var(--dusk);font-size:13px}
+  .ips span.best{outline:1px solid var(--marigold)}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  code{display:block;padding:10px 12px;border-radius:10px;background:var(--dusk);font-size:12.5px;word-break:break-all;color:var(--soft);margin-top:8px}
+  ol{margin:6px 0 0;padding-left:20px;color:var(--soft)}
+  ol li{margin:4px 0}
+  .matrix{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .slot{padding:8px 12px;border-radius:12px;background:var(--dusk);font-size:13px;border:2px dashed rgba(242,169,59,.5)}
+  .slot.ok{border:2px solid var(--ok);color:var(--shell)}
+  .table-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:14px;min-width:720px}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid rgba(247,241,230,.06);vertical-align:top}
+  th{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+  td.good{color:var(--ok);font-weight:700}
+  td.slow{color:#F29486;font-weight:700}
+  .empty{padding:28px;text-align:center;color:var(--muted);border:2px dashed rgba(242,169,59,.4);border-radius:16px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
+    <b>chhobighor</b><span class="ver" id="ver"></span>
+  </div>
+  <div class="right">
+    <button class="btn" type="button" id="openFolder">Open review folder</button>
+    <a class="btn primary" href="/share" target="_blank" rel="noopener">Open TV screen</a>
+  </div>
+</header>
+
+<main>
+  <div>
+    <h1 class="serif">Phone test</h1>
+    <p class="sub">Stage 1: can guests’ phones reach this laptop and send photos fast, with no internet? Work down the cards.</p>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2><span class="num" id="n1">1</span>Network</h2>
+      <div class="status"><span class="dot" id="netDot"></span><span id="netStatus">Checking…</span></div>
+      <div class="url" id="guestUrl"></div>
+      <div class="muted" id="netHelp"></div>
+      <div class="ips" id="ips"></div>
+      <div class="row">
+        <button class="btn" type="button" id="hotspotBtn">Open hotspot settings</button>
+        <button class="btn" type="button" id="refreshBtn">Check again</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">2</span>Wi-Fi details guests will get</h2>
+      <div class="muted">The TV QR code joins this network. It must match the hotspot or router exactly. Change it in <strong>config.json</strong> next to the app, then restart.</div>
+      <code id="wifi"></code>
+      <h2 style="margin-top:16px"><span class="num">3</span>If phones can’t open the page</h2>
+      <div class="muted">Windows Firewall is the usual cause. When Windows asks on first run, tick <strong>both</strong> Private and Public. Or run this once in an admin Command Prompt:</div>
+      <code id="fw">netsh advfirewall firewall add rule name="Chhobighor" dir=in action=allow protocol=TCP localport=8080</code>
+    </section>
+
+    <section class="card">
+      <h2><span class="num" id="n4">4</span>Test with 5 phones</h2>
+      <ol>
+        <li>Scan code 1 on the TV screen to join the Wi-Fi</li>
+        <li>Scan code 2, or type the address</li>
+        <li>Send 5 photos and 1 video</li>
+        <li>Pass = all 5 photos arrive in under 60 s</li>
+      </ol>
+      <div class="matrix" id="matrix"></div>
+      <div class="muted" style="margin-top:10px">Fills in automatically as phones send. Aim for 3 Android and 2 iPhone, old and new.</div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Arrivals <span class="muted" id="count" style="font-weight:400"></span></h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time</th><th>Guest</th><th>Phone</th><th>File</th><th>Size</th><th>Took</th><th>Speed</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="empty">Nothing yet. Send a photo from a phone and it shows up here within a couple of seconds.</div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var MODES = {
+    "laptop-hotspot": ["This laptop’s hotspot is on", "Guests join the laptop’s own Wi-Fi."],
+    "phone-hotspot": ["Joined a phone hotspot", "Guests must join the same phone hotspot. Keep that phone charged and nearby."],
+    "shared-network": ["On a shared network", "Works if phones can see each other on it. Many hotel networks block that, so test with a phone now."],
+    "none": ["No network yet", "Turn on Mobile Hotspot (Windows), or join a phone hotspot or travel router, then press Check again."]
+  };
+
+  function net() {
+    fetch("/api/net", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (n) {
+      var m = MODES[n.mode] || MODES.none;
+      $("ver").textContent = "v" + n.version;
+      $("netStatus").textContent = m[0];
+      $("netHelp").textContent = m[1];
+      $("netDot").classList.toggle("bad", n.mode === "none");
+      $("n1").classList.toggle("ok", n.mode !== "none");
+      $("guestUrl").textContent = n.guest_url ? n.guest_url.replace(/\/$/, "") : "";
+      $("ips").innerHTML = "";
+      (n.ips || []).forEach(function (ip, i) {
+        var s = document.createElement("span"); s.textContent = ip + (i === 0 ? " · used for the QR" : "");
+        if (i === 0) s.className = "best";
+        $("ips").appendChild(s);
+      });
+      $("wifi").textContent = "Name: " + n.wifi_name + "   Password: " + (n.wifi_password || "(none)");
+      $("fw").textContent = 'netsh advfirewall firewall add rule name="Chhobighor" dir=in action=allow protocol=TCP localport=' + n.port;
+      $("hotspotBtn").hidden = n.os !== "win32";
+    }).catch(function () { $("netStatus").textContent = "The app isn’t responding. Is it still running?"; $("netDot").classList.add("bad"); });
+  }
+
+  function fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+
+  function arrivals() {
+    fetch("/api/review", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      $("count").textContent = j.count ? "· " + j.count + " in review" : "";
+      $("empty").hidden = j.count > 0;
+      var tb = $("rows"); tb.innerHTML = "";
+      j.items.forEach(function (it) {
+        var tr = document.createElement("tr");
+        var cells = [
+          (it.received_at || "").slice(11, 19),
+          (it.guest || "—") + (it.event ? " · " + it.event : ""),
+          it.device || "",
+          it.original_name || it.saved_as,
+          fmtSize(it.size || 0),
+          (it.seconds != null ? it.seconds + " s" : ""),
+          (it.mb_per_s != null ? it.mb_per_s + " MB/s" : "")
+        ];
+        cells.forEach(function (c, i) {
+          var td = document.createElement("td"); td.textContent = c;
+          if (i === 6 && it.mb_per_s != null) td.className = it.mb_per_s >= 1 ? "good" : "slow";
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+      // Test matrix: one slot per distinct phone seen.
+      var phones = {}, mx = $("matrix");
+      j.items.forEach(function (it) {
+        var d = it.device || "Other";
+        if (/^(Windows|Mac)/.test(d)) return;
+        phones[d] = (phones[d] || 0) + 1;
+      });
+      mx.innerHTML = "";
+      var keys = Object.keys(phones);
+      keys.forEach(function (k) { var s = document.createElement("span"); s.className = "slot ok"; s.textContent = k + " · " + phones[k]; mx.appendChild(s); });
+      for (var i = keys.length; i < 5; i++) { var s = document.createElement("span"); s.className = "slot"; s.textContent = "Phone " + (i + 1); mx.appendChild(s); }
+      $("n4").classList.toggle("ok", keys.length >= 5);
+    }).catch(function () {});
+  }
+
+  $("refreshBtn").addEventListener("click", net);
+  $("hotspotBtn").addEventListener("click", function () { fetch("/api/open-hotspot-settings", { method: "POST" }); });
+  $("openFolder").addEventListener("click", function () { fetch("/api/open-folder", { method: "POST" }); });
+  net(); arrivals();
+  setInterval(arrivals, 2000);
+  setInterval(net, 10000);
+})();
+</script>
+</body>
+</html>

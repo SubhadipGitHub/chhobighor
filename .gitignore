@@ -1,0 +1,32 @@
+# Guest uploads and app data (photos, videos, sidecar notes, partial uploads)
+ChhobighorData/
+*.part
+
+# Test data (tests write to a system temp folder named chg-test-*; ignore any stray copies)
+chg-test-*/
+tests/data/
+tests/tmp/
+
+# Real settings: Wi-Fi password and names. Copy config.example.json to config.json.
+config.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# PyInstaller (build_windows.bat)
+build/
+dist/
+*.spec
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json

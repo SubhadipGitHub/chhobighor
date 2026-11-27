@@ -1,0 +1,6 @@
+* text=auto
+# Mac/Unix launchers must keep LF or bash fails on the shebang
+*.command text eol=lf
+*.sh text eol=lf
+# Windows launchers keep CRLF
+*.bat text eol=crlf

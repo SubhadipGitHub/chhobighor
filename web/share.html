@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send photos · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--muted:#B9BCD6}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--ink);color:var(--shell);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  .wrap{height:100vh;padding:4vh 5vw 3vh;display:flex;flex-direction:column}
+  .top{display:flex;align-items:flex-end;justify-content:space-between;gap:3vw}
+  .kicker{font-size:1.6vw;color:var(--marigold)}
+  h1{margin:.6vh 0 0;font-size:4.6vw;line-height:1.02;font-weight:600;letter-spacing:-.05vw}
+  .any{text-align:right;font-size:1.3vw;color:#E9E2D4;line-height:1.45;flex:none}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.8vw;margin-top:4vh;flex:1;min-height:0;align-content:center;align-items:stretch}
+  .card{padding:2.2vw 1.8vw;justify-content:center;border-radius:1.8vw;background:var(--card);display:flex;flex-direction:column;align-items:center;text-align:center;min-height:0}
+  .card.first{outline:.2vw dashed var(--marigold);outline-offset:-.2vw}
+  .step{font-size:1.15vw;font-weight:800;letter-spacing:.2vw;color:var(--marigold)}
+  .qr{margin-top:1.4vh;background:var(--shell);border-radius:1.2vw;padding:.8vw;width:min(19vw,42vh);height:min(19vw,42vh)}
+  .qr svg{width:100%;height:100%;display:block}
+  .big{font-size:1.55vw;font-weight:700;margin-top:1.8vh;word-break:break-all}
+  .small{font-size:1.15vw;color:var(--muted);margin-top:.6vh}
+  .how{align-items:flex-start;text-align:left;gap:3.2vh;justify-content:center}
+  .how div{display:flex;gap:1vw;align-items:flex-start;font-size:1.55vw;line-height:1.4}
+  .how svg{flex:none;width:2vw;height:2vw}
+  .foot{margin-top:2.4vh;display:flex;align-items:center;justify-content:space-between;font-size:1.15vw;color:var(--muted)}
+  .foot .brand{display:flex;align-items:center;gap:.6vw;color:var(--shell)}
+  .foot .brand b{font-family:Georgia,serif;font-size:1.45vw;font-weight:600}
+  .warn{color:#F29486}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <div class="kicker serif" id="couple">Wedding</div>
+      <h1 class="serif">Put your photos on this screen</h1>
+    </div>
+    <div class="any">Any phone · any browser<br>No app · no internet</div>
+  </div>
+
+  <div class="grid">
+    <div class="card first">
+      <div class="step">1 · JOIN</div>
+      <div class="qr" id="qrWifi" role="img" aria-label="QR code to join the Wi-Fi"></div>
+      <div class="big" id="ssid">—</div>
+      <div class="small" id="pass"></div>
+    </div>
+    <div class="card">
+      <div class="step">2 · OPEN</div>
+      <div class="qr" id="qrUrl" role="img" aria-label="QR code to open the send page"></div>
+      <div class="big" id="url">Looking for the network…</div>
+      <div class="small">or type it in any browser</div>
+    </div>
+    <div class="card how">
+      <div class="step">3 · SEND</div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#F2A93B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Pick photos or videos, tap Send</div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#F2A93B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a14 14 0 0 1 20 0M12 19.5h.01"/></svg>Phone says “no internet”? Tap Stay connected</div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#F2A93B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/></svg>It appears here after the couple’s team checks it</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="brand"><svg width="28" height="28" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg><b>chhobighor</b></div>
+    <span id="count">Press F11 for full screen</span>
+  </div>
+</div>
+
+<script src="/vendor/qrcode.js"></script>
+<script>
+(function () {
+  "use strict";
+  function wifiEscape(s) { return String(s).replace(/([\\;,:"])/g, "\\$1"); }
+  function svgFor(text) {
+    var q = qrcode(0, "M");
+    q.addData(text);
+    q.make();
+    var n = q.getModuleCount(), m = 2, size = n + m * 2, parts = [];
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) parts.push("M" + (c + m) + " " + (r + m) + "h1v1h-1z");
+    return '<svg viewBox="0 0 ' + size + " " + size + '" shape-rendering="crispEdges" aria-hidden="true"><path fill="#121730" d="' + parts.join("") + '"/></svg>';
+  }
+  var last = "";
+  function refresh() {
+    fetch("/api/net", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (net) {
+      document.getElementById("couple").textContent = net.couple || "";
+      var key = [net.wifi_name, net.wifi_password, net.guest_url].join("|");
+      if (key === last) return;
+      last = key;
+      var wifi = "WIFI:T:" + (net.wifi_password ? "WPA" : "nopass") + ";S:" + wifiEscape(net.wifi_name) + ";" + (net.wifi_password ? "P:" + wifiEscape(net.wifi_password) + ";" : "") + ";";
+      document.getElementById("qrWifi").innerHTML = svgFor(wifi);
+      document.getElementById("ssid").textContent = "Wi-Fi: " + net.wifi_name;
+      document.getElementById("pass").textContent = net.wifi_password ? "Password: " + net.wifi_password : "No password";
+      if (net.guest_url) {
+        document.getElementById("qrUrl").innerHTML = svgFor(net.guest_url);
+        document.getElementById("url").textContent = net.guest_url.replace(/^http:\/\//, "").replace(/\/$/, "");
+        document.getElementById("url").classList.remove("warn");
+      } else {
+        document.getElementById("qrUrl").innerHTML = "";
+        document.getElementById("url").textContent = "Turn on the hotspot on the laptop";
+        document.getElementById("url").classList.add("warn");
+      }
+    }).catch(function () {});
+    fetch("/api/review", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      document.getElementById("count").textContent = j.count + (j.count === 1 ? " photo" : " photos") + " received so far";
+    }).catch(function () {});
+  }
+  refresh();
+  setInterval(refresh, 5000);
+})();
+</script>
+</body>
+</html>
