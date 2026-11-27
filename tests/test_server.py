@@ -1148,6 +1148,15 @@ class HelperTest(unittest.TestCase):
         got = app.group_moments(items, 45)
         self.assertEqual([(m["event"], m["ids"]) for m in got], [("", ["d"]), ("Haldi", ["a", "b"]), ("Haldi", ["c"])])
 
+    def test_wall_never_crops(self):
+        """The TV shows every photo whole: no "cover" fitting anywhere on the wall page
+        (collages are laid out at each photo's own shape instead)."""
+        with open(os.path.join(app.WEB_DIR, "wall.html"), encoding="utf-8") as fh:
+            page = fh.read().replace(" ", "")
+        self.assertNotIn("object-fit:cover", page)
+        self.assertIn("object-fit:contain", page)
+        self.assertNotIn("scale(1.0", page)  # the slow zoom must never go past full size
+
     def test_list_drives_never_offers_the_data_drive(self):
         tmp = tempfile.mkdtemp(prefix="chg-drv-")
         try:

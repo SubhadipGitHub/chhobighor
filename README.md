@@ -21,6 +21,14 @@ The first time the app starts with no `config.json` next to it, **Set up your wa
 - **Polaroid:** each photo on a slightly tilted white card, with the guest's name and note written underneath.
 - **Your own:** upload a PNG (ideally 1920 × 1080) with a transparent middle, made by a designer or in Canva. It's laid over every slide.
 
+**Nothing is cropped, on any screen:**
+- Photos and videos are always shown whole, in every frame style, on any TV, projector or rotated (portrait) screen, at any resolution.
+- The wall's sizes follow the screen's shorter side and rearrange themselves if the screen size changes.
+- **Collages** place each photo at its own shape (in rows or columns, whichever shows them biggest) instead of cutting them into a grid.
+- **Classic** has its own window inside the border.
+- **Your own frame** keeps its shape on any screen (bars instead of stretching), and the wall finds its see-through window and fits photos inside it. Make the window a clear rectangle in the middle of the PNG.
+- When a photo would sit under the caption or the QR card, it moves to the free space above them or between them.
+
 **Captions:** under each photo the wall shows the guest's name, event and message. Untick **Show captions on the TV** in Settings to show photos only. A photo sent without a name or message never gets a caption: no "A guest" placeholder. In Polaroid style its card just keeps a blank white strip.
 
 Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall shows a **collage**: 3 or 4 photos from the same event, taken close together, with the guests' names.

@@ -142,6 +142,14 @@ Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Pr
 - `guest.html` is the phone flow in three steps: name, event and note → pick files (max 50, consent box) → send. It builds a stable upload id from an FNV hash of guest|name|size|lastModified, so a re-send resumes. It retries with backoff and remembers the guest name in `localStorage` (`chg-guest`).
 - `review.html` (laptop `/` and `/review`) has three tabs: To review / On the wall / Rejected. It offers event chips, a guest filter, multi-select bulk actions, per-tile quick actions, a lightbox (keys A/R/U/←/→/Esc) and an Undo toast. It polls every 3 s and renders keyed tiles, so polling never resets scroll or selection. Videos are not embedded in the grid, so browser media connections don't pile up; they play only in the lightbox, which releases the `src` on close.
 - `wall.html` is the TV slideshow: crossfading slides with a blurred backdrop, a guest/event/note caption, and a corner QR. It shows newly approved items next and otherwise loops. It polls every 3 s, and a slide taken off the wall is removed at once. Items the browser can't decode (HEIC, some HEVC) are skipped. With nothing approved it shows an idle screen with both QR codes. Keys: Space, ←/→, F, Q.
+  - **Never crop; always responsive.** A test checks that `wall.html` has no `object-fit: cover` and no zoom past 1.0.
+    - Wall sizes use `vmin`.
+    - The photo window is the body CSS vars `--fx-t/r/b/l`. Classic sets them in CSS; custom sets them from `placeFrameWindow()`. The `#winProbe` element measures the window.
+    - **Single photo or video:** `fitSingle()` sets `token.layout`, which fits the media inside the window (contain) and, if it would sit under `.cap` or `#corner`, moves it to the larger of "above them" or "between them".
+    - **Polaroid:** `card()` sizes the card from `--ar` in CSS and shrinks `--k` while it overlaps the QR card.
+    - **Collage:** `packLayout()` tries every ordered split into rows and into columns, keeps exact aspect ratios, and picks the largest total photo area. It is fuzz-checked in a browser (2,000 cases: no overlap, inside the box, exact aspect). Cells are absolutely positioned; the Polaroid padding is `--pad`.
+    - **Custom frame:** the PNG uses `object-fit: contain` (never stretched). Its transparent window is found by scanning alpha out from the centre (`$("customFrame").onload`).
+    - `token.layout()` runs when the slide is attached, on `resize`, when the QR card is toggled (Q) and when a frame loads. `--cap-room` keeps space under collages for the caption and QR card.
   - **Frames.** Body classes `frame-<name>` and `framed`:
     - `classic` is a fixed `#fxClassic` overlay (mat, border, four corner ornaments copied from the top-left SVG, couple ribbon);
     - `custom` is `#fxCustom` holding `/frame.png?v=`;
@@ -183,6 +191,8 @@ For a visual check, run a server on a scratch `--folder`, seed it over HTTP, and
 To test page JavaScript that needs real files (the import page), drive headless Edge over the DevTools protocol from PowerShell. Start Edge with `--remote-debugging-port`, read `/json` for the page's WebSocket URL, and connect with `System.Net.WebSockets.ClientWebSocket`. Then:
 - `Runtime.evaluate` with `awaitPromise` can build `File`s, assign them to an input via `DataTransfer`, and click buttons;
 - `DOM.setFileInputFiles` with a **directory** path on the `webkitdirectory` input gives real `webkitRelativePath` values.
+
+Windows PowerShell 5.1 gotcha: never edit source files with `Get-Content`/`Set-Content`. It reads UTF-8 as ANSI and writes back a BOM, which garbles "ছবিঘর" and "·" (a test caught this once). Use the editor tool, or `[IO.File]::ReadAllText`/`WriteAllText` with `UTF8Encoding($false)`.
 
 CSS gotchas:
 - `font: 600 14px/1 inherit` is invalid shorthand and the browser drops the whole declaration. Spell out the font family.
