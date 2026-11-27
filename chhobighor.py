@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -139,6 +139,7 @@ EXT_TYPE = {ext: mime for mime, ext in TYPE_EXT.items()}
 EXT_TYPE[".jpeg"] = "image/jpeg"
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".3gp", ".webm"}
 CHUNK_MAX = 8 * 1024 * 1024
+IMPORT_MAX = 64 * 1024 * 1024 * 1024  # laptop imports: big camera videos are fine
 MEDIA_BLOCK = 1024 * 1024
 JSON_MAX = 1024 * 1024
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -157,7 +158,8 @@ STATUSES = ("review", "approved", "rejected")
 GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
-                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html"}
+                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html",
+                "/import": "import.html"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 
@@ -1009,7 +1011,7 @@ class Store:
                 self.pending.add(digest)
         if duplicate:
             os.remove(part)
-            return 200, {"status": "duplicate", "received": total}
+            return 200, {"status": "duplicate", "received": total, "id": digest}
         try:
             stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
             guest = safe_name(info["guest"] or "guest", 24).replace(" ", "-")
@@ -1030,8 +1032,9 @@ class Store:
                 "taken_source": source,
                 "seconds": round(took, 2),
                 "mb_per_s": round(total / 1048576 / took, 2),
-                "device": device_from_ua(info["ua"]),
+                "device": "Imported on the laptop" if info.get("import") else device_from_ua(info["ua"]),
                 "user_agent": info["ua"],
+                "source": "import" if info.get("import") else "guest",
                 "status": "review",
             }
             write_json(target + ".json", meta)
@@ -1040,7 +1043,7 @@ class Store:
         finally:
             with self.lock:
                 self.pending.discard(digest)
-        return 200, {"status": "done", "received": total}
+        return 200, {"status": "done", "received": total, "id": digest}
 
 
 # ---------------------------------------------------------------- web server
@@ -1497,13 +1500,17 @@ class Handler(BaseHTTPRequestHandler):
             guessed = TYPE_EXT.get(self.headers.get("X-File-Type", "").split(";")[0].strip().lower())
             if guessed:
                 name, ext = name + guessed, guessed
+        # The laptop's Import screen may send bigger files (camera videos); a phone can't
+        # claim this, because the header only counts from the laptop itself.
+        imported = self.headers.get("X-Import") == "1" and self.is_laptop()
+        limit = IMPORT_MAX if imported else store.max_bytes
         problem = None
         if not ID_RE.match(uid):
             problem = "Bad upload id."
         elif ext not in ALLOWED_EXT:
             problem = "Only photos and videos can be sent."
-        elif total <= 0 or total > store.max_bytes:
-            problem = "File is empty or larger than %d MB." % (store.max_bytes // 1048576)
+        elif total <= 0 or total > limit:
+            problem = "File is empty or larger than %d MB." % (limit // 1048576)
         elif offset < 0 or length < 0 or length > CHUNK_MAX:
             problem = "Bad chunk."
         if problem:
@@ -1519,6 +1526,7 @@ class Handler(BaseHTTPRequestHandler):
             "note": self.header_text("X-Guest-Note")[:120],
             "ua": self.headers.get("User-Agent", "")[:300],
             "modified": self.headers.get("X-File-Modified", "")[:16],
+            "import": imported,
         }
         status, body = store.append(uid, offset, total, data, info)
         return self.send_json(status, body)
