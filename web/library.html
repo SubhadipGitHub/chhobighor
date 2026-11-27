@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
+  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 inherit;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
+  .btn.small{min-height:34px;padding:0 12px;font-size:13px;border-radius:10px}
+  .btn[aria-current=page]{background:var(--dusk);border-color:var(--dusk)}
+  .btn:disabled{opacity:.4;cursor:default}
+  .btn:focus-visible,.chip:focus-visible,.tile:focus-visible,select:focus-visible,input:focus-visible,.seg button:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  main{max-width:1400px;margin:0 auto;padding:20px 20px 72px;display:flex;flex-direction:column;gap:16px}
+  h1{margin:0;font-size:32px;font-weight:600;line-height:1.15}
+  .sub{margin:4px 0 0;color:var(--muted)}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .seg{display:inline-flex;border-radius:12px;background:var(--card);padding:3px}
+  .seg button{min-height:36px;padding:0 14px;border:none;border-radius:9px;background:transparent;color:var(--muted);font:600 14px/1 inherit;cursor:pointer}
+  .seg button[aria-pressed=true]{background:var(--dusk);color:var(--shell)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(247,241,230,.2);background:transparent;color:var(--soft);font:600 13px/1 inherit;cursor:pointer}
+  .chip[aria-pressed=true]{background:var(--shell);color:var(--ink);border-color:var(--shell)}
+  .chip.star[aria-pressed=true]{background:var(--marigold);border-color:var(--marigold)}
+  select{min-height:36px;border-radius:10px;border:1px solid rgba(247,241,230,.2);background:var(--card);color:var(--shell);padding:0 10px;font:inherit}
+  .spacer{flex:1}
+  .sel{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
+  .sel input{width:20px;height:20px;accent-color:var(--marigold)}
+  .actions{position:sticky;top:0;z-index:4;display:none;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--dusk);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+  .actions.show{display:flex}
+  .actions b{margin-right:6px}
+  .albums{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;border-radius:14px;background:var(--card)}
+  .albums .lbl{color:var(--muted);font-size:13px;margin-right:4px}
+  section.group{display:flex;flex-direction:column;gap:10px}
+  h2{margin:12px 0 0;font:600 24px/1.2 Georgia,serif;display:flex;align-items:baseline;gap:10px}
+  h2 small{font:500 14px/1 system-ui,sans-serif;color:var(--muted)}
+  .moment{display:flex;flex-direction:column;gap:8px}
+  .mhead{display:flex;align-items:center;gap:10px;color:var(--soft);font-size:14px}
+  .mhead .line{flex:1;height:1px;background:rgba(247,241,230,.1)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;align-items:start}
+  .tile{position:relative;border-radius:14px;overflow:hidden;background:var(--card);cursor:pointer;border:2px solid transparent}
+  .tile.picked{border-color:var(--marigold)}
+  .thumb{position:relative;aspect-ratio:1/1;background:var(--dusk);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center}
+  .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .badge{position:absolute;right:8px;top:8px;padding:2px 8px;border-radius:8px;background:rgba(18,23,48,.8);font-size:11px;font-weight:800;letter-spacing:.5px}
+  .tick{position:absolute;left:8px;top:8px;width:26px;height:26px;border-radius:8px;border:2px solid rgba(247,241,230,.85);background:rgba(18,23,48,.55);display:flex;align-items:center;justify-content:center;color:transparent;font-weight:900;z-index:1}
+  .tile.picked .tick{background:var(--marigold);border-color:var(--marigold);color:var(--ink)}
+  .fav{position:absolute;right:6px;bottom:6px;width:34px;height:34px;border-radius:10px;border:none;background:rgba(18,23,48,.7);color:var(--shell);font-size:18px;cursor:pointer;opacity:0;transition:opacity .15s;z-index:1}
+  .tile:hover .fav,.tile:focus-within .fav,.fav.on{opacity:1}
+  .fav.on{color:var(--marigold)}
+  .cap{padding:6px 9px 8px;font-size:12.5px;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cap b{color:var(--shell);font-weight:600}
+  .empty{padding:48px 20px;text-align:center;color:var(--muted);border:2px dashed rgba(242,169,59,.35);border-radius:16px}
+  .keys{color:var(--muted);font-size:13px}
+  kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;background:var(--dusk);color:var(--soft);font:700 12px/1.4 inherit;text-align:center}
+  .lb{position:fixed;inset:0;background:rgba(10,13,28,.96);display:none;flex-direction:column;z-index:10}
+  .lb.show{display:flex}
+  .lb-top{display:flex;align-items:center;gap:10px;padding:12px 16px}
+  .lb-top .who span{color:var(--muted)}
+  .lb-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 64px;position:relative}
+  .lb-stage img,.lb-stage video{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;background:#000}
+  .lb-stage .nope{color:var(--muted);text-align:center}
+  .nav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:64px;border-radius:12px;border:none;background:rgba(247,241,230,.08);color:var(--shell);font-size:28px;cursor:pointer}
+  .nav.prev{left:8px}.nav.next{right:8px}
+  .lb-bot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px 18px}
+  .lb-bot .note{flex:1;min-width:200px;color:var(--soft);font-style:italic}
+  dialog{border:none;border-radius:18px;background:var(--card);color:var(--shell);padding:22px;width:min(440px,calc(100vw - 32px))}
+  dialog::backdrop{background:rgba(10,13,28,.7)}
+  dialog h3{margin:0 0 6px;font:600 22px/1.2 Georgia,serif}
+  dialog p{margin:0 0 14px;color:var(--muted);font-size:14px}
+  dialog input[type=text]{width:100%;height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:var(--ink);color:var(--shell);font:16px inherit}
+  dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:none;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-radius:14px;background:var(--shell);color:var(--ink);font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:20;max-width:calc(100vw - 32px)}
+  .toast.show{display:flex}
+  .toast button{min-height:36px;padding:0 14px;border-radius:10px;border:none;background:var(--ink);color:var(--shell);font:700 14px/1 inherit;cursor:pointer}
+  .err{color:#FFB3A6}
+  @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+  </div>
+  <nav aria-label="Laptop screens">
+    <a class="btn" href="/review">Review</a>
+    <a class="btn" href="/library" aria-current="page">Library</a>
+    <a class="btn" href="/check">Network check</a>
+    <a class="btn" href="/share" target="_blank" rel="noopener">Join screen</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
+  </nav>
+</header>
+
+<main>
+  <div>
+    <h1 class="serif">Library</h1>
+    <p class="sub" id="sub">Everything approved, grouped into moments by when it was taken. Star favourites, fix events, export albums.</p>
+  </div>
+
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Group by">
+      <button type="button" data-view="moments" aria-pressed="true">Moments</button>
+      <button type="button" data-view="guests" aria-pressed="false">Guests</button>
+    </div>
+    <button type="button" class="chip star" id="favOnly" aria-pressed="false">★ Favourites</button>
+    <div class="chips" id="events" role="group" aria-label="Filter by event"></div>
+    <span class="spacer"></span>
+    <label class="sel"><input type="checkbox" id="all"> <span id="selCount">Select all</span></label>
+  </div>
+
+  <div class="actions" id="actions" aria-label="Selected items">
+    <b id="actCount"></b>
+    <button class="btn small" type="button" id="actFav">★ Favourite</button>
+    <button class="btn small" type="button" id="actUnfav">Remove ★</button>
+    <select id="actEvent" aria-label="Move to event"><option value="">Move to event…</option></select>
+    <button class="btn small primary" type="button" id="actExport">Export album…</button>
+    <button class="btn small" type="button" id="actOff">Take off wall</button>
+    <button class="btn small" type="button" id="actClear">Clear</button>
+  </div>
+
+  <div class="albums" id="albums" hidden>
+    <span class="lbl">Albums</span>
+    <span id="albumList" style="display:flex;flex-wrap:wrap;gap:8px"></span>
+    <span class="spacer"></span>
+    <button class="btn small" type="button" id="openAlbums">Open albums folder</button>
+    <button class="btn small" type="button" id="openLibrary">Open library folder</button>
+  </div>
+
+  <div id="content"></div>
+  <div class="empty" id="empty" hidden></div>
+  <div class="keys">Keys in the large view: <kbd>S</kbd> star · <kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>Esc</kbd> close</div>
+</main>
+
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-labelledby="lbWho">
+  <div class="lb-top">
+    <div class="who" id="lbWho"></div>
+    <span class="spacer"></span>
+    <span class="keys" id="lbPos"></span>
+    <button class="btn" type="button" id="lbClose">Close</button>
+  </div>
+  <div class="lb-stage" id="lbStage">
+    <button class="nav prev" type="button" id="lbPrev" aria-label="Previous">‹</button>
+    <button class="nav next" type="button" id="lbNext" aria-label="Next">›</button>
+  </div>
+  <div class="lb-bot">
+    <div class="note" id="lbNote"></div>
+    <button class="btn" type="button" id="lbFav"></button>
+  </div>
+</div>
+
+<dialog id="exportDlg" aria-labelledby="expTitle">
+  <form method="dialog" id="exportForm">
+    <h3 id="expTitle">Export album</h3>
+    <p id="expInfo"></p>
+    <label for="expName" class="sel" style="margin-bottom:6px">Album name</label>
+    <input type="text" id="expName" maxlength="60" required>
+    <div class="row">
+      <button class="btn" type="button" id="expCancel">Cancel</button>
+      <button class="btn primary" type="submit" id="expGo">Export</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden></button></div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { view: "moments", fav: false, event: null, items: [], byId: {}, moments: [], events: [], albums: [],
+                picked: {}, order: [], open: -1, sig: "", busy: false };
+
+  function fmtDay(iso) {
+    var d = new Date(iso); if (isNaN(d)) return "";
+    return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  }
+  function fmtTime(iso) { return iso ? iso.slice(11, 16) : ""; }
+  function fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  var canShow = function (it) { return it.kind === "video" || !/^\.(heic|heif)$/.test(it.ext); };
+
+  function post(url, body) {
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Failed"); return j; }); });
+  }
+
+  // ---- data
+  function load(force) {
+    return fetch("/api/library", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      var sig = JSON.stringify([j.items.map(function (i) { return [i.id, i.favourite, i.event, i.taken_at]; }), j.albums]);
+      if (sig === state.sig && !force) return;
+      state.sig = sig; state.items = j.items; state.moments = j.moments; state.events = j.events || []; state.albums = j.albums || [];
+      state.byId = {}; j.items.forEach(function (it) { state.byId[it.id] = it; });
+      Object.keys(state.picked).forEach(function (id) { if (!state.byId[id]) delete state.picked[id]; });
+      render();
+    }).catch(function () { $("empty").hidden = false; $("empty").innerHTML = '<span class="err">The app isn’t responding. Is it still running?</span>'; });
+  }
+
+  // ---- filters
+  function allEvents() {
+    var seen = {}, out = [];
+    state.events.concat(state.items.map(function (i) { return i.event; })).forEach(function (e) { if (e && !seen[e]) { seen[e] = 1; out.push(e); } });
+    return out;
+  }
+  function visible(it) { return (!state.fav || it.favourite) && (state.event === null || (it.event || "") === state.event); }
+
+  function renderFilters() {
+    var box = $("events"), evs = allEvents(), hasNone = state.items.some(function (i) { return !i.event; });
+    var want = [null].concat(evs).concat(hasNone ? [""] : []);
+    box.innerHTML = "";
+    want.forEach(function (e) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "chip";
+      b.textContent = e === null ? "All events" : (e || "Unsorted");
+      b.setAttribute("aria-pressed", String(state.event === e));
+      b.addEventListener("click", function () { state.event = e; render(); });
+      box.appendChild(b);
+    });
+    var sel = $("actEvent"); sel.innerHTML = '<option value="">Move to event…</option>';
+    evs.forEach(function (e) { var o = document.createElement("option"); o.value = e; o.textContent = e; sel.appendChild(o); });
+    var o = document.createElement("option"); o.value = "\u0000new"; o.textContent = "New event…"; sel.appendChild(o);
+    o = document.createElement("option"); o.value = "\u0000none"; o.textContent = "Unsorted"; sel.appendChild(o);
+  }
+
+  // ---- render
+  function render() {
+    renderFilters();
+    var content = $("content"); content.innerHTML = ""; state.order = [];
+    var shown = state.items.filter(visible);
+    if (state.view === "moments") renderMoments(content); else renderGuests(content);
+    var empty = $("empty");
+    empty.hidden = shown.length > 0;
+    empty.textContent = !state.items.length ? "Nothing approved yet. Approve photos on the Review screen and they appear here."
+      : state.fav ? "No favourites here yet. Hover a photo and tap ★, or press S in the large view." : "Nothing matches this filter.";
+    $("sub").textContent = plural(state.items.length, "item") + " approved · " + plural(state.items.filter(function (i) { return i.favourite; }).length, "favourite") +
+      ". Grouped into moments by when they were taken.";
+    renderAlbums(); bar();
+  }
+
+  function renderMoments(content) {
+    var byEvent = {}, order = [];
+    state.moments.forEach(function (m) {
+      var ids = m.ids.filter(function (id) { return state.byId[id] && visible(state.byId[id]); });
+      if (!ids.length) return;
+      if (!byEvent[m.event]) { byEvent[m.event] = []; order.push(m.event); }
+      byEvent[m.event].push({ start: m.start, end: m.end, ids: ids });
+    });
+    order.forEach(function (ev) {
+      var sec = document.createElement("section"); sec.className = "group";
+      var total = byEvent[ev].reduce(function (n, m) { return n + m.ids.length; }, 0);
+      sec.appendChild(heading(ev || "Unsorted", plural(total, "item") + " · " + plural(byEvent[ev].length, "moment")));
+      byEvent[ev].forEach(function (m) {
+        var box = document.createElement("div"); box.className = "moment";
+        var head = document.createElement("div"); head.className = "mhead";
+        var t = document.createElement("span");
+        var day = fmtDay(m.start), a = fmtTime(m.start), b = fmtTime(m.end);
+        t.textContent = day + " · " + (a === b ? a : a + "–" + b) + " · " + plural(m.ids.length, "item");
+        var line = document.createElement("span"); line.className = "line";
+        var all = document.createElement("button"); all.type = "button"; all.className = "btn small"; all.textContent = "Select moment";
+        all.addEventListener("click", function () { m.ids.forEach(function (id) { state.picked[id] = 1; }); refreshPicks(); });
+        head.appendChild(t); head.appendChild(line); head.appendChild(all);
+        box.appendChild(head); box.appendChild(grid(m.ids));
+        sec.appendChild(box);
+      });
+      content.appendChild(sec);
+    });
+  }
+
+  function renderGuests(content) {
+    var by = {}, names = [];
+    state.items.filter(visible).sort(function (a, b) { return a.taken_at < b.taken_at ? -1 : 1; }).forEach(function (it) {
+      var g = it.guest || ""; if (!by[g]) { by[g] = []; names.push(g); } by[g].push(it.id);
+    });
+    names.sort(function (a, b) { return by[b].length - by[a].length || a.localeCompare(b); });
+    names.forEach(function (g) {
+      var sec = document.createElement("section"); sec.className = "group";
+      sec.appendChild(heading(g || "No name", plural(by[g].length, "item")));
+      sec.appendChild(grid(by[g]));
+      content.appendChild(sec);
+    });
+  }
+
+  function heading(text, small) {
+    var h = document.createElement("h2"); h.textContent = text;
+    var s = document.createElement("small"); s.textContent = small; h.appendChild(s);
+    return h;
+  }
+
+  function grid(ids) {
+    var g = document.createElement("div"); g.className = "grid";
+    ids.forEach(function (id) { state.order.push(id); g.appendChild(tile(state.byId[id])); });
+    return g;
+  }
+
+  function tile(it) {
+    var t = document.createElement("div"); t.className = "tile" + (state.picked[it.id] ? " picked" : ""); t.tabIndex = 0; t.dataset.id = it.id;
+    t.setAttribute("role", "button");
+    t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + " from " + (it.guest || "a guest") + ", " + fmtTime(it.taken_at));
+    var th = document.createElement("div"); th.className = "thumb";
+    if (it.kind === "video") {
+      th.innerHTML = '<svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#F2A93B"/><path d="M10 8l6 4-6 4z" fill="#121730"/></svg>';
+      var bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "VIDEO"; th.appendChild(bd);
+    } else if (!canShow(it)) {
+      th.textContent = it.ext.slice(1).toUpperCase() + " · no preview";
+    } else {
+      var img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.src = it.url;
+      img.onerror = function () { th.textContent = "Can’t preview"; };
+      th.appendChild(img);
+    }
+    var tick = document.createElement("span"); tick.className = "tick"; tick.textContent = "✓"; tick.setAttribute("aria-hidden", "true");
+    th.appendChild(tick);
+    var fav = document.createElement("button"); fav.type = "button"; fav.className = "fav" + (it.favourite ? " on" : "");
+    fav.textContent = "★"; fav.setAttribute("aria-label", it.favourite ? "Remove from favourites" : "Add to favourites");
+    fav.setAttribute("aria-pressed", String(it.favourite));
+    fav.addEventListener("click", function (e) { e.stopPropagation(); setFav([it.id], !it.favourite); });
+    th.appendChild(fav);
+    var cap = document.createElement("div"); cap.className = "cap";
+    var b = document.createElement("b"); b.textContent = it.guest || "No name";
+    cap.appendChild(b); cap.appendChild(document.createTextNode(" · " + fmtTime(it.taken_at)));
+    t.appendChild(th); t.appendChild(cap);
+    tick.addEventListener("click", function (e) { e.stopPropagation(); pick(it.id); });
+    t.addEventListener("click", function (e) { if (e.shiftKey || e.ctrlKey || e.metaKey) pick(it.id); else openAt(state.order.indexOf(it.id)); });
+    t.addEventListener("keydown", function (e) { if (e.key === "Enter") openAt(state.order.indexOf(it.id)); else if (e.key === " ") { e.preventDefault(); pick(it.id); } });
+    return t;
+  }
+
+  function renderAlbums() {
+    var box = $("albumList"); box.innerHTML = "";
+    $("albums").hidden = !state.albums.length && !state.items.length;
+    state.albums.slice(0, 8).forEach(function (name) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.textContent = "📁 " + name;
+      b.addEventListener("click", function () { openFolder({ which: "albums", album: name }); });
+      box.appendChild(b);
+    });
+    if (!state.albums.length) { var s = document.createElement("span"); s.className = "lbl"; s.textContent = "None yet. Select photos and choose Export album."; box.appendChild(s); }
+  }
+
+  // ---- selection
+  function pick(id) { if (state.picked[id]) delete state.picked[id]; else state.picked[id] = 1; refreshPicks(); }
+  function refreshPicks() {
+    Array.prototype.forEach.call(document.querySelectorAll(".tile"), function (t) { t.classList.toggle("picked", !!state.picked[t.dataset.id]); });
+    bar();
+  }
+  function bar() {
+    var n = Object.keys(state.picked).length, shown = state.order.length;
+    $("selCount").textContent = n ? n + " selected" : "Select all";
+    $("all").checked = n > 0 && n >= shown; $("all").indeterminate = n > 0 && n < shown;
+    $("actions").classList.toggle("show", n > 0);
+    $("actCount").textContent = plural(n, "item") + " selected";
+  }
+  $("all").addEventListener("change", function () {
+    state.picked = {};
+    if ($("all").checked) state.order.forEach(function (id) { state.picked[id] = 1; });
+    refreshPicks();
+  });
+  $("actClear").addEventListener("click", function () { state.picked = {}; refreshPicks(); });
+
+  // ---- actions
+  function setFav(ids, on) {
+    return post("/api/items/update", { ids: ids, favourite: on }).then(function (j) {
+      toast(plural(j.changed.length, "item") + (on ? " starred" : " unstarred"));
+      return load(true);
+    }).catch(function (e) { toast(e.message); });
+  }
+  $("actFav").addEventListener("click", function () { setFav(Object.keys(state.picked), true); });
+  $("actUnfav").addEventListener("click", function () { setFav(Object.keys(state.picked), false); });
+  $("actEvent").addEventListener("change", function () {
+    var v = $("actEvent").value; $("actEvent").value = "";
+    if (!v) return;
+    var ev = v === "\u0000none" ? "" : v === "\u0000new" ? (window.prompt("Name of the event:") || "").trim() : v;
+    if (v === "\u0000new" && !ev) return;
+    var ids = Object.keys(state.picked);
+    post("/api/items/update", { ids: ids, event: ev }).then(function (j) {
+      var msg = plural(j.changed.length, "item") + " moved to " + (ev || "Unsorted");
+      if (j.failed.length) msg += " · " + j.failed.length + " busy, try again";
+      toast(msg); state.picked = {}; return load(true);
+    }).catch(function (e) { toast(e.message); });
+  });
+  $("actOff").addEventListener("click", function () {
+    var ids = Object.keys(state.picked);
+    post("/api/items/move", { ids: ids, to: "review" }).then(function (j) {
+      toast(plural(j.moved.length, "item") + " taken off the wall (back in Review)"); state.picked = {}; return load(true);
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  // ---- export
+  function suggestName() {
+    var ids = Object.keys(state.picked), evs = {};
+    ids.forEach(function (id) { var it = state.byId[id]; if (it) evs[it.event || "Unsorted"] = 1; });
+    var names = Object.keys(evs), base = names.length === 1 ? names[0] : "Wedding";
+    var allFav = ids.every(function (id) { return state.byId[id] && state.byId[id].favourite; });
+    return base + (allFav ? " favourites" : " album");
+  }
+  $("actExport").addEventListener("click", function () {
+    var n = Object.keys(state.picked).length;
+    $("expInfo").textContent = "Copies " + plural(n, "item") + " into a new folder under albums, in the order they were taken, with a page that opens them in any browser. The originals stay where they are.";
+    $("expName").value = suggestName();
+    $("exportDlg").showModal(); $("expName").select();
+  });
+  $("expCancel").addEventListener("click", function () { $("exportDlg").close(); });
+  $("exportForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = $("expName").value.trim(); if (!name) return;
+    $("expGo").disabled = true; $("expGo").textContent = "Exporting…";
+    post("/api/export", { ids: Object.keys(state.picked), name: name }).then(function (j) {
+      $("exportDlg").close();
+      toast("Exported " + plural(j.count, "item") + " to albums/" + j.name, "Open folder", function () { openFolder({ which: "albums", album: j.name }); });
+      state.picked = {}; return load(true);
+    }).catch(function (err) { toast(err.message); $("exportDlg").close(); })
+      .then(function () { $("expGo").disabled = false; $("expGo").textContent = "Export"; });
+  });
+
+  function openFolder(req) { post("/api/open-folder", req).catch(function () {}); }
+  $("openAlbums").addEventListener("click", function () { openFolder({ which: "albums" }); });
+  $("openLibrary").addEventListener("click", function () { openFolder({ which: "library" }); });
+
+  // ---- view switches
+  Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function (b) {
+    b.addEventListener("click", function () {
+      state.view = b.dataset.view;
+      document.querySelectorAll(".seg button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      render();
+    });
+  });
+  $("favOnly").addEventListener("click", function () {
+    state.fav = !state.fav; $("favOnly").setAttribute("aria-pressed", String(state.fav)); render();
+  });
+
+  // ---- lightbox
+  function clearStage() {
+    var st = $("lbStage");
+    Array.prototype.slice.call(st.querySelectorAll("img,video,.nope")).forEach(function (el) {
+      if (el.tagName === "VIDEO") { el.pause(); el.removeAttribute("src"); el.load(); }
+      st.removeChild(el);
+    });
+  }
+  function openAt(i) {
+    if (i < 0 || !state.order.length) return closeLb();
+    i = Math.max(0, Math.min(i, state.order.length - 1));
+    var it = state.byId[state.order[i]], lb = $("lb");
+    state.open = i;
+    if (lb.dataset.id !== it.id) {
+      lb.dataset.id = it.id; clearStage();
+      var el;
+      if (it.kind === "video") { el = document.createElement("video"); el.controls = true; el.autoplay = true; el.playsInline = true; el.src = it.url; }
+      else if (!canShow(it)) { el = document.createElement("div"); el.className = "nope"; el.textContent = "This " + it.ext.slice(1).toUpperCase() + " photo can’t be shown in this browser. It is safe in the folder."; }
+      else { el = document.createElement("img"); el.alt = "Photo from " + (it.guest || "a guest"); el.src = it.url; }
+      $("lbStage").insertBefore(el, $("lbNext"));
+    }
+    $("lbWho").innerHTML = "";
+    var b = document.createElement("b"); b.textContent = it.guest || "No name";
+    var s = document.createElement("span"); s.textContent = "  " + [it.event || "Unsorted", fmtDay(it.taken_at) + " " + fmtTime(it.taken_at), it.device, fmtSize(it.size)].filter(Boolean).join(" · ");
+    $("lbWho").appendChild(b); $("lbWho").appendChild(s);
+    $("lbNote").textContent = it.note ? "“" + it.note + "”" : "";
+    $("lbFav").textContent = (it.favourite ? "★ Starred" : "☆ Star") + "  "; var k = document.createElement("kbd"); k.textContent = "S"; $("lbFav").appendChild(k);
+    $("lbFav").classList.toggle("primary", it.favourite);
+    $("lbPos").textContent = (i + 1) + " of " + state.order.length;
+    if (!lb.classList.contains("show")) { lb.classList.add("show"); $("lbClose").focus(); }
+  }
+  function closeLb() {
+    clearStage(); $("lb").classList.remove("show"); $("lb").dataset.id = "";
+    var id = state.order[state.open]; state.open = -1;
+    var t = id && document.querySelector('.tile[data-id="' + id + '"]'); if (t) t.focus();
+  }
+  function toggleFavOpen() {
+    var it = state.byId[state.order[state.open]]; if (!it) return;
+    var keep = state.open;
+    setFav([it.id], !it.favourite).then(function () { if ($("lb").classList.contains("show")) openAt(Math.min(keep, state.order.length - 1)); });
+  }
+  $("lbClose").addEventListener("click", closeLb);
+  $("lbPrev").addEventListener("click", function () { openAt(state.open - 1); });
+  $("lbNext").addEventListener("click", function () { openAt(state.open + 1); });
+  $("lbFav").addEventListener("click", toggleFavOpen);
+  document.addEventListener("keydown", function (e) {
+    if (!$("lb").classList.contains("show")) return;
+    var k = e.key.toLowerCase();
+    if (k === "escape") closeLb();
+    else if (k === "arrowleft") openAt(state.open - 1);
+    else if (k === "arrowright") openAt(state.open + 1);
+    else if (k === "s") toggleFavOpen();
+    else return;
+    e.preventDefault();
+  });
+
+  // ---- toast
+  var toastTimer = null, toastFn = null;
+  function toast(msg, label, fn) {
+    $("toastMsg").textContent = msg; toastFn = fn || null;
+    $("toastBtn").hidden = !fn; if (fn) $("toastBtn").textContent = label;
+    $("toast").classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { $("toast").classList.remove("show"); }, fn ? 9000 : 4000);
+  }
+  $("toastBtn").addEventListener("click", function () { if (toastFn) toastFn(); $("toast").classList.remove("show"); });
+
+  load(true);
+  setInterval(function () { if (!document.hidden && !$("lb").classList.contains("show") && !$("exportDlg").open) load(false); }, 5000);
+})();
+</script>
+</body>
+</html>

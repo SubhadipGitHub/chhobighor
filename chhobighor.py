@@ -13,12 +13,15 @@ Python standard library only: no pip installs, works offline.
 import argparse
 import datetime as dt
 import hashlib
+import html
 import ipaddress
 import json
 import mimetypes
 import os
 import re
+import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -27,7 +30,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -48,6 +51,7 @@ DEFAULT_CONFIG = {
     "max_file_mb": 1024,
     "wall_photo_seconds": 8,
     "wall_video_max_seconds": 60,
+    "moment_gap_minutes": 45,
 }
 
 ALLOWED_EXT = {
@@ -77,7 +81,7 @@ STATUSES = ("review", "approved", "rejected")
 # Pages a guest's phone may load. Anything else is laptop-only.
 GUEST_FILES = {"/": "guest.html", "/send": "guest.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
-                "/share": "share.html", "/wall": "wall.html"}
+                "/share": "share.html", "/wall": "wall.html", "/library": "library.html"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 
@@ -178,8 +182,229 @@ def write_json(path, data):
     replace_retry(tmp, path)
 
 
+def valid_ids(ids):
+    return isinstance(ids, list) and len(ids) <= 10000 and all(isinstance(i, str) and SHA_RE.match(i) for i in ids)
+
+
 def now_iso():
     return dt.datetime.now().isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------- capture time
+
+def _exif_datetime(tiff):
+    """DateTimeOriginal (or DateTime) from a TIFF/EXIF block, as a naive datetime."""
+    if len(tiff) < 8 or tiff[:2] not in (b"II", b"MM"):
+        return None
+    end = "<" if tiff[:2] == b"II" else ">"
+
+    def u16(off):
+        return struct.unpack_from(end + "H", tiff, off)[0]
+
+    def u32(off):
+        return struct.unpack_from(end + "I", tiff, off)[0]
+
+    def entries(ifd):
+        if ifd <= 0 or ifd + 2 > len(tiff):
+            return {}
+        out = {}
+        for i in range(min(u16(ifd), 512)):
+            e = ifd + 2 + i * 12
+            if e + 12 > len(tiff):
+                break
+            out[u16(e)] = (u16(e + 2), u32(e + 4), e + 8)
+        return out
+
+    def ascii_at(entry):
+        typ, count, valoff = entry
+        if typ != 2 or count < 19:
+            return None
+        off = valoff if count <= 4 else u32(valoff)
+        raw = tiff[off:off + 19]
+        try:
+            return dt.datetime.strptime(raw.decode("ascii"), "%Y:%m:%d %H:%M:%S")
+        except (UnicodeDecodeError, ValueError):
+            return None
+
+    try:
+        ifd0 = entries(u32(4))
+        if 0x8769 in ifd0:  # pointer to the Exif sub-IFD
+            sub = entries(u32(ifd0[0x8769][2]))
+            for tag in (0x9003, 0x9004):  # DateTimeOriginal, DateTimeDigitized
+                if tag in sub:
+                    found = ascii_at(sub[tag])
+                    if found:
+                        return found
+        if 0x0132 in ifd0:  # DateTime
+            return ascii_at(ifd0[0x0132])
+    except struct.error:
+        return None
+    return None
+
+
+def jpeg_taken_at(fh):
+    """Walk JPEG markers to the APP1 Exif segment."""
+    if fh.read(2) != b"\xff\xd8":
+        return None
+    for _ in range(64):
+        head = fh.read(4)
+        if len(head) < 4 or head[0] != 0xFF:
+            return None
+        marker, length = head[1], struct.unpack(">H", head[2:])[0]
+        if marker in (0xDA, 0xD9):  # start of scan / end: no more metadata
+            return None
+        body = fh.read(max(0, length - 2))
+        if marker == 0xE1 and body.startswith(b"Exif\x00\x00"):
+            return _exif_datetime(body[6:])
+    return None
+
+
+MP4_EPOCH = dt.datetime(1904, 1, 1, tzinfo=dt.timezone.utc)
+
+
+def mp4_taken_at(fh, size):
+    """creation_time from moov/mvhd (seconds since 1904, UTC), as local time."""
+    def boxes(start, stop):
+        pos = start
+        while pos + 8 <= stop:
+            fh.seek(pos)
+            head = fh.read(8)
+            if len(head) < 8:
+                return
+            n, kind = struct.unpack(">I4s", head)
+            hdr = 8
+            if n == 1:
+                n = struct.unpack(">Q", fh.read(8))[0]
+                hdr = 16
+            elif n == 0:
+                n = stop - pos
+            if n < hdr:
+                return
+            yield kind, pos + hdr, pos + n
+            pos += n
+
+    for kind, body, stop in boxes(0, size):
+        if kind != b"moov":
+            continue
+        for sub, sbody, _ in boxes(body, stop):
+            if sub != b"mvhd":
+                continue
+            fh.seek(sbody)
+            version = fh.read(4)[:1]
+            raw = fh.read(8 if version == b"\x01" else 4)
+            secs = int.from_bytes(raw, "big") if raw else 0
+            if secs <= 0:
+                return None
+            try:
+                return (MP4_EPOCH + dt.timedelta(seconds=secs)).astimezone().replace(tzinfo=None)
+            except (OverflowError, ValueError):
+                return None
+    return None
+
+
+def capture_time(path):
+    """When a photo or video was taken, from the file itself, or None."""
+    ext = os.path.splitext(path)[1].lower()
+    try:
+        with open(path, "rb") as fh:
+            if ext in (".jpg", ".jpeg"):
+                found = jpeg_taken_at(fh)
+            elif ext in (".mp4", ".mov", ".m4v", ".3gp"):
+                found = mp4_taken_at(fh, os.path.getsize(path))
+            else:
+                found = None
+    except (OSError, struct.error, ValueError):
+        return None
+    # Ignore nonsense clocks (unset cameras report 1970 or 2000-01-01).
+    if found and dt.datetime(2005, 1, 1) <= found <= dt.datetime.now() + dt.timedelta(days=2):
+        return found.isoformat(timespec="seconds")
+    return None
+
+
+NAME_STAMP_RE = re.compile(r"(?<!\d)(20\d\d)(\d\d)(\d\d)[_\-T ]?(\d\d)(\d\d)(\d\d)(?!\d{4,})")
+NAME_DAY_RE = re.compile(r"(?:IMG|VID|PTT)-(20\d\d)(\d\d)(\d\d)-WA\d+", re.I)
+
+
+def name_time(name):
+    """Capture time from common phone file names.
+
+    Returns (iso, precise): IMG_20251214_180509.jpg, PXL_20251214_180509123.jpg and
+    20251214_180509.mp4 give the full time; WhatsApp's IMG-20251214-WA0007.jpg gives
+    only the day (returned as noon, precise=False).
+    """
+    plausible = lambda d: dt.datetime(2005, 1, 1) <= d <= dt.datetime.now() + dt.timedelta(days=2)
+    m = NAME_STAMP_RE.search(name or "")
+    if m:
+        try:
+            when = dt.datetime(*map(int, m.groups()))
+            if plausible(when):
+                return when.isoformat(timespec="seconds"), True
+        except ValueError:
+            pass
+    m = NAME_DAY_RE.search(name or "")
+    if m:
+        try:
+            when = dt.datetime(*map(int, m.groups()), 12, 0, 0)
+            if plausible(when):
+                return when.isoformat(timespec="seconds"), False
+        except ValueError:
+            pass
+    return None, False
+
+
+def modified_to_iso(ms):
+    """A phone's File.lastModified (ms since epoch) as local ISO time, if plausible."""
+    try:
+        when = dt.datetime.fromtimestamp(int(ms) / 1000.0)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    if dt.datetime(2005, 1, 1) <= when <= dt.datetime.now() + dt.timedelta(days=2):
+        return when.isoformat(timespec="seconds")
+    return None
+
+
+def best_taken_at(path, original_name, modified_ms, received=None):
+    """Best guess at when something was taken, and where the guess came from:
+    the file's own metadata, a timestamped file name, the phone's file date,
+    a WhatsApp day stamp, or finally the time it arrived."""
+    found = capture_time(path)
+    if found:
+        return found, "file"
+    named, precise = name_time(original_name)
+    if named and precise:
+        return named, "name"
+    phone = modified_to_iso(modified_ms)
+    if phone:
+        return phone, "phone"
+    if named:
+        return named, "name-day"
+    return received or now_iso(), "received"
+
+
+def group_moments(items, gap_minutes):
+    """Split items into moments: same event, and no gap longer than `gap_minutes`.
+
+    `items` are public dicts with "event" and "taken_at". Returns a list of
+    {"event", "start", "end", "ids"} ordered by start time.
+    """
+    gap = dt.timedelta(minutes=max(1, gap_minutes))
+    by_event = {}
+    for it in items:
+        by_event.setdefault(it.get("event") or "", []).append(it)
+    moments = []
+    for event, group in by_event.items():
+        group.sort(key=lambda i: (i["taken_at"], i["id"]))
+        cur, last = None, None
+        for it in group:
+            when = dt.datetime.fromisoformat(it["taken_at"])
+            if cur is None or when - last > gap:
+                cur = {"event": event, "start": it["taken_at"], "end": it["taken_at"], "ids": []}
+                moments.append(cur)
+            cur["ids"].append(it["id"])
+            cur["end"] = it["taken_at"]
+            last = when
+    moments.sort(key=lambda m: (m["start"], m["event"]))
+    return moments
 
 
 def sha256_of(path):
@@ -262,6 +487,49 @@ def network_mode(ips):
     return "shared-network"
 
 
+ALBUM_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+:root{{color-scheme:light dark}}
+body{{margin:0;background:#121730;color:#F7F1E6;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}}
+header{{padding:28px 20px 8px;max-width:1300px;margin:0 auto}}
+h1{{margin:0;font:600 34px/1.15 Georgia,serif}} .k{{color:#F2A93B;font-family:Georgia,serif;font-size:18px}}
+.sub{{color:#B9BCD6;margin:6px 0 0}}
+main{{max-width:1300px;margin:0 auto;padding:16px 20px 48px;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}}
+figure{{margin:0;background:#1B2242;border-radius:14px;overflow:hidden}}
+figure a{{display:block;aspect-ratio:1/1;background:#242C52}}
+img,video{{width:100%;height:100%;object-fit:cover;display:block}}
+figcaption{{padding:8px 10px 10px;font-size:13px;color:#B9BCD6}} figcaption b{{color:#F7F1E6}}
+</style></head><body>
+<header><div class="k">{couple}</div><h1>{album}</h1><p class="sub">{count} photos and videos · open any one to see it full size</p></header>
+<main>
+{figures}
+</main></body></html>
+"""
+
+
+def write_album_index(folder, album, couple, entries):
+    """A self-contained gallery page using relative links, so the album folder can
+    be copied to a USB stick or another computer and still open in any browser."""
+    figs = []
+    for fname, meta in entries:
+        href = html.escape(fname, quote=True)
+        is_video = os.path.splitext(fname)[1].lower() in VIDEO_EXT
+        media = ('<video src="%s" preload="metadata" muted playsinline></video>' % href if is_video
+                 else '<img src="%s" loading="lazy" alt="">' % href)
+        when = (meta.get("taken_at") or "").replace("T", " ")[:16]
+        bits = [html.escape(x) for x in (meta.get("event"), when) if x]
+        note = ' · “%s”' % html.escape(meta["note"]) if meta.get("note") else ""
+        figs.append('<figure><a href="%s">%s</a><figcaption><b>%s</b> · %s%s</figcaption></figure>'
+                    % (href, media, html.escape(meta.get("guest") or "A guest"), " · ".join(bits), note))
+    page = ALBUM_PAGE.format(title=html.escape(album), album=html.escape(album), couple=html.escape(couple or ""),
+                             count=len(entries), figures="\n".join(figs))
+    with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as fh:
+        fh.write(page)
+
+
 # ---------------------------------------------------------------- app state
 
 class Store:
@@ -311,6 +579,9 @@ class Store:
                     if not isinstance(sha, str) or not SHA_RE.match(sha) or sha in items:
                         continue
                     meta["status"] = status  # the folder wins over what the sidecar says
+                    if not meta.get("taken_at"):  # sidecars from before stage 3
+                        meta["taken_at"], meta["taken_source"] = best_taken_at(
+                            media, meta.get("original_name"), None, meta.get("received_at"))
                     items[sha] = {"meta": meta, "path": media}
         with self.lock:
             self.items = items
@@ -338,6 +609,8 @@ class Store:
             "guest": m.get("guest", ""), "event": m.get("event", ""), "note": m.get("note", ""),
             "device": m.get("device", ""), "size": m.get("size", 0),
             "received_at": m.get("received_at", ""), "approved_at": m.get("approved_at", ""),
+            "taken_at": m.get("taken_at") or m.get("received_at", ""),
+            "favourite": bool(m.get("favourite")),
         }
 
     def list(self, status):
@@ -354,6 +627,34 @@ class Store:
             out = [dict(it["meta"]) for it in self.items.values()]
         out.sort(key=lambda m: m.get("received_at", ""), reverse=True)
         return out
+
+    def albums(self):
+        """Exported album folder names, newest first."""
+        root = os.path.join(self.root, "albums")
+        try:
+            names = [n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n))]
+        except OSError:
+            return []
+        names.sort(key=lambda n: os.path.getmtime(os.path.join(root, n)), reverse=True)
+        return names
+
+    def folder_to_open(self, req):
+        """Resolve {"which": review|library|albums, "album": name} to a folder that
+        exists inside the data folder, or None. Never trusts a path from the page."""
+        which = req.get("which") or "review"
+        if which == "review":
+            return self.review
+        if which == "library":
+            return self.library
+        if which == "albums":
+            albums = os.path.join(self.root, "albums")
+            os.makedirs(albums, exist_ok=True)
+            album = req.get("album")
+            if album is None:
+                return albums
+            if isinstance(album, str) and album in self.albums():
+                return os.path.join(albums, album)
+        return None
 
     def dest_folder(self, meta, status):
         if status == "review":
@@ -376,36 +677,108 @@ class Store:
                 if not it:
                     missing.append(sha)
                     continue
-                meta = it["meta"]
-                if meta["status"] == to:
+                if it["meta"]["status"] == to:
                     moved.append(sha)
                     continue
-                folder = self.dest_folder(meta, to)
-                target = new_sidecar = None
-                try:
-                    os.makedirs(folder, exist_ok=True)
-                    target = reserve_path(folder, os.path.basename(it["path"]))
-                    new = dict(meta, status=to, saved_as=os.path.basename(target))
-                    new[to + "_at"] = now_iso()
-                    new_sidecar = target + ".json"
-                    write_json(new_sidecar, new)
-                    replace_retry(it["path"], target)
-                except OSError:
-                    for leftover in (new_sidecar, target):
-                        if leftover:
-                            try:
-                                os.remove(leftover)
-                            except OSError:
-                                pass
+                new = dict(it["meta"], status=to)
+                new[to + "_at"] = now_iso()
+                if self._relocate(it, self.dest_folder(new, to), new):
+                    moved.append(sha)
+                else:
                     failed.append(sha)
-                    continue
-                try:
-                    os.remove(it["path"] + ".json")
-                except OSError:
-                    pass
-                it["meta"], it["path"] = new, target
-                moved.append(sha)
         return moved, missing, failed
+
+    def _relocate(self, it, folder, new):
+        """Move an item (media + sidecar) into `folder` with sidecar `new`. Caller holds
+        the lock. Returns False, leaving the item where it was, if the OS refuses."""
+        target = new_sidecar = None
+        try:
+            os.makedirs(folder, exist_ok=True)
+            target = reserve_path(folder, os.path.basename(it["path"]))
+            new["saved_as"] = os.path.basename(target)
+            new_sidecar = target + ".json"
+            write_json(new_sidecar, new)
+            replace_retry(it["path"], target)
+        except OSError:
+            for leftover in (new_sidecar, target):
+                if leftover:
+                    try:
+                        os.remove(leftover)
+                    except OSError:
+                        pass
+            return False
+        try:
+            os.remove(it["path"] + ".json")
+        except OSError:
+            pass
+        it["meta"], it["path"] = new, target
+        return True
+
+    def update(self, ids, favourite=None, event=None):
+        """Mark favourites and/or change the event. An approved item whose event
+        changes is refiled into library/<new event>/. Returns (changed, missing, failed)."""
+        changed, missing, failed = [], [], []
+        with self.lock:
+            for sha in ids:
+                it = self.items.get(sha)
+                if not it:
+                    missing.append(sha)
+                    continue
+                new = dict(it["meta"])
+                if favourite is not None:
+                    new["favourite"] = bool(favourite)
+                if event is not None:
+                    new["event"] = event
+                folder = self.dest_folder(new, new["status"])
+                if event is not None and os.path.normcase(os.path.dirname(it["path"])) != os.path.normcase(folder):
+                    ok = self._relocate(it, folder, new)
+                else:
+                    try:
+                        write_json(it["path"] + ".json", new)
+                        it["meta"] = new
+                        ok = True
+                    except OSError:
+                        ok = False
+                (changed if ok else failed).append(sha)
+        return changed, missing, failed
+
+    def export(self, ids, name, couple=""):
+        """Copy items into albums/<name>/ in the order they were taken, with an
+        index.html gallery that opens on any computer. Returns a summary or None."""
+        with self.lock:
+            chosen = [(sha, dict(self.items[sha]["meta"])) for sha in dict.fromkeys(ids) if sha in self.items]
+        if not chosen:
+            return None
+        chosen.sort(key=lambda c: (c[1].get("taken_at") or c[1].get("received_at", ""), c[0]))
+        albums = os.path.join(self.root, "albums")
+        os.makedirs(albums, exist_ok=True)
+        base, n = folder_name(name, "Album"), 1
+        while True:
+            folder = os.path.join(albums, base if n == 1 else "%s-%d" % (base, n))
+            try:
+                os.mkdir(folder)
+                break
+            except FileExistsError:
+                n += 1
+        width = max(3, len(str(len(chosen))))
+        entries, total = [], 0
+        for i, (sha, meta) in enumerate(chosen, 1):
+            when = (meta.get("taken_at") or "").replace("-", "").replace(":", "").replace("T", "-")
+            guest = safe_name(meta.get("guest") or "guest", 24).replace(" ", "-")
+            for attempt in range(2):  # the file may be moved by a review action mid-export
+                src = self.path_of(sha)
+                if not src:
+                    break
+                fname = "%0*d_%s_%s%s" % (width, i, when or "undated", guest, os.path.splitext(src)[1].lower())
+                try:
+                    shutil.copy2(src, os.path.join(folder, fname))
+                except FileNotFoundError:
+                    continue
+                total += os.path.getsize(os.path.join(folder, fname))
+                entries.append((fname, meta))
+                break
+        write_album_index(folder, os.path.basename(folder), couple, entries)
+        return {"name": os.path.basename(folder), "folder": folder, "count": len(entries), "bytes": total}
 
     def upload_lock(self, uid):
         with self.lock:
@@ -453,6 +826,7 @@ class Store:
             base = "%s_%s_%s" % (stamp, guest, safe_name(info["name"]))
             target = reserve_path(self.review, base)
             replace_retry(part, target)
+            taken, source = best_taken_at(target, info["name"], info.get("modified"))
             meta = {
                 "saved_as": os.path.basename(target),
                 "original_name": info["name"],
@@ -462,6 +836,8 @@ class Store:
                 "size": total,
                 "sha256": digest,
                 "received_at": now_iso(),
+                "taken_at": taken,
+                "taken_source": source,
                 "seconds": round(took, 2),
                 "mb_per_s": round(total / 1048576 / took, 2),
                 "device": device_from_ua(info["ua"]),
@@ -632,6 +1008,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(400, {"error": "Unknown status."})
                 return self.send_json(200, {"items": store.list(status), "counts": store.counts(),
                                             "events": cfg["events"]})
+            if path == "/api/library":
+                items = store.list("approved")
+                return self.send_json(200, {
+                    "items": items, "counts": store.counts(), "events": cfg["events"],
+                    "moments": group_moments(items, int(cfg["moment_gap_minutes"])),
+                    "albums": store.albums(),
+                })
             if path == "/api/wall":
                 items = store.list("approved")
                 items.reverse()  # oldest approval first; the wall shows new ones next
@@ -665,19 +1048,46 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 return self.send_json(400, {"error": "Send a JSON object."})
             ids, to = body.get("ids"), body.get("to")
-            if (to not in STATUSES or not isinstance(ids, list) or len(ids) > 10000
-                    or not all(isinstance(i, str) and SHA_RE.match(i) for i in ids)):
+            if to not in STATUSES or not valid_ids(ids):
                 return self.send_json(400, {"error": "Need ids (list of SHA-256) and to (review/approved/rejected)."})
             moved, missing, failed = self.app["store"].move(ids, to)
             return self.send_json(200, {"moved": moved, "missing": missing, "failed": failed,
                                         "counts": self.app["store"].counts()})
+        if path == "/api/items/update" and self.is_laptop():
+            body = self.read_json()
+            ids = body.get("ids") if isinstance(body, dict) else None
+            if not valid_ids(ids):
+                return self.send_json(400, {"error": "Need ids (list of SHA-256)."})
+            fav, event = body.get("favourite"), body.get("event")
+            if (fav is not None and not isinstance(fav, bool)) or \
+               (event is not None and (not isinstance(event, str) or len(event) > 40)) or (fav is None and event is None):
+                return self.send_json(400, {"error": "Send favourite (true/false) and/or event (text)."})
+            changed, missing, failed = self.app["store"].update(ids, fav, event.strip() if event is not None else None)
+            return self.send_json(200, {"changed": changed, "missing": missing, "failed": failed})
+        if path == "/api/export" and self.is_laptop():
+            body = self.read_json()
+            ids = body.get("ids") if isinstance(body, dict) else None
+            name = body.get("name") if isinstance(body, dict) else None
+            if not valid_ids(ids) or not ids or not isinstance(name, str) or len(name) > 60:
+                return self.send_json(400, {"error": "Need ids and an album name."})
+            try:
+                res = self.app["store"].export(ids, name, self.app["config"]["couple"])
+            except OSError as err:
+                return self.send_json(500, {"error": "Export failed: %s" % err})
+            if not res:
+                return self.send_json(400, {"error": "None of those items exist."})
+            res.pop("folder")  # don't hand absolute paths to the page
+            return self.send_json(200, res)
         if path == "/api/open-hotspot-settings" and self.is_laptop():
             if os.name == "nt":
                 os.startfile("ms-settings:network-mobilehotspot")  # noqa: windows only
                 return self.send_json(200, {"ok": True})
             return self.send_json(200, {"ok": False, "reason": "Windows only"})
         if path == "/api/open-folder" and self.is_laptop():
-            folder = self.app["store"].review
+            body = self.read_json() if self.headers.get("Content-Length", "0") != "0" else None
+            folder = self.app["store"].folder_to_open(body if isinstance(body, dict) else {})
+            if not folder:
+                return self.send_json(404, {"ok": False, "reason": "No such folder."})
             try:
                 if os.name == "nt":
                     os.startfile(folder)  # noqa: windows only
@@ -727,6 +1137,7 @@ class Handler(BaseHTTPRequestHandler):
             "event": self.header_text("X-Guest-Event")[:40],
             "note": self.header_text("X-Guest-Note")[:120],
             "ua": self.headers.get("User-Agent", "")[:300],
+            "modified": self.headers.get("X-File-Modified", "")[:16],
         }
         status, body = store.append(uid, offset, total, data, info)
         return self.send_json(status, body)

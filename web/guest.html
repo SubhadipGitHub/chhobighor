@@ -225,6 +225,7 @@
         "X-File-Size": String(f.size),
         "X-File-Name": encodeURIComponent(f.name || "photo"),
         "X-File-Type": f.type || "",
+        "X-File-Modified": String(f.lastModified || ""),
         "X-Guest-Name": encodeURIComponent($("guest").value.trim()),
         "X-Guest-Event": encodeURIComponent(state.event),
         "X-Guest-Note": encodeURIComponent($("note").value.trim())
