@@ -5,6 +5,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Library · Chhobighor</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
   :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B}
   [hidden]{display:none!important}
@@ -95,10 +96,17 @@
   dialog p{margin:0 0 14px;color:var(--muted);font-size:14px}
   dialog input[type=text]{width:100%;height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:var(--ink);color:var(--shell);font:16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
-  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:none;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-radius:14px;background:var(--shell);color:var(--ink);font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:20;max-width:calc(100vw - 32px)}
-  .toast.show{display:flex}
-  .toast button{min-height:36px;padding:0 14px;border-radius:10px;border:none;background:var(--ink);color:var(--shell);font:700 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .err{color:#FFB3A6}
+  /* a placeholder tile is one element (thousands of them stand in for a big library) */
+  .sk-tile{cursor:default;pointer-events:none}
+  .sk-tile::before{content:"";display:block;aspect-ratio:1/1;background:linear-gradient(100deg,#242C52 30%,#2E3763 50%,#242C52 70%) 0 0/300% 100%;animation:sk-sheen 1.4s ease-in-out infinite}
+  .sk-tile::after{content:"";display:block;height:12px;width:62%;margin:9px 9px 10px;border-radius:6px;background:#242C52}
+  @keyframes sk-sheen{from{background-position:100% 0}to{background-position:0 0}}
+  @media (prefers-reduced-motion:reduce){.sk-tile::before{animation:none}}
+  .badge .ui-ico{width:12px;height:12px;vertical-align:-2px;margin-left:3px}
+  .lb-stage .ui-spin.big{position:absolute;left:50%;top:50%;margin:-17px 0 0 -17px}
+  .chip .n{opacity:.6;font-weight:500;margin-left:4px}
+  #lbAudio[aria-pressed=true]{border-color:var(--marigold);color:var(--marigold)}
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
 </head>
@@ -109,13 +117,13 @@
     <b>chhobighor</b>
   </div>
   <nav aria-label="Laptop screens">
-    <a class="btn" href="/review">Review</a>
-    <a class="btn" href="/library" aria-current="page">Library</a>
-    <a class="btn" href="/import">Import</a>
-    <a class="btn" href="/check">Network check</a>
-    <a class="btn" href="/setup">Settings</a>
-    <a class="btn" href="/share" target="_blank" rel="noopener">Join screen</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
+    <a class="btn" href="/review" data-icon="check">Review</a>
+    <a class="btn" href="/library" aria-current="page" data-icon="grid">Library</a>
+    <a class="btn" href="/import" data-icon="upload">Import</a>
+    <a class="btn" href="/check" data-icon="wifi">Network check</a>
+    <a class="btn" href="/setup" data-icon="settings">Settings</a>
+    <a class="btn" href="/share" target="_blank" rel="noopener" data-icon="qr">Join screen</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
   </nav>
 </header>
 
@@ -138,12 +146,12 @@
 
   <div class="actions" id="actions" aria-label="Selected items">
     <b id="actCount"></b>
-    <button class="btn small" type="button" id="actFav">★ Favourite</button>
+    <button class="btn small" type="button" id="actFav" data-icon="star">Favourite</button>
     <button class="btn small" type="button" id="actUnfav">Remove ★</button>
     <select id="actEvent" aria-label="Move to event"><option value="">Move to event…</option></select>
-    <button class="btn small primary" type="button" id="actExport">Export album…</button>
-    <button class="btn small" type="button" id="actOff">Take off wall</button>
-    <button class="btn small" type="button" id="actClear">Clear</button>
+    <button class="btn small primary" type="button" id="actExport" data-icon="download">Export album…</button>
+    <button class="btn small" type="button" id="actOff" data-icon="undo">Take off wall</button>
+    <button class="btn small" type="button" id="actClear" data-icon="x">Clear</button>
   </div>
 
   <section class="gcard" aria-labelledby="gTitle">
@@ -167,8 +175,8 @@
       <p id="bInfo">Checking…</p>
       <div class="bk-row">
         <select id="bDrive" aria-label="Drive to back up to"></select>
-        <button class="btn small primary" type="button" id="bStart">Back up now</button>
-        <button class="btn small" type="button" id="bStop" hidden>Stop</button>
+        <button class="btn small primary" type="button" id="bStart" data-icon="usb">Back up now</button>
+        <button class="btn small" type="button" id="bStop" data-icon="stop" hidden>Stop</button>
       </div>
       <p class="warn" id="bWarn" hidden>That drive is inside this laptop: if the laptop is lost or broken, the backup goes with it. Use a USB stick or an external drive.</p>
       <div class="track" id="bTrack" hidden><i id="bBar"></i></div>
@@ -180,11 +188,11 @@
     <span class="lbl">Albums</span>
     <span id="albumList" style="display:flex;flex-wrap:wrap;gap:8px"></span>
     <span class="spacer"></span>
-    <button class="btn small" type="button" id="openAlbums">Open albums folder</button>
-    <button class="btn small" type="button" id="openLibrary">Open library folder</button>
+    <button class="btn small" type="button" id="openAlbums" data-icon="folder">Open albums folder</button>
+    <button class="btn small" type="button" id="openLibrary" data-icon="folder">Open library folder</button>
   </div>
 
-  <div id="content"></div>
+  <div id="content"><div class="ui-loading"><span class="ui-spin big" aria-hidden="true"></span> Loading the library…</div></div>
   <div class="empty" id="empty" hidden></div>
   <div class="keys">Keys in the large view: <kbd>S</kbd> star · <kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>Esc</kbd> close</div>
 </main>
@@ -202,6 +210,7 @@
   </div>
   <div class="lb-bot">
     <div class="note" id="lbNote"></div>
+    <button class="btn" type="button" id="lbAudio" hidden></button>
     <button class="btn" type="button" id="lbFav"></button>
   </div>
 </div>
@@ -219,15 +228,19 @@
   </form>
 </dialog>
 
-<div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden></button></div>
-
 <script src="/vendor/qrcode.js"></script>
+<script src="/ui.js"></script>
 <script>
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var state = { view: "moments", fav: false, event: null, items: [], byId: {}, moments: [], events: [], albums: [],
-                picked: {}, order: [], open: -1, busy: false, etag: null, layout: "", tileEls: {}, tileSig: {} };
+  // The page never holds the whole library. /api/library/sections sends the layout
+  // (groups -> sections -> ids, plus a short signature per item); records for tiles
+  // are fetched in chunks of CHUNK as they scroll near the screen.
+  var CHUNK = 60;
+  var state = { view: "moments", fav: false, event: null, etag: null, query: "", data: null, layout: "",
+                cache: {}, sigs: {}, order: [], picked: {}, open: -1, tileEls: {}, tileSig: {},
+                settings: {}, albums: [], events: [] };
 
   function fmtDay(iso) {
     var d = new Date(iso); if (isNaN(d)) return "";
@@ -237,49 +250,92 @@
   function fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
   function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
   var canShow = function (it) { return it.kind === "video" || !/^\.(heic|heif)$/.test(it.ext); };
+  var post = function (url, body) { return UI.api(url, body); };  // errors show as a toast
 
-  function post(url, body) {
-    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Failed"); return j; }); });
+  // ---- records, fetched on demand
+  var inflight = {};
+  function fetchDetails(ids) {
+    var want = ids.filter(function (id) { return !state.cache[id] && !inflight[id]; });
+    var batches = [];
+    for (var i = 0; i < want.length; i += 300) batches.push(want.slice(i, i + 300));
+    return Promise.all(batches.map(function (b) {
+      b.forEach(function (id) { inflight[id] = 1; });
+      return UI.api("/api/items/details", { ids: b }, { quiet: true }).then(function (j) {
+        j.items.forEach(function (it) { state.cache[it.id] = it; });
+      }).catch(function () {}).then(function () { b.forEach(function (id) { delete inflight[id]; }); });
+    }));
   }
 
-  // ---- data
-  // Polls send the last ETag ("no-cache"): an unchanged library costs a body-less 304
-  // and no work here. When something did change, only the tiles that changed are
-  // rebuilt, unless the layout itself (items, order, moments) changed.
-  function sigOf(it) { return [it.favourite, it.thumb, it.guest, it.event, it.taken_at, it.kind].join("|"); }
-
+  // ---- layout
+  function query() {
+    return "/api/library/sections?view=" + state.view + (state.fav ? "&fav=1" : "") +
+      (state.event !== null ? "&event=" + encodeURIComponent(state.event) : "");
+  }
+  var failed = false;
   function load(force) {
-    return fetch("/api/library", { cache: "no-cache" }).then(function (r) {
+    var q = query();
+    return fetch(q, { cache: "no-cache" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
       var tag = r.headers.get("ETag");
-      if (!force && tag && tag === state.etag) return null;
-      state.etag = tag;
+      if (!force && tag && tag === state.etag && q === state.query) return null;
+      state.etag = tag; state.query = q;
       return r.json();
     }).then(function (j) {
-      if (!j) return;
-      state.settings = j.settings || {};
-      var layout = JSON.stringify([j.items.map(function (i) { return [i.id, i.event, i.taken_at]; }),
-        j.moments.map(function (m) { return [m.event, m.start, m.end, m.ids.length]; }), j.events]);
-      var prev = state.byId, favChanged = j.items.some(function (i) { return prev[i.id] && prev[i.id].favourite !== i.favourite; });
-      state.items = j.items; state.moments = j.moments; state.events = j.events || []; state.albums = j.albums || [];
-      state.byId = {}; j.items.forEach(function (it) { state.byId[it.id] = it; });
-      Object.keys(state.picked).forEach(function (id) { if (!state.byId[id]) delete state.picked[id]; });
-      if (layout === state.layout && !(state.fav && favChanged)) return patch(prev);
-      state.layout = layout;
-      render();
-    }).catch(function () { $("empty").hidden = false; $("empty").innerHTML = '<span class="err">The app isn’t responding. Is it still running?</span>'; });
-  }
-
-  function patch(prev) {
-    state.items.forEach(function (it) {
-      if (prev[it.id] && sigOf(prev[it.id]) === sigOf(it)) return;
-      var old = state.tileEls[it.id], fresh = cachedTile(it);
-      if (old && old !== fresh && old.parentNode) old.parentNode.replaceChild(fresh, old);
+      if (failed) { failed = false; UI.toast("Connected again", { type: "ok" }); }
+      if (j) apply(j);
+    }).catch(function () {
+      if (!failed) UI.toast("The app isn’t responding. Is it still running?", { type: "err" });
+      failed = true;
     });
-    summary(); renderAlbums(); refreshPicks(); renderGallery();
   }
 
-  // One element per item, kept across renders, rebuilt only when its data changes.
+  function apply(j) {
+    state.data = j; state.settings = j.settings || {}; state.albums = j.albums || []; state.events = j.events || [];
+    // Forget records whose signature changed; their tiles are re-fetched.
+    var stale = [], layout = [];
+    j.groups.forEach(function (g) {
+      layout.push("#" + g.title);
+      g.sections.forEach(function (s) {
+        layout.push(s.key + ":" + s.ids.join(","));
+        s.ids.forEach(function (id, k) {
+          if (state.sigs[id] !== s.sigs[k]) { if (state.sigs[id] !== undefined) stale.push(id); delete state.cache[id]; state.sigs[id] = s.sigs[k]; }
+        });
+      });
+    });
+    layout = layout.join("|");
+    var known = {};
+    state.order = [];
+    j.groups.forEach(function (g) { g.sections.forEach(function (s) { s.ids.forEach(function (id) { known[id] = 1; state.order.push(id); }); }); });
+    Object.keys(state.picked).forEach(function (id) { if (!known[id] && state.view === "moments" && !state.fav && state.event === null) delete state.picked[id]; });
+    renderFilters();
+    if (layout === state.layout) patch(stale);
+    else {
+      state.layout = layout; render();
+      if (state.open >= 0) {  // the large view stays on the same photo
+        var at = state.order.indexOf($("lb").dataset.id);
+        if (at >= 0) { state.open = at; openAt(at, true); } else openAt(Math.min(state.open, state.order.length - 1));
+      }
+    }
+    summary(); renderAlbums(); renderGallery(); bar();
+  }
+
+  // Same layout: rebuild only the tiles whose records changed (a star, a new preview).
+  function patch(stale) {
+    var openId = state.open >= 0 ? $("lb").dataset.id : "";
+    var shown = stale.filter(function (id) { var el = state.tileEls[id]; return (el && el.isConnected) || id === openId; });
+    if (!shown.length) return;
+    fetchDetails(shown).then(function () {
+      shown.forEach(function (id) {
+        var old = state.tileEls[id], it = state.cache[id];
+        if (!it || !old || !old.parentNode) return;
+        var fresh = cachedTile(it);
+        if (fresh !== old) old.parentNode.replaceChild(fresh, old);
+      });
+      if (state.open >= 0) openAt(state.open, true);
+    });
+  }
+
+  function sigOf(it) { return [it.favourite, it.thumb, it.guest, it.event, it.taken_at, it.kind, it.audio].join("|"); }
   function cachedTile(it) {
     var s = sigOf(it), el = state.tileEls[it.id];
     if (!el || state.tileSig[it.id] !== s) { el = tile(it); state.tileEls[it.id] = el; state.tileSig[it.id] = s; }
@@ -288,90 +344,77 @@
   }
 
   // ---- filters
-  function allEvents() {
-    var seen = {}, out = [];
-    state.events.concat(state.items.map(function (i) { return i.event; })).forEach(function (e) { if (e && !seen[e]) { seen[e] = 1; out.push(e); } });
-    return out;
-  }
-  function visible(it) { return (!state.fav || it.favourite) && (state.event === null || (it.event || "") === state.event); }
-
   function renderFilters() {
-    var box = $("events"), evs = allEvents(), hasNone = state.items.some(function (i) { return !i.event; });
-    var want = [null].concat(evs).concat(hasNone ? [""] : []);
-    box.innerHTML = "";
-    want.forEach(function (e) {
-      var b = document.createElement("button"); b.type = "button"; b.className = "chip";
-      b.textContent = e === null ? "All events" : (e || "Unsorted");
-      b.setAttribute("aria-pressed", String(state.event === e));
-      b.addEventListener("click", function () { state.event = e; render(); });
-      box.appendChild(b);
-    });
-    var sel = $("actEvent"); sel.innerHTML = '<option value="">Move to event…</option>';
-    evs.forEach(function (e) { var o = document.createElement("option"); o.value = e; o.textContent = e; sel.appendChild(o); });
-    var o = document.createElement("option"); o.value = "\u0000new"; o.textContent = "New event…"; sel.appendChild(o);
-    o = document.createElement("option"); o.value = "\u0000none"; o.textContent = "Unsorted"; sel.appendChild(o);
+    var j = state.data, counts = j.event_counts || {}, seen = {}, evs = [];
+    state.events.concat(Object.keys(counts)).forEach(function (e) { if (e && !seen[e]) { seen[e] = 1; evs.push(e); } });
+    var want = [null].concat(evs).concat(counts[""] ? [""] : []);
+    if (state.event !== null && want.indexOf(state.event) < 0) want.push(state.event);
+    var box = $("events"), sig = JSON.stringify([want, counts, state.event]);
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig; box.innerHTML = "";
+      want.forEach(function (e) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "chip";
+        b.textContent = e === null ? "All events" : (e || "Unsorted");
+        var n = e === null ? j.total : (counts[e] || 0);
+        if (n) { var s = document.createElement("span"); s.className = "n"; s.textContent = n; b.appendChild(s); }
+        b.setAttribute("aria-pressed", String(state.event === e));
+        b.addEventListener("click", function () { state.event = e; reload(); });
+        box.appendChild(b);
+      });
+    }
+    var sel = $("actEvent"), opts = JSON.stringify(evs);
+    if (sel.dataset.sig !== opts) {
+      sel.dataset.sig = opts; sel.innerHTML = '<option value="">Move to event…</option>';
+      evs.forEach(function (e) { var o = document.createElement("option"); o.value = e; o.textContent = e; sel.appendChild(o); });
+      var o = document.createElement("option"); o.value = "\u0000new"; o.textContent = "New event…"; sel.appendChild(o);
+      o = document.createElement("option"); o.value = "\u0000none"; o.textContent = "Unsorted"; sel.appendChild(o);
+    }
+  }
+
+  // A filter or view change: show a spinner while the new layout comes.
+  function reload() {
+    $("content").innerHTML = '<div class="ui-loading"><span class="ui-spin big" aria-hidden="true"></span> Loading…</div>';
+    $("empty").hidden = true; state.layout = "";
+    return load(true);
   }
 
   // ---- render
+  var observer = "IntersectionObserver" in window ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) { if (e.isIntersecting) { observer.unobserve(e.target); fill(e.target._chunk); } });
+  }, { rootMargin: "900px 0px" }) : null;
+
   function render() {
-    renderFilters();
-    var content = $("content"); content.innerHTML = ""; state.order = [];
-    var shown = state.items.filter(visible);
-    if (state.view === "moments") renderMoments(content); else renderGuests(content);
-    var empty = $("empty");
-    empty.hidden = shown.length > 0;
-    empty.textContent = !state.items.length ? "Nothing approved yet. Approve photos on the Review screen and they appear here."
-      : state.fav ? "No favourites here yet. Hover a photo and tap ★, or press S in the large view." : "Nothing matches this filter.";
-    Object.keys(state.tileEls).forEach(function (id) { if (!state.byId[id]) { delete state.tileEls[id]; delete state.tileSig[id]; } });
-    summary(); renderAlbums(); bar(); renderGallery();
-  }
-
-  function summary() {
-    $("sub").textContent = plural(state.items.length, "item") + " approved · " + plural(state.items.filter(function (i) { return i.favourite; }).length, "favourite") +
-      ". Grouped into moments by when they were taken.";
-  }
-
-  function renderMoments(content) {
-    var byEvent = {}, order = [];
-    state.moments.forEach(function (m) {
-      var ids = m.ids.filter(function (id) { return state.byId[id] && visible(state.byId[id]); });
-      if (!ids.length) return;
-      if (!byEvent[m.event]) { byEvent[m.event] = []; order.push(m.event); }
-      byEvent[m.event].push({ start: m.start, end: m.end, ids: ids });
-    });
-    order.forEach(function (ev) {
+    if (observer) observer.disconnect();
+    var j = state.data, content = $("content");
+    content.innerHTML = "";
+    j.groups.forEach(function (g) {
       var sec = document.createElement("section"); sec.className = "group";
-      var total = byEvent[ev].reduce(function (n, m) { return n + m.ids.length; }, 0);
-      sec.appendChild(heading(ev || "Unsorted", plural(total, "item") + " · " + plural(byEvent[ev].length, "moment")));
-      byEvent[ev].forEach(function (m) {
-        var box = document.createElement("div"); box.className = "moment";
-        var head = document.createElement("div"); head.className = "mhead";
-        var t = document.createElement("span");
-        var day = fmtDay(m.start), a = fmtTime(m.start), b = fmtTime(m.end);
-        t.textContent = day + " · " + (a === b ? a : a + "–" + b) + " · " + plural(m.ids.length, "item");
-        var line = document.createElement("span"); line.className = "line";
-        var all = document.createElement("button"); all.type = "button"; all.className = "btn small"; all.textContent = "Select moment";
-        all.addEventListener("click", function () { m.ids.forEach(function (id) { state.picked[id] = 1; }); refreshPicks(); });
-        head.appendChild(t); head.appendChild(line); head.appendChild(all);
-        box.appendChild(head); box.appendChild(grid(m.ids));
-        sec.appendChild(box);
+      var title = g.kind === "event" ? (g.title || "Unsorted") : (g.title || "No name");
+      sec.appendChild(heading(title, g.kind === "event" ? plural(g.count, "item") + " · " + plural(g.sections.length, "moment") : plural(g.count, "item")));
+      g.sections.forEach(function (s) {
+        if (g.kind === "event") {
+          var box = document.createElement("div"); box.className = "moment";
+          var head = document.createElement("div"); head.className = "mhead";
+          var t = document.createElement("span");
+          var a = fmtTime(s.start), b = fmtTime(s.end);
+          t.textContent = fmtDay(s.start) + " · " + (a === b ? a : a + "–" + b) + " · " + plural(s.count, "item");
+          var line = document.createElement("span"); line.className = "line";
+          var all = document.createElement("button"); all.type = "button"; all.className = "btn small"; all.textContent = "Select moment";
+          all.addEventListener("click", function () { s.ids.forEach(function (id) { state.picked[id] = 1; }); refreshPicks(); });
+          head.appendChild(t); head.appendChild(line); head.appendChild(all);
+          box.appendChild(head); box.appendChild(grid(s.ids));
+          sec.appendChild(box);
+        } else sec.appendChild(grid(s.ids));
       });
       content.appendChild(sec);
     });
-  }
-
-  function renderGuests(content) {
-    var by = {}, names = [];
-    state.items.filter(visible).sort(function (a, b) { return a.taken_at < b.taken_at ? -1 : 1; }).forEach(function (it) {
-      var g = it.guest || ""; if (!by[g]) { by[g] = []; names.push(g); } by[g].push(it.id);
-    });
-    names.sort(function (a, b) { return by[b].length - by[a].length || a.localeCompare(b); });
-    names.forEach(function (g) {
-      var sec = document.createElement("section"); sec.className = "group";
-      sec.appendChild(heading(g || "No name", plural(by[g].length, "item")));
-      sec.appendChild(grid(by[g]));
-      content.appendChild(sec);
-    });
+    var empty = $("empty");
+    empty.hidden = j.shown > 0;
+    empty.textContent = !j.total ? "Nothing approved yet. Approve photos on the Review screen, or import them, and they appear here."
+      : state.fav ? "No favourites here yet. Hover a photo and tap ★, or press S in the large view." : "Nothing matches this filter.";
+    // drop tiles of items that are gone
+    var keep = {}; state.order.forEach(function (id) { keep[id] = 1; });
+    Object.keys(state.tileEls).forEach(function (id) { if (!keep[id]) { delete state.tileEls[id]; delete state.tileSig[id]; } });
   }
 
   function heading(text, small) {
@@ -380,29 +423,63 @@
     return h;
   }
 
+  // Chunks already in the cache render at once; the rest get placeholders and
+  // load when they come within ~900 px of the screen.
   function grid(ids) {
     var g = document.createElement("div"); g.className = "grid";
-    ids.forEach(function (id) { state.order.push(id); g.appendChild(cachedTile(state.byId[id])); });
+    for (var i = 0; i < ids.length; i += CHUNK) {
+      var part = ids.slice(i, i + CHUNK);
+      if (part.every(function (id) { return state.cache[id]; })) {
+        part.forEach(function (id) { g.appendChild(cachedTile(state.cache[id])); });
+        continue;
+      }
+      var chunk = { ids: part, els: [] };
+      part.forEach(function (id) {
+        var sk = document.createElement("div"); sk.className = "tile sk-tile"; sk.setAttribute("aria-hidden", "true");
+        chunk.els.push(sk); g.appendChild(sk);
+      });
+      chunk.els[0]._chunk = chunk;
+      if (observer) observer.observe(chunk.els[0]); else fill(chunk);
+    }
     return g;
+  }
+
+  function fill(chunk) {
+    fetchDetails(chunk.ids).then(function () {
+      chunk.els.forEach(function (sk, k) {
+        var it = state.cache[chunk.ids[k]];
+        if (!it || !sk.parentNode) return;
+        var el = cachedTile(it);
+        el.classList.add("ui-in");
+        sk.parentNode.replaceChild(el, sk);
+      });
+    });
   }
 
   function tile(it) {
     var t = document.createElement("div"); t.className = "tile" + (state.picked[it.id] ? " picked" : ""); t.tabIndex = 0; t.dataset.id = it.id;
     t.setAttribute("role", "button");
-    t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + " from " + (it.guest || "a guest") + ", " + fmtTime(it.taken_at));
+    t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + (it.guest ? " from " + it.guest : "") + ", " + fmtTime(it.taken_at));
     var th = document.createElement("div"); th.className = "thumb";
+    function videoBadge() {
+      var vb = document.createElement("span"); vb.className = "badge"; vb.textContent = "VIDEO";
+      if (it.audio === "music") { vb.insertAdjacentHTML("beforeend", UI.icon("music")); vb.title = "Plays under the wall music (its own sound is off)"; }
+      th.appendChild(vb);
+    }
     if (it.thumb) {
       var pv = document.createElement("img"); pv.loading = "lazy"; pv.decoding = "async"; pv.alt = ""; pv.src = "/thumb/" + it.id;
       th.appendChild(pv);
-      if (it.kind === "video") { var vb = document.createElement("span"); vb.className = "badge"; vb.textContent = "VIDEO"; th.appendChild(vb); }
+      if (it.kind === "video") videoBadge();
     } else if (it.kind === "video") {
-      th.innerHTML = '<svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#F2A93B"/><path d="M10 8l6 4-6 4z" fill="#121730"/></svg>';
-      var bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "VIDEO"; th.appendChild(bd);
+      th.innerHTML = UI.icon("play").replace('class="ui-ico fill"', 'class="ui-ico fill" style="width:40px;height:40px;color:#F2A93B"');
+      videoBadge();
     } else if (!canShow(it)) {
       th.textContent = it.ext.slice(1).toUpperCase() + " · no preview";
     } else {
       var img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.src = it.url;
-      img.onerror = function () { th.textContent = "Can’t preview"; };
+      img.onerror = function () {  // only the picture is swapped: the star and tick stay usable
+        var s = document.createElement("span"); s.textContent = "Can’t preview"; if (img.parentNode) th.replaceChild(s, img);
+      };
       th.appendChild(img);
     }
     var tick = document.createElement("span"); tick.className = "tick"; tick.textContent = "✓"; tick.setAttribute("aria-hidden", "true");
@@ -422,21 +499,30 @@
     return t;
   }
 
+  function summary() {
+    var j = state.data;
+    $("sub").textContent = plural(j.total, "item") + " approved · " + plural(j.favourites, "favourite") +
+      (j.shown !== j.total ? " · showing " + j.shown : "") + ". Grouped into moments by when they were taken.";
+  }
+
   function renderAlbums() {
-    var box = $("albumList"); box.innerHTML = "";
-    $("albums").hidden = !state.albums.length && !state.items.length;
+    var box = $("albumList"), sig = JSON.stringify(state.albums);
+    $("albums").hidden = !state.albums.length && !state.data.total;
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig; box.innerHTML = "";
     state.albums.slice(0, 8).forEach(function (name) {
-      var b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.textContent = "📁 " + name;
+      var b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.innerHTML = UI.icon("folder");
+      b.appendChild(document.createTextNode(name));
       b.addEventListener("click", function () { openFolder({ which: "albums", album: name }); });
       box.appendChild(b);
     });
     if (!state.albums.length) { var s = document.createElement("span"); s.className = "lbl"; s.textContent = "None yet. Select photos and choose Export album."; box.appendChild(s); }
   }
 
-  // ---- selection
+  // ---- selection (ids only: picking a whole moment never loads its records)
   function pick(id) { if (state.picked[id]) delete state.picked[id]; else state.picked[id] = 1; refreshPicks(); }
   function refreshPicks() {
-    Array.prototype.forEach.call(document.querySelectorAll(".tile"), function (t) { t.classList.toggle("picked", !!state.picked[t.dataset.id]); });
+    Array.prototype.forEach.call(document.querySelectorAll(".tile:not(.sk-tile)"), function (t) { t.classList.toggle("picked", !!state.picked[t.dataset.id]); });
     bar();
   }
   function bar() {
@@ -454,39 +540,43 @@
   $("actClear").addEventListener("click", function () { state.picked = {}; refreshPicks(); });
 
   // ---- actions
-  function setFav(ids, on) {
-    return post("/api/items/update", { ids: ids, favourite: on }).then(function (j) {
-      toast(plural(j.changed.length, "item") + (on ? " starred" : " unstarred"));
-      return load(false);  // the ETag changed, so this fetches; only the starred tiles are rebuilt
-    }).catch(function (e) { toast(e.message); });
+  function setFav(ids, on, btn) {
+    return UI.busy(btn, post("/api/items/update", { ids: ids, favourite: on })).then(function (j) {
+      UI.toast(plural(j.changed.length, "item") + (on ? " starred" : " unstarred"));
+      return load(false);  // the ETag changed: only the starred tiles are re-fetched and rebuilt
+    }).catch(function () {});
   }
-  $("actFav").addEventListener("click", function () { setFav(Object.keys(state.picked), true); });
-  $("actUnfav").addEventListener("click", function () { setFav(Object.keys(state.picked), false); });
+  $("actFav").addEventListener("click", function () { setFav(Object.keys(state.picked), true, $("actFav")); });
+  $("actUnfav").addEventListener("click", function () { setFav(Object.keys(state.picked), false, $("actUnfav")); });
   $("actEvent").addEventListener("change", function () {
     var v = $("actEvent").value; $("actEvent").value = "";
     if (!v) return;
     var ev = v === "\u0000none" ? "" : v === "\u0000new" ? (window.prompt("Name of the event:") || "").trim() : v;
     if (v === "\u0000new" && !ev) return;
     var ids = Object.keys(state.picked);
+    UI.toast("Moving " + plural(ids.length, "item") + "…", { type: "info", timeout: 2500 });
     post("/api/items/update", { ids: ids, event: ev }).then(function (j) {
-      var msg = plural(j.changed.length, "item") + " moved to " + (ev || "Unsorted");
-      if (j.failed.length) msg += " · " + j.failed.length + " busy, try again";
-      toast(msg); state.picked = {}; return load(true);
-    }).catch(function (e) { toast(e.message); });
+      UI.toast(plural(j.changed.length, "item") + " moved to " + (ev || "Unsorted"));
+      if (j.failed.length) UI.toast(j.failed.length + " were busy (open somewhere?). Try again.", { type: "err" });
+      state.picked = {}; return load(true);
+    }).catch(function () {});
   });
   $("actOff").addEventListener("click", function () {
     var ids = Object.keys(state.picked);
-    post("/api/items/move", { ids: ids, to: "review" }).then(function (j) {
-      toast(plural(j.moved.length, "item") + " taken off the wall (back in Review)"); state.picked = {}; return load(true);
-    }).catch(function (e) { toast(e.message); });
+    UI.busy($("actOff"), post("/api/items/move", { ids: ids, to: "review" })).then(function (j) {
+      UI.toast(plural(j.moved.length, "item") + " taken off the wall (back in Review)", {
+        action: "Undo", onAction: function () { post("/api/items/move", { ids: j.moved, to: "approved" }).then(function () { UI.toast("Back on the wall"); load(false); }).catch(function () {}); } });
+      state.picked = {}; return load(true);
+    }).catch(function () {});
   });
 
   // ---- export
   function suggestName() {
-    var ids = Object.keys(state.picked), evs = {};
-    ids.forEach(function (id) { var it = state.byId[id]; if (it) evs[it.event || "Unsorted"] = 1; });
+    var ids = Object.keys(state.picked), evs = {}, allFav = true;
+    ids.forEach(function (id) { var it = state.cache[id]; if (it) evs[it.event || "Unsorted"] = 1; if (!it || !it.favourite) allFav = false; });
+    if (state.fav) allFav = true;
+    if (state.event !== null) { evs = {}; evs[state.event || "Unsorted"] = 1; }
     var names = Object.keys(evs), base = names.length === 1 ? names[0] : "Wedding";
-    var allFav = ids.every(function (id) { return state.byId[id] && state.byId[id].favourite; });
     return base + (allFav ? " favourites" : " album");
   }
   $("actExport").addEventListener("click", function () {
@@ -499,50 +589,61 @@
   $("exportForm").addEventListener("submit", function (e) {
     e.preventDefault();
     var name = $("expName").value.trim(); if (!name) return;
-    $("expGo").disabled = true; $("expGo").textContent = "Exporting…";
-    post("/api/export", { ids: Object.keys(state.picked), name: name }).then(function (j) {
+    $("expGo").textContent = "Exporting…";
+    UI.busy($("expGo"), post("/api/export", { ids: Object.keys(state.picked), name: name })).then(function (j) {
       $("exportDlg").close();
-      toast("Exported " + plural(j.count, "item") + " to albums/" + j.name, "Open folder", function () { openFolder({ which: "albums", album: j.name }); });
+      UI.toast("Exported " + plural(j.count, "item") + " to albums/" + j.name, { action: "Open folder", onAction: function () { openFolder({ which: "albums", album: j.name }); } });
       state.picked = {}; return load(true);
-    }).catch(function (err) { toast(err.message); $("exportDlg").close(); })
-      .then(function () { $("expGo").disabled = false; $("expGo").textContent = "Export"; });
+    }).catch(function () { $("exportDlg").close(); })
+      .then(function () { $("expGo").textContent = "Export"; });
   });
 
-  function openFolder(req) { post("/api/open-folder", req).catch(function () {}); }
+  function openFolder(req) { UI.api("/api/open-folder", req).catch(function () {}); }
   $("openAlbums").addEventListener("click", function () { openFolder({ which: "albums" }); });
   $("openLibrary").addEventListener("click", function () { openFolder({ which: "library" }); });
 
   // ---- view switches
-  Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function (b) {
+  Array.prototype.forEach.call(document.querySelectorAll(".bar .seg button"), function (b) {
     b.addEventListener("click", function () {
+      if (state.view === b.dataset.view) return;
       state.view = b.dataset.view;
-      document.querySelectorAll(".seg button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
-      render();
+      document.querySelectorAll(".bar .seg button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      reload();
     });
   });
   $("favOnly").addEventListener("click", function () {
-    state.fav = !state.fav; $("favOnly").setAttribute("aria-pressed", String(state.fav)); render();
+    state.fav = !state.fav; $("favOnly").setAttribute("aria-pressed", String(state.fav)); reload();
   });
 
-  // ---- lightbox
+  // ---- lightbox (records are fetched for the one shown and its neighbours)
   function clearStage() {
     var st = $("lbStage");
-    Array.prototype.slice.call(st.querySelectorAll("img,video,.nope")).forEach(function (el) {
+    Array.prototype.slice.call(st.querySelectorAll("img,video,.nope,.ui-spin")).forEach(function (el) {
       if (el.tagName === "VIDEO") { el.pause(); el.removeAttribute("src"); el.load(); }
       st.removeChild(el);
     });
   }
-  function openAt(i) {
+  function openAt(i, refresh) {
     if (i < 0 || !state.order.length) return closeLb();
     i = Math.max(0, Math.min(i, state.order.length - 1));
-    var it = state.byId[state.order[i]], lb = $("lb");
+    var id = state.order[i], it = state.cache[id], lb = $("lb");
     state.open = i;
-    if (lb.dataset.id !== it.id) {
+    $("lbPos").textContent = (i + 1) + " of " + state.order.length;
+    if (!lb.classList.contains("show")) { lb.classList.add("show"); $("lbClose").focus(); }
+    var near = state.order.slice(Math.max(0, i - 20), i + 21);
+    if (!it) {
+      clearStage(); lb.dataset.id = "";
+      var sp = document.createElement("span"); sp.className = "ui-spin big"; $("lbStage").insertBefore(sp, $("lbNext"));
+      fetchDetails(near).then(function () { if (state.open === i && state.cache[id]) openAt(i); });
+      return;
+    }
+    fetchDetails(near);  // so ← / → are instant
+    if (lb.dataset.id !== it.id || refresh === "media") {
       lb.dataset.id = it.id; clearStage();
       var el;
       if (it.kind === "video") { el = document.createElement("video"); el.controls = true; el.autoplay = true; el.playsInline = true; el.src = it.url; }
       else if (!canShow(it)) { el = document.createElement("div"); el.className = "nope"; el.textContent = "This " + it.ext.slice(1).toUpperCase() + " photo can’t be shown in this browser. It is safe in the folder."; }
-      else { el = document.createElement("img"); el.alt = "Photo from " + (it.guest || "a guest"); el.src = it.url; }
+      else { el = document.createElement("img"); el.alt = "Photo" + (it.guest ? " from " + it.guest : ""); el.src = it.url; }
       $("lbStage").insertBefore(el, $("lbNext"));
     }
     $("lbWho").innerHTML = "";
@@ -552,8 +653,15 @@
     $("lbNote").textContent = it.note ? "“" + it.note + "”" : "";
     $("lbFav").textContent = (it.favourite ? "★ Starred" : "☆ Star") + "  "; var k = document.createElement("kbd"); k.textContent = "S"; $("lbFav").appendChild(k);
     $("lbFav").classList.toggle("primary", it.favourite);
-    $("lbPos").textContent = (i + 1) + " of " + state.order.length;
-    if (!lb.classList.contains("show")) { lb.classList.add("show"); $("lbClose").focus(); }
+    var au = $("lbAudio");
+    au.hidden = it.kind !== "video";
+    if (it.kind === "video") {
+      var music = it.audio === "music";
+      au.innerHTML = UI.icon(music ? "music" : "volume");
+      au.appendChild(document.createTextNode(music ? " On the wall: music keeps playing" : " On the wall: its own sound"));
+      au.setAttribute("aria-pressed", String(music));
+      au.title = "Click to switch. Its own sound pauses the wall music while it plays.";
+    }
   }
   function closeLb() {
     clearStage(); $("lb").classList.remove("show"); $("lb").dataset.id = "";
@@ -561,10 +669,17 @@
     var t = id && document.querySelector('.tile[data-id="' + id + '"]'); if (t) t.focus();
   }
   function toggleFavOpen() {
-    var it = state.byId[state.order[state.open]]; if (!it) return;
-    var keep = state.open;
-    setFav([it.id], !it.favourite).then(function () { if ($("lb").classList.contains("show")) openAt(Math.min(keep, state.order.length - 1)); });
+    var it = state.cache[state.order[state.open]]; if (!it) return;
+    setFav([it.id], !it.favourite, $("lbFav"));
   }
+  $("lbAudio").addEventListener("click", function () {
+    var it = state.cache[state.order[state.open]]; if (!it) return;
+    var want = it.audio === "music" ? "own" : "music";
+    UI.busy($("lbAudio"), post("/api/items/update", { ids: [it.id], audio: want })).then(function () {
+      UI.toast(want === "music" ? "This video now plays silently under the wall music" : "This video now plays its own sound on the wall");
+      return load(false);
+    }).catch(function () {});
+  });
   $("lbClose").addEventListener("click", closeLb);
   $("lbPrev").addEventListener("click", function () { openAt(state.open - 1); });
   $("lbNext").addEventListener("click", function () { openAt(state.open + 1); });
@@ -580,16 +695,6 @@
     e.preventDefault();
   });
 
-  // ---- toast
-  var toastTimer = null, toastFn = null;
-  function toast(msg, label, fn) {
-    $("toastMsg").textContent = msg; toastFn = fn || null;
-    $("toastBtn").hidden = !fn; if (fn) $("toastBtn").textContent = label;
-    $("toast").classList.add("show");
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { $("toast").classList.remove("show"); }, fn ? 9000 : 4000);
-  }
-  $("toastBtn").addEventListener("click", function () { if (toastFn) toastFn(); $("toast").classList.remove("show"); });
-
   // ---- guest gallery switch
   var galleryUrl = "";
   function svgFor(text) {
@@ -599,9 +704,9 @@
     return '<svg viewBox="0 0 ' + size + " " + size + '" shape-rendering="crispEdges" aria-hidden="true"><path fill="#121730" d="' + parts.join("") + '"/></svg>';
   }
   function renderGallery() {
-    var mode = (state.settings && state.settings.guest_gallery) || "off", on = mode !== "off";
+    var mode = (state.settings && state.settings.guest_gallery) || "off", on = mode !== "off", j = state.data || {};
     Array.prototype.forEach.call(document.querySelectorAll("#gMode button"), function (b) { b.setAttribute("aria-pressed", String(b.dataset.mode === mode)); });
-    var shown = mode === "all" ? state.items.length : state.items.filter(function (i) { return i.favourite; }).length;
+    var shown = mode === "all" ? j.total || 0 : j.favourites || 0;
     $("gHelp").textContent = on
       ? "Open: guests see " + plural(shown, mode === "all" ? "approved item" : "favourite") + ". Notes to the couple and phone details are never shown."
       : "Let guests on the wedding Wi-Fi browse and save approved photos on their phones. Notes to the couple and phone details are never shown.";
@@ -609,10 +714,10 @@
   }
   Array.prototype.forEach.call(document.querySelectorAll("#gMode button"), function (b) {
     b.addEventListener("click", function () {
-      post("/api/settings", { guest_gallery: b.dataset.mode }).then(function (j) {
+      UI.busy(b, post("/api/settings", { guest_gallery: b.dataset.mode })).then(function (j) {
         state.settings = j.settings; renderGallery();
-        toast(b.dataset.mode === "off" ? "Guest gallery closed" : "Guest gallery open: " + b.textContent);
-      }).catch(function (e) { toast(e.message); });
+        UI.toast(b.dataset.mode === "off" ? "Guest gallery closed" : "Guest gallery open: " + b.textContent);
+      }).catch(function () {});
     });
   });
   function net() {
@@ -681,14 +786,14 @@
   }
   $("bDrive").addEventListener("change", backup);
   $("bStart").addEventListener("click", function () {
-    $("bStart").disabled = true;
-    post("/api/backup/start", { drive: $("bDrive").value }).catch(function (e) { $("bNow").textContent = e.message; $("bNow").className = "state warn"; })
+    UI.busy($("bStart"), post("/api/backup/start", { drive: $("bDrive").value }))
+      .then(function () { UI.toast("Backup started. You can keep working.", { type: "info" }); }, function () {})
       .then(backup);
   });
-  $("bStop").addEventListener("click", function () { post("/api/backup/stop", {}).then(backup); });
+  $("bStop").addEventListener("click", function () { post("/api/backup/stop", {}).then(backup, function () {}); });
 
   load(true); net(); backup();
-  setInterval(function () { if (!document.hidden && !$("lb").classList.contains("show") && !$("exportDlg").open) load(false); }, 5000);
+  setInterval(function () { if (!document.hidden && !$("exportDlg").open) load(false); }, 5000);
   setInterval(net, 30000);
 })();
 </script>

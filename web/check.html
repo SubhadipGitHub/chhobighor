@@ -5,6 +5,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Phone test · Chhobighor</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
   :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B}
   [hidden]{display:none!important}
@@ -58,13 +59,13 @@
     <b>chhobighor</b><span class="ver" id="ver"></span>
   </div>
   <div class="right">
-    <a class="btn" href="/review">Review</a>
-    <a class="btn" href="/library">Library</a>
-    <a class="btn" href="/import">Import</a>
-    <button class="btn" type="button" id="openFolder">Open review folder</button>
-    <a class="btn" href="/setup">Settings</a>
-    <a class="btn" href="/share" target="_blank" rel="noopener">Join screen</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
+    <a class="btn" href="/review" data-icon="check">Review</a>
+    <a class="btn" href="/library" data-icon="grid">Library</a>
+    <a class="btn" href="/import" data-icon="upload">Import</a>
+    <button class="btn" type="button" id="openFolder" data-icon="folder">Open review folder</button>
+    <a class="btn" href="/setup" data-icon="settings">Settings</a>
+    <a class="btn" href="/share" target="_blank" rel="noopener" data-icon="qr">Join screen</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
   </div>
 </header>
 
@@ -140,6 +141,7 @@
   </section>
 </main>
 
+<script src="/ui.js"></script>
 <script>
 (function () {
   "use strict";

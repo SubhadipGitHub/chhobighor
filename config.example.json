@@ -14,5 +14,10 @@
   "wall_frame": "none",
   "wall_collage_every": 6,
   "wall_captions": true,
-  "backup_folder": ""
+  "backup_folder": "",
+  "music_folder": "",
+  "wall_sound": true,
+  "music_volume": 60,
+  "video_volume": 100,
+  "music_shuffle": true
 }

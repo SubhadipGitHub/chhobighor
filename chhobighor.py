@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -59,10 +59,19 @@ DEFAULT_CONFIG = {
     "wall_collage_every": 6,       # a collage slide after every N single slides; 0 = never
     "wall_captions": True,         # guest name and message on the TV (never shown when empty)
     "backup_folder": "",           # optional: where "Back up" copies to (e.g. a folder on a USB drive)
+    "music_folder": "",            # optional: songs the TV wall plays under photos
+    "wall_sound": True,            # any sound at all from the TV wall (music and video sound)
+    "music_volume": 60,
+    "video_volume": 100,
+    "music_shuffle": True,
 }
 
 INDEX_FORMAT = 1
-WALL_FIELDS = ("id", "url", "kind", "ext", "guest", "event", "note", "taken_at", "thumb")
+WALL_FIELDS = ("id", "url", "kind", "ext", "guest", "event", "note", "taken_at", "thumb", "audio")
+# Audio the browsers on a Windows/Mac laptop can all play.
+MUSIC_EXT = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
+             ".oga": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac",
+             ".weba": "audio/webm"}
 FRAMES = ("none", "classic", "polaroid", "custom")
 FRAME_MAX = 10 * 1024 * 1024
 
@@ -71,9 +80,11 @@ FRAME_MAX = 10 * 1024 * 1024
 INT_RANGES = {
     "max_file_mb": (10, 4096), "wall_photo_seconds": (3, 60), "wall_video_max_seconds": (5, 600),
     "moment_gap_minutes": (5, 480), "gallery_zip_max_mb": (50, 4096), "wall_collage_every": (0, 50),
+    "music_volume": (0, 100), "video_volume": (0, 100),
 }
-BOOLS = ("wall_captions",)
-EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame", "backup_folder") + BOOLS + tuple(INT_RANGES)
+BOOLS = ("wall_captions", "wall_sound", "music_shuffle")
+FOLDER_KEYS = ("backup_folder", "music_folder")  # checked (and created if missing) when saved
+EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame") + FOLDER_KEYS + BOOLS + tuple(INT_RANGES)
 
 
 def validate_config(body):
@@ -119,11 +130,12 @@ def validate_config(body):
         if body["wall_frame"] not in FRAMES:
             errors.append("Frame must be one of: %s." % ", ".join(FRAMES))
         clean["wall_frame"] = body["wall_frame"]
-    if "backup_folder" in body:  # checked further (created, writable) when saved
-        v = body["backup_folder"]
-        if not isinstance(v, str) or len(v) > 240 or "\0" in v:
-            errors.append("Backup folder: a folder path, or empty.")
-        clean["backup_folder"] = v.strip() if isinstance(v, str) else ""
+    for key in FOLDER_KEYS:  # checked further (created, writable) when saved
+        if key in body:
+            v = body[key]
+            if not isinstance(v, str) or len(v) > 240 or "\0" in v:
+                errors.append("%s: a folder path, or empty." % key.replace("_", " ").capitalize())
+            clean[key] = v.strip() if isinstance(v, str) else ""
     for key in BOOLS:
         if key in body:
             if not isinstance(body[key], bool):
@@ -152,6 +164,7 @@ TYPE_EXT = {
 }
 EXT_TYPE = {ext: mime for mime, ext in TYPE_EXT.items()}
 EXT_TYPE[".jpeg"] = "image/jpeg"
+EXT_TYPE.update(MUSIC_EXT)
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".3gp", ".webm"}
 CHUNK_MAX = 8 * 1024 * 1024
 IMPORT_MAX = 64 * 1024 * 1024 * 1024  # laptop imports: big camera videos are fine
@@ -163,7 +176,9 @@ MEDIA_RE = re.compile(r"^/media/([0-9a-f]{64})$")
 THUMB_RE = re.compile(r"^/thumb/([0-9a-f]{64})$")
 THUMB_POST_RE = re.compile(r"^/api/thumbs/([0-9a-f]{64})(/failed)?$")
 GALLERY_RE = re.compile(r"^/g/([0-9a-f]{64})(/thumb)?$")
+MUSIC_RE = re.compile(r"^/music/([0-9a-f]{16})$")
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+DETAILS_MAX = 300   # items per /api/items/details request
 WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | {"LPT%d" % i for i in range(1, 10)}
 
 # An item's status is the folder it sits in. "approved" items live in library/<event>/.
@@ -174,7 +189,7 @@ GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.ht
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
                 "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html",
-                "/import": "import.html", "/welcome": "welcome.html"}
+                "/import": "import.html", "/welcome": "welcome.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 
@@ -518,6 +533,34 @@ def list_drives(data_root):
     return out
 
 
+def list_music(folder):
+    """Songs in the music folder and its sub-folders, in name order:
+    [(id, title, path)]. The id is stable for a file's place in the folder."""
+    out = []
+    if not folder or not os.path.isdir(folder):
+        return out
+    for dirpath, dirnames, files in os.walk(folder):
+        dirnames[:] = sorted((d for d in dirnames if not d.startswith((".", "$"))), key=str.lower)
+        for name in sorted(files, key=str.lower):
+            if name.startswith(".") or os.path.splitext(name)[1].lower() not in MUSIC_EXT:
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, folder).replace("\\", "/")
+            title = re.sub(r"[_]+", " ", os.path.splitext(name)[0]).strip() or name
+            out.append((hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16], title, path))
+    return out
+
+
+def music_tracks(app, max_age=20.0):
+    """The music folder's songs, re-listed at most every `max_age` seconds."""
+    folder = app["config"].get("music_folder") or ""
+    cache = app.setdefault("music_cache", {"folder": None, "at": 0.0, "tracks": [], "by_id": {}})
+    if cache["folder"] != folder or time.time() - cache["at"] > max_age:
+        tracks = list_music(folder)
+        cache.update(folder=folder, at=time.time(), tracks=tracks, by_id={t[0]: t[2] for t in tracks})
+    return cache
+
+
 def resolve_folder(path):
     """A folder setting as an absolute path; a relative one is next to the app."""
     path = os.path.expandvars(os.path.expanduser((path or "").strip().strip('"')))
@@ -553,6 +596,62 @@ def folder_problem(path, avoid=()):
         os.remove(probe)
     except OSError as err:
         return "Can't create or write to that folder (%s). Is the drive plugged in?" % (err.strerror or err)
+    return None
+
+
+def pick_folder(title="Choose a folder", start=""):
+    """Show the laptop's own folder picker and return the chosen path, or "" if the
+    person cancelled. The server runs on the laptop, so the window opens there.
+    Windows (PowerShell + WinForms) and Mac (osascript) only; raises OSError elsewhere."""
+    if os.name == "nt":
+        script = (
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+            "Add-Type -AssemblyName System.Windows.Forms;"
+            "$d=New-Object System.Windows.Forms.FolderBrowserDialog;"
+            "$d.Description=$env:CHG_TITLE;$d.ShowNewFolderButton=$true;"
+            "if($env:CHG_START -and (Test-Path -LiteralPath $env:CHG_START)){$d.SelectedPath=$env:CHG_START};"
+            "$o=New-Object System.Windows.Forms.Form -Property @{TopMost=$true;ShowInTaskbar=$false};"
+            "if($d.ShowDialog($o) -eq 'OK'){[Console]::Out.Write($d.SelectedPath)}")
+        env = dict(os.environ, CHG_TITLE=title, CHG_START=start or "")
+        out = subprocess.run(["powershell", "-NoProfile", "-STA", "-NonInteractive", "-Command", script],
+                             capture_output=True, env=env, timeout=600,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return out.stdout.decode("utf-8", "replace").strip()
+    if sys.platform == "darwin":
+        out = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "%s")'
+                              % title.replace('"', "'")], capture_output=True, timeout=600)
+        return out.stdout.decode("utf-8", "replace").strip()
+    raise OSError("No folder picker on this system: type the folder's path instead.")
+
+
+def import_places(drives):
+    """Folders photos usually come from, for the import screen's suggestions."""
+    home, out = os.path.expanduser("~"), []
+    for name in ("Pictures", "Videos", "Downloads", "Desktop", "OneDrive\\Pictures" if os.name == "nt" else "Movies"):
+        p = os.path.join(home, name)
+        if os.path.isdir(p):
+            out.append({"path": p, "label": name.split("\\")[-1]})
+    for d in drives:
+        root = d["path"]
+        dcim = os.path.join(root, "DCIM")
+        out.append({"path": dcim if os.path.isdir(dcim) else root,
+                    "label": ("Camera card " if os.path.isdir(dcim) else "Drive ") + (d.get("label") or root)})
+    return out
+
+
+def music_folder_problem(path):
+    """Songs are only read, so any existing folder will do (even a whole USB stick or a
+    read-only drive). A missing one is created, ready for songs to be copied in."""
+    if not path or len(path) > 240 or "\0" in path:
+        return "Enter a folder, for example D:\\Wedding songs."
+    if os.path.isdir(path):
+        return None
+    if os.path.exists(path):
+        return "That is a file, not a folder."
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError as err:
+        return "Can't find or create that folder (%s). Is the drive plugged in?" % (err.strerror or err)
     return None
 
 
@@ -785,6 +884,132 @@ class Backup:
 
     def _save_manifest(self, dest, manifest):
         write_json(os.path.join(dest, self.MANIFEST), manifest, compact=True)
+
+
+class _Stopped(Exception):
+    """Raised inside a copy when the person pressed Stop."""
+
+
+def event_for(rel_path, events, fallback):
+    """The deepest folder in `rel_path` whose name is a configured event (any case),
+    spelled as in Settings; otherwise `fallback`. "Haldi/Ma's phone/IMG_1.jpg" -> "Haldi"."""
+    lower = {e.lower(): e for e in events if isinstance(e, str)}
+    for part in reversed(re.split(r"[\\/]", rel_path)[:-1]):
+        if part.strip().lower() in lower:
+            return lower[part.strip().lower()]
+    return fallback
+
+
+class FolderImport:
+    """Imports a folder on the laptop (a camera card, a phone backup, a USB stick) in
+    the background, so the page can be closed. Files are copied, never moved; ones
+    already in the app (same SHA-256) are skipped, so running it again only adds
+    what is new. One import at a time."""
+
+    ERRORS_KEPT = 20
+
+    def __init__(self, app):
+        self.app = app
+        self.lock = threading.Lock()
+        self.stop_flag = False
+        self.state = {"running": False}
+
+    def running(self):
+        with self.lock:
+            return bool(self.state.get("running"))
+
+    def snapshot(self):
+        with self.lock:
+            out = dict(self.state)
+            out["errors"] = list(self.state.get("errors", []))
+            return out
+
+    def stop(self):
+        self.stop_flag = True
+
+    def start(self, folder, guest, event, use_folders, dest):
+        """Start importing `folder`. Returns an error message, or None when started."""
+        store = self.app["store"]
+        if not os.path.isdir(folder):
+            return "That folder doesn't exist (is the drive plugged in?)."
+        if is_inside(folder, store.root) or is_inside(store.root, folder):
+            return "That folder is the app's data folder (or contains it). Choose the folder the photos are in."
+        with self.lock:
+            if self.state.get("running"):
+                return "An import is already running."
+            self.stop_flag = False
+            self.state = {"running": True, "phase": "scanning", "folder": folder, "dest": dest,
+                          "started_at": now_iso(), "finished_at": "", "files_total": 0, "bytes_total": 0,
+                          "files": 0, "bytes": 0, "added": 0, "duplicates": 0, "failed": 0, "skipped": 0,
+                          "now": "", "errors": [], "stopped": False, "done": False}
+        threading.Thread(target=self.run, args=(store, folder, guest, event, use_folders, dest),
+                         daemon=True).start()
+        return None
+
+    def _error(self, rel, msg):
+        with self.lock:
+            self.state["failed"] += 1
+            errs = self.state["errors"]
+            errs.append({"file": rel, "error": msg})
+            del errs[:-self.ERRORS_KEPT]
+
+    def run(self, store, folder, guest, event, use_folders, dest):
+        st = self.state
+        try:
+            files, skipped = [], 0
+            for dirpath, dirnames, names in os.walk(folder):
+                # hidden and system folders (".thumbnails", "$RECYCLE.BIN", "System Volume Information")
+                dirnames[:] = sorted(d for d in dirnames if not d.startswith((".", "$")) and d != "System Volume Information")
+                for name in sorted(names):
+                    if self.stop_flag:
+                        raise _Stopped()
+                    path = os.path.join(dirpath, name)
+                    if name.startswith(".") or os.path.splitext(name)[1].lower() not in ALLOWED_EXT:
+                        skipped += 1
+                        continue
+                    try:
+                        size = os.path.getsize(path)
+                    except OSError:
+                        continue
+                    files.append((path, os.path.relpath(path, folder), size))
+                with self.lock:
+                    st.update(files_total=len(files), bytes_total=sum(f[2] for f in files), skipped=skipped)
+            with self.lock:
+                st["phase"] = "copying"
+            events = self.app["config"].get("events") or []
+            for path, rel, size in files:
+                if self.stop_flag:
+                    raise _Stopped()
+                with self.lock:
+                    st["now"] = rel
+                info = {"name": os.path.basename(path), "guest": guest,
+                        "event": event_for(rel, events, event) if use_folders else event,
+                        "note": "", "ua": "", "import": True, "dest": dest}
+                try:
+                    res = store.add_file(path, info, stop=lambda: self.stop_flag)
+                except OSError as err:
+                    if getattr(err, "errno", None) == 28:
+                        raise
+                    self._error(rel, err.strerror or str(err))
+                    res = False
+                if res is None:
+                    raise _Stopped()
+                with self.lock:
+                    st["files"] += 1
+                    st["bytes"] += size
+                    if res:
+                        st["added" if res["status"] == "done" else "duplicates"] += 1
+            with self.lock:
+                st["done"] = True
+        except _Stopped:
+            with self.lock:
+                st["stopped"] = True
+        except OSError as err:
+            self._error("", "The laptop's drive is full." if getattr(err, "errno", None) == 28
+                        else "Stopped: %s" % (err.strerror or err))
+        finally:
+            with self.lock:
+                st.update(running=False, now="", phase="finished", finished_at=now_iso())
 
 
 def _same_size(path, size):
@@ -1192,6 +1417,7 @@ class Store:
         self.started = {}
         self.items = {}                # sha256 -> {"meta": dict, "path": media path, "sig": sidecar [mtime_ns, size]}
         self.pending = set()           # sha256 of uploads being saved right now
+        self.seen_files = {}           # (path, size, mtime_ns) -> sha256: folder imports skip re-hashing
         # Bumped on every change pages can see; the list APIs use it as their ETag, so
         # a page polling every few seconds gets "304 Not Modified" until something changes.
         self.version = int(time.time() * 1000)
@@ -1324,6 +1550,8 @@ class Store:
             "taken_at": m.get("taken_at") or m.get("received_at", ""),
             "favourite": bool(m.get("favourite")),
             "thumb": sha in self.thumbs,
+            # videos only: "own" plays the video's sound on the wall, "music" keeps the playlist going
+            "audio": "music" if m.get("audio") == "music" else "own",
         }
 
     def list(self, status):
@@ -1333,6 +1561,59 @@ class Store:
             out = [self.public(sha, it) for sha, it in self.items.items() if it["meta"]["status"] == status]
         out.sort(key=lambda p: (p[key], p["received_at"]), reverse=True)
         return out
+
+    def details(self, ids):
+        """Full public records for these ids (any status), in the order asked."""
+        with self.lock:
+            return [self.public(sha, self.items[sha]) for sha in ids if sha in self.items]
+
+    def library_sections(self, view="moments", fav=False, event=None, gap_minutes=45):
+        """The Library's layout without the item records: groups (events, or guests)
+        of sections (moments) holding ids, so the page builds placeholders and loads
+        records only for what scrolls into view (POST /api/items/details).
+
+        Each section has `sigs`, one short signature per id that changes when anything
+        shown for that item changes (star, preview, sound, name, event, time), so a
+        page re-fetches only those records; `sig` covers the whole section."""
+        with self.lock:
+            rows = [self.public(sha, it) for sha, it in self.items.items() if it["meta"]["status"] == "approved"]
+        event_counts, favourites = {}, 0
+        for p in rows:
+            event_counts[p["event"]] = event_counts.get(p["event"], 0) + 1
+            favourites += p["favourite"]
+        shown = [p for p in rows if (not fav or p["favourite"]) and (event is None or p["event"] == event)]
+        by_id = {p["id"]: p for p in shown}
+
+        def item_sig(p):
+            return hashlib.sha1(("%d|%d|%s|%s|%s|%s|%s" % (
+                p["favourite"], p["thumb"], p["audio"], p["guest"], p["event"], p["taken_at"], p["note"]
+            )).encode("utf-8")).hexdigest()[:8]
+
+        def section(key, ids, start="", end=""):
+            sigs = [item_sig(by_id[i]) for i in ids]
+            whole = hashlib.sha1(("".join(ids) + "".join(sigs)).encode("ascii")).hexdigest()[:12]
+            return {"key": key, "start": start, "end": end, "count": len(ids), "ids": ids, "sigs": sigs, "sig": whole}
+
+        groups = []
+        if view == "guests":
+            by_guest = {}
+            for p in sorted(shown, key=lambda p: (p["taken_at"], p["id"])):
+                by_guest.setdefault(p["guest"], []).append(p["id"])
+            for g in sorted(by_guest, key=lambda g: (-len(by_guest[g]), g.lower())):
+                ids = by_guest[g]
+                groups.append({"title": g, "kind": "guest", "count": len(ids),
+                               "sections": [section("g|" + g, ids)]})
+        else:
+            index = {}
+            for m in group_moments(shown, gap_minutes):
+                if m["event"] not in index:
+                    index[m["event"]] = len(groups)
+                    groups.append({"title": m["event"], "kind": "event", "count": 0, "sections": []})
+                grp = groups[index[m["event"]]]
+                grp["sections"].append(section("m|%s|%s" % (m["event"], m["start"]), m["ids"], m["start"], m["end"]))
+                grp["count"] += len(m["ids"])
+        return {"total": len(rows), "favourites": favourites, "shown": len(shown),
+                "event_counts": event_counts, "groups": groups}
 
     def arrivals(self):
         """Every sidecar ever received (any status), newest first. Used by the phone test page."""
@@ -1520,9 +1801,10 @@ class Store:
         self.changed()
         return True
 
-    def update(self, ids, favourite=None, event=None):
-        """Mark favourites and/or change the event. An approved item whose event
-        changes is refiled into library/<new event>/. Returns (changed, missing, failed)."""
+    def update(self, ids, favourite=None, event=None, audio=None):
+        """Mark favourites, change the event and/or choose a video's sound on the wall
+        ("own" or "music"). An approved item whose event changes is refiled into
+        library/<new event>/. Returns (changed, missing, failed)."""
         changed, missing, failed = [], [], []
         for sha in ids:
             with self.lock:  # per item, like move()
@@ -1535,6 +1817,10 @@ class Store:
                     new["favourite"] = bool(favourite)
                 if event is not None:
                     new["event"] = event
+                if audio == "music":
+                    new["audio"] = "music"
+                elif audio == "own":
+                    new.pop("audio", None)
                 folder = self.dest_folder(new, new["status"])
                 if event is not None and os.path.normcase(os.path.dirname(it["path"])) != os.path.normcase(folder):
                     ok = self._relocate(it, folder, new)
@@ -1622,6 +1908,16 @@ class Store:
         part = self.part_path(uid)
         digest = sha256_of(part)
         took = max(0.001, time.time() - self.started.pop(uid, time.time()))
+        return 200, dict(self._add(part, digest, total, info, took), received=total)
+
+    def known(self, digest):
+        with self.lock:
+            return digest in self.items or digest in self.pending
+
+    def _add(self, src, digest, total, info, took):
+        """Save `src` (a finished upload, or a copy made by a folder import) as a new
+        item. `src` is consumed: moved into place, or deleted if it is a duplicate.
+        info["dest"] == "approved" files it straight into library/<event>/."""
         # Check-and-claim under the global lock, so the same photo sent twice at
         # once (two upload ids) is still saved only once. Covers every folder.
         with self.lock:
@@ -1629,34 +1925,42 @@ class Store:
             if not duplicate:
                 self.pending.add(digest)
         if duplicate:
-            os.remove(part)
-            return 200, {"status": "duplicate", "received": total, "id": digest}
+            try:
+                os.remove(src)
+            except OSError:
+                pass
+            return {"status": "duplicate", "id": digest}
         try:
-            stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-            guest = safe_name(info["guest"] or "guest", 24).replace(" ", "-")
-            base = "%s_%s_%s" % (stamp, guest, safe_name(info["name"]))
-            self.ensure_dirs()
-            target = reserve_path(self.review, base)
-            replace_retry(part, target)
-            taken, source = best_taken_at(target, info["name"], info.get("modified"))
+            took = max(0.001, took)
+            status = "approved" if info.get("dest") == "approved" else "review"
+            received = now_iso()
             meta = {
-                "saved_as": os.path.basename(target),
                 "original_name": info["name"],
                 "guest": info["guest"],
                 "event": info["event"],
                 "note": info["note"],
                 "size": total,
                 "sha256": digest,
-                "received_at": now_iso(),
-                "taken_at": taken,
-                "taken_source": source,
+                "received_at": received,
                 "seconds": round(took, 2),
                 "mb_per_s": round(total / 1048576 / took, 2),
                 "device": "Imported on the laptop" if info.get("import") else device_from_ua(info["ua"]),
                 "user_agent": info["ua"],
                 "source": "import" if info.get("import") else "guest",
-                "status": "review",
+                "status": status,
             }
+            if status == "approved":
+                meta["approved_at"] = received
+            stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+            guest = safe_name(info["guest"] or "guest", 24).replace(" ", "-")
+            base = "%s_%s_%s" % (stamp, guest, safe_name(info["name"]))
+            self.ensure_dirs()
+            folder = self.dest_folder(meta, status)
+            os.makedirs(folder, exist_ok=True)
+            target = reserve_path(folder, base)
+            replace_retry(src, target)
+            meta["saved_as"] = os.path.basename(target)
+            meta["taken_at"], meta["taken_source"] = best_taken_at(target, info["name"], info.get("modified"))
             write_json(target + ".json", meta)
             sig = file_sig(target + ".json")
             with self.lock:
@@ -1665,7 +1969,44 @@ class Store:
         finally:
             with self.lock:
                 self.pending.discard(digest)
-        return 200, {"status": "done", "received": total, "id": digest}
+        return {"status": "done", "id": digest}
+
+    def add_file(self, path, info, stop=None):
+        """Copy one file from elsewhere on the laptop into the app (background import).
+        The original is never changed. A file already in the app (same SHA-256) is
+        not copied. Returns {"status": "done"|"duplicate", "id"}, or None if `stop()`
+        turned true mid-copy."""
+        st = os.stat(path)
+        key = (os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns)
+        digest = self.seen_files.get(key) or sha256_of(path)
+        if self.known(digest):
+            self.seen_files[key] = digest
+            return {"status": "duplicate", "id": digest}
+        self.ensure_dirs()
+        part = os.path.join(self.incoming, "import-%s-%d.part" % (digest[:16], threading.get_ident()))
+        started, h = time.time(), hashlib.sha256()
+        try:
+            with open(path, "rb") as src, open(part, "wb") as dst:
+                while True:
+                    if stop and stop():
+                        raise _Stopped()
+                    block = src.read(4 * MEDIA_BLOCK)
+                    if not block:
+                        break
+                    h.update(block)
+                    dst.write(block)
+        except BaseException:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+            if sys.exc_info()[0] is _Stopped:
+                return None
+            raise
+        digest = h.hexdigest()  # what was actually copied, in case the file changed meanwhile
+        self.seen_files[key] = digest
+        info = dict(info, modified=int(st.st_mtime * 1000))
+        return self._add(part, digest, os.path.getsize(part), info, time.time() - started)
 
 
 # ---------------------------------------------------------------- web server
@@ -1745,7 +2086,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "Not found"})
         # Fixed types for our own files: Windows' registry can map .js to text/plain,
         # which browsers refuse to run under nosniff.
-        ctype = {".svg": "image/svg+xml", ".js": "text/javascript", ".html": "text/html"}.get(
+        ctype = {".svg": "image/svg+xml", ".js": "text/javascript", ".html": "text/html", ".css": "text/css"}.get(
             os.path.splitext(path)[1].lower()) or mimetypes.guess_type(path)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype.endswith("javascript"):
             ctype += "; charset=utf-8"
@@ -2077,6 +2418,35 @@ class Handler(BaseHTTPRequestHandler):
                     "internet": internet_status() if parse_qs(url.query).get("full") == ["1"] else None,
                     "auto_open": self.autoopen_status(ips),
                 })
+            if path == "/api/library/sections":
+                q = parse_qs(url.query, keep_blank_values=True)
+                view = (q.get("view") or ["moments"])[0]
+                if view not in ("moments", "guests"):
+                    return self.send_json(400, {"error": "view must be moments or guests."})
+                tag, unchanged = self.fresh_etag()
+                if unchanged:
+                    return
+                body = store.library_sections(view, q.get("fav") == ["1"], (q.get("event") or [None])[0],
+                                              int(cfg["moment_gap_minutes"]))
+                body.update(counts=store.counts(), events=cfg["events"], albums=store.albums(),
+                            settings=dict(store.settings))
+                return self.send_json(200, body, etag=tag)
+            if path == "/api/music":
+                cache = music_tracks(self.app, 0 if parse_qs(url.query).get("fresh") == ["1"] else 20.0)
+                return self.send_json(200, {"folder": cfg.get("music_folder") or "",
+                                            "tracks": [{"id": t[0], "title": t[1], "url": "/music/" + t[0]}
+                                                       for t in cache["tracks"]]})
+            m = MUSIC_RE.match(path)
+            if m:
+                song = music_tracks(self.app)["by_id"].get(m.group(1))
+                if not song:
+                    return self.send_json(404, {"error": "Not found"})
+                return self.send_media(song, cache=False)
+            if path == "/api/import/status":
+                body = self.app["importer"].snapshot()
+                if parse_qs(url.query).get("places") == ["1"]:
+                    body["places"] = import_places(self.app["drives"]())
+                return self.send_json(200, body)
             if path in ("/api/review", "/api/items", "/api/library", "/api/wall"):
                 if path == "/api/items" and (parse_qs(url.query).get("status") or ["review"])[0] not in STATUSES:
                     return self.send_json(400, {"error": "Unknown status."})
@@ -2112,6 +2482,10 @@ class Handler(BaseHTTPRequestHandler):
                     "frame": frame, "frame_version": store.frame_version(),
                     "collage_every": cfg["wall_collage_every"],
                     "captions": cfg["wall_captions"] is not False,
+                    "sound": cfg.get("wall_sound") is not False,
+                    "music_volume": cfg.get("music_volume", 60), "video_volume": cfg.get("video_volume", 100),
+                    "music_shuffle": cfg.get("music_shuffle") is not False,
+                    "music_folder": bool(cfg.get("music_folder")),
                 }, etag=tag)
             m = MEDIA_RE.match(path)
             if m:
@@ -2126,6 +2500,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_media(store.thumb_path(m.group(1)))
             if path == "/api/backup":
                 bk, chosen = self.app["backup"], cfg.get("backup_folder")
+                if parse_qs(url.query).get("state") == ["1"]:  # the activity pill: no drive scan
+                    return self.send_json(200, {"state": bk.snapshot()})
                 return self.send_json(200, {"drives": self.app["drives"](), "state": bk.snapshot(),
                                             "folder": folder_info(chosen) if chosen else None,
                                             "last": bk.last, "pending": bk.pending(), "items": len(store.items)})
@@ -2199,13 +2575,18 @@ class Handler(BaseHTTPRequestHandler):
                                         "counts": self.app["store"].counts()})
         if path == "/api/config" and self.is_laptop():
             clean, errors = validate_config(self.read_json())
+            # Folders are created now (with any missing parents) and checked writable, so a typo
+            # shows up here, not at the end of the wedding when someone clicks Back up.
             if not errors and clean.get("backup_folder"):
-                # Created now (with any missing parents) and checked writable, so a typo shows up here,
-                # not at the end of the wedding when someone clicks Back up.
                 clean["backup_folder"] = resolve_folder(clean["backup_folder"])
                 problem = folder_problem(clean["backup_folder"], [("data folder", self.app["store"].root)])
                 if problem:
                     errors = ["Backup folder: " + problem]
+            if not errors and clean.get("music_folder"):
+                clean["music_folder"] = resolve_folder(clean["music_folder"])
+                problem = music_folder_problem(clean["music_folder"])
+                if problem:
+                    errors = ["Music folder: " + problem]
             if errors:
                 return self.send_json(400, {"error": " ".join(errors), "errors": errors})
             try:
@@ -2249,12 +2630,48 @@ class Handler(BaseHTTPRequestHandler):
             ids = body.get("ids") if isinstance(body, dict) else None
             if not valid_ids(ids):
                 return self.send_json(400, {"error": "Need ids (list of SHA-256)."})
-            fav, event = body.get("favourite"), body.get("event")
+            fav, event, audio = body.get("favourite"), body.get("event"), body.get("audio")
             if (fav is not None and not isinstance(fav, bool)) or \
-               (event is not None and (not isinstance(event, str) or len(event) > 40)) or (fav is None and event is None):
-                return self.send_json(400, {"error": "Send favourite (true/false) and/or event (text)."})
-            changed, missing, failed = self.app["store"].update(ids, fav, event.strip() if event is not None else None)
+               (event is not None and (not isinstance(event, str) or len(event) > 40)) or \
+               (audio is not None and audio not in ("own", "music")) or (fav is None and event is None and audio is None):
+                return self.send_json(400, {"error": "Send favourite (true/false), event (text) and/or audio (own/music)."})
+            changed, missing, failed = self.app["store"].update(ids, fav, event.strip() if event is not None else None,
+                                                                audio)
             return self.send_json(200, {"changed": changed, "missing": missing, "failed": failed})
+        if path == "/api/items/details" and self.is_laptop():
+            body = self.read_json()
+            ids = body.get("ids") if isinstance(body, dict) else None
+            if not valid_ids(ids) or len(ids) > DETAILS_MAX:
+                return self.send_json(400, {"error": "Need ids (at most %d SHA-256s)." % DETAILS_MAX})
+            return self.send_json(200, {"items": self.app["store"].details(ids)})
+        if path == "/api/import/start" and self.is_laptop():
+            body = self.read_json()
+            if not isinstance(body, dict) or not isinstance(body.get("folder"), str) or not body["folder"].strip():
+                return self.send_json(400, {"error": "Choose the folder to import."})
+            guest, event = body.get("from", ""), body.get("event", "")
+            dest = body.get("dest", "review")
+            if not isinstance(guest, str) or len(guest) > 60 or not isinstance(event, str) or len(event) > 40 \
+               or dest not in ("review", "approved"):
+                return self.send_json(400, {"error": "from and event are short text; dest is review or approved."})
+            err = self.app["importer"].start(resolve_folder(body["folder"]), guest.strip(), event.strip(),
+                                             body.get("use_folders") is not False, dest)
+            if err:
+                return self.send_json(409 if "already running" in err else 400, {"error": err})
+            return self.send_json(200, self.app["importer"].snapshot())
+        if path == "/api/pick-folder" and self.is_laptop():
+            body = self.read_json()
+            body = body if isinstance(body, dict) else {}
+            title, start = body.get("title"), body.get("start")
+            title = title[:80] if isinstance(title, str) and title else "Choose a folder"
+            start = start[:240] if isinstance(start, str) else ""
+            try:
+                return self.send_json(200, {"folder": self.app["pick_folder"](title, start) or ""})
+            except (OSError, subprocess.SubprocessError) as err:
+                return self.send_json(501, {"error": str(err)})
+        if path == "/api/import/stop" and self.is_laptop():
+            self.read_json()
+            self.app["importer"].stop()
+            return self.send_json(200, {"ok": True})
         if path == "/api/export" and self.is_laptop():
             body = self.read_json()
             ids = body.get("ids") if isinstance(body, dict) else None
@@ -2381,6 +2798,8 @@ def switch_data_folder(app, wanted):
         return {"folder": old.root, "changed": False, "items": len(old.items)}
     if app["backup"].snapshot().get("running"):
         raise ValueError("A backup is running. Wait for it to finish, then switch.")
+    if app["importer"].running():
+        raise ValueError("An import is running. Wait for it to finish (or stop it), then switch.")
     backup_folder = app["config"].get("backup_folder")
     problem = folder_problem(path, [("backup folder", resolve_folder(backup_folder) if backup_folder else None)])
     if problem:
@@ -2421,6 +2840,8 @@ def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=
            "config_version": 0, "backup": Backup(store), "folder_warning": warning,
            "first_run": bool(config_path) and not os.path.exists(config_path)}
     app["drives"] = lambda: list_drives(app["store"].root)  # follows a switch of data folder
+    app["importer"] = FolderImport(app)
+    app["pick_folder"] = pick_folder  # tests replace this: it opens a window on the laptop
     Handler.app = app
     last_err = None
     for p in range(port, port + 6):

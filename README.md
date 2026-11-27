@@ -51,6 +51,14 @@ If any of the app's folders are deleted while it's running, they're recreated th
 
 Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall shows a **collage**: 3 or 4 photos from the same event, taken close together, with the guests' names.
 
+### Music and sound on the TV
+
+- **Music folder:** in Settings → **Music and sound on the TV**, choose a folder of songs (**Browse…** opens the laptop's folder picker). MP3, M4A, AAC, OGG, OPUS, WAV and FLAC files in it, and in folders inside it, play in a loop while photos show; **Shuffle** or name order (`01 First dance.mp3`, `02 …`). Songs added later join within a minute. A whole USB stick works too.
+- **Videos** play their own sound: the music fades out, and comes back after. To keep the music going under a particular video instead (a silent clip, or one with loud chatter), open it in the **Library** (or Review) and click **On the wall: its own sound** to switch it to **music keeps playing**. Such videos show a ♪ on their tile. A switch reaches the TV within a few seconds, even mid-video.
+- **Volumes:** music and video volume sliders (default 60% and 100%).
+- **Mute:** press **M** on the TV, or the sound button in the top-right corner (it appears when the mouse moves, and stays visible while muted). The TV remembers it after a reload. Untick **Play sound on the TV wall** in Settings for a wall that is always silent.
+- Browsers only play sound after someone has clicked or pressed a key on the page. If the wall opened without that, it says **Click anywhere or press M to turn on the sound**; one click on the TV window is enough.
+
 ## On the day
 
 1. Start the app (below). The **Review** screen opens in the laptop's browser.
@@ -58,20 +66,26 @@ Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall show
 3. As photos arrive, approve them on the Review screen. Approve with the tick on each tile, or open a photo and press **A** to approve, **R** to reject or **→** for the next one. Select several to approve them at once. **Undo** appears for a few seconds after each action.
 4. The wall shows new approvals next, then loops through everything. Taking a photo off the wall (or rejecting it) removes it from the TV within a few seconds.
 
-Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR, **F** full screen.
+Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR, **M** sound on/off, **F** full screen.
 
 ## Importing from the laptop
 
-**Import** in the top bar adds photos and videos that are on (or plugged into) the laptop: a camera's memory card, a phone connected by USB, or the photographer's drive.
+**Import** in the top bar adds photos and videos that are on (or plugged into) the laptop: a camera's memory card, a phone connected by USB, or the photographer's drive. There are two ways:
 
-- **Choose what to import:** click **Choose photos & videos** or **Choose a folder**, or drag files and whole folders onto the page. Folders are searched all the way down. Anything that isn't a photo or video (documents, RAW files, `Thumbs.db`, hidden files) is left out and counted.
+- **A folder on this laptop (in the background)**, the default and best for big imports. Type or **Browse…** to the folder, or click a suggestion (Pictures, a camera card's `DCIM`, a plugged-in drive), then **Import this folder**. The app copies the files itself, so you can close the page or keep reviewing: every laptop screen shows the progress in a corner pill, and a message when it's done. **Stop** stops at once (a half-copied file is thrown away); importing the same folder again copies only what's missing. Hidden and system folders are skipped.
+- **Pick or drop files:** click **Choose photos & videos** or **Choose a folder**, or drag files and whole folders onto the page. Folders are searched all the way down. Keep the page open until it finishes. **Stop** halts after the current files; importing the same files again resumes where it stopped.
+
+Either way:
+- Anything that isn't a photo or video (documents, RAW files, `Thumbs.db`, hidden files) is left out and counted.
 - **From** is shown as the sender, for example "Photographer" or your names. **Event** is where the photos go. With **Use folder names that match an event** ticked, a photo inside a folder named after one of your events (any capitalisation, at any depth) goes to that event instead.
 - **Straight to the library** (default) puts new photos on the wall and files them by event right away. **To Review first** sends them to the Review screen.
-- Files are copied in and the originals are never touched. Anything already in Chhobighor is skipped, whatever its name. Laptop imports aren't held to the guests' file-size limit. **Stop** halts after the current files; importing the same files again resumes where it stopped.
+- Files are copied in and the originals are never touched. Anything already in Chhobighor is skipped, whatever its name. Laptop imports aren't held to the guests' file-size limit.
 
 ## After the event: the Library
 
 **Library** (from the top bar) shows everything approved, grouped into **moments**: photos from the same event taken within `moment_gap_minutes` (default 45) of each other. Switch to **Guests** to see who sent what.
+
+It stays quick with thousands of photos: the page gets only the layout first, and loads photos a screenful at a time as you scroll (grey placeholders shimmer until they arrive). Filters (★, events, with counts) are applied by the app, and **Select all** or **Select moment** selects without loading anything.
 
 - **Star favourites:** hover a photo and tap ★, or press **S** in the large view. **★ Favourites** filters to just those.
 - **Fix the event:** a guest picked the wrong one? Select the photos and use **Move to event…**. The files are refiled into that event's folder.
@@ -205,6 +219,7 @@ web/setup.html       first-run setup and Settings (laptop only)
 web/import.html      import photos and videos from the laptop (laptop only)
 web/welcome.html     the page phones open by themselves when they join (auto-open)
 web/thumbs.js        makes small previews in the laptop's browser
+web/ui.js, ui.css    shared laptop-screen kit: icons, messages, loading spinners, the background-work pill
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)
 web/check.html       the network check / phone test page (laptop only)
