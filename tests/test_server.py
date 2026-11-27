@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from urllib.parse import quote
 
@@ -876,6 +877,95 @@ class ServerTest(unittest.TestCase):
             fh.write("{not json")
         self.assertEqual(len(app.Store(self.tmp, 1024, autosave=False).items), len(self.store.items))
 
+    # -- USB backup
+    def wait_backup(self, bk, timeout=30):
+        end = time.time() + timeout
+        while bk.snapshot().get("running") and time.time() < end:
+            time.sleep(0.05)
+        return bk.snapshot()
+
+    def test_backup_copies_then_only_changes(self):
+        drive = tempfile.mkdtemp(prefix="chg-usb-")
+        try:
+            blob_a, blob_b = os.urandom(9000), os.urandom(9100)
+            a, b = self.upload(blob_a, name="a.jpg"), self.upload(blob_b, name="b.jpg")
+            self.move([a], "approved")
+            bk = app.Backup(self.store)
+            self.assertTrue(bk.start(drive, "Sneha & Subhadip"))
+            st = self.wait_backup(bk)
+            self.assertTrue(st["done"], st)
+            self.assertEqual(st["copied"], len(self.store.items))
+            dest = os.path.join(drive, "Chhobighor backup", app.folder_name("Sneha & Subhadip"))
+            rel_a = os.path.relpath(self.store.path_of(a), self.tmp)
+            rel_b = os.path.relpath(self.store.path_of(b), self.tmp)
+            self.assertTrue(rel_a.startswith("library"))
+            with open(os.path.join(dest, rel_a), "rb") as fh:
+                self.assertEqual(fh.read(), blob_a)
+            with open(os.path.join(dest, rel_b + ".json"), encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["sha256"], b)
+            for name in ("README.txt", app.Backup.MANIFEST):
+                self.assertTrue(os.path.exists(os.path.join(dest, name)), name)
+            self.assertFalse([f for _, _, fs in os.walk(dest) for f in fs if f.endswith(".part")])
+            self.assertEqual(bk.last["folder"], dest)
+
+            self.assertTrue(bk.start(drive, "Sneha & Subhadip"))  # nothing new: nothing copied
+            st = self.wait_backup(bk)
+            self.assertEqual((st["done"], st["copied"], st["moved"]), (True, 0, 0))
+
+            self.move([b], "approved")  # approved since: moved on the drive, not copied again
+            self.post("/api/items/update", {"ids": [a], "favourite": True})
+            bk.start(drive, "Sneha & Subhadip")
+            st = self.wait_backup(bk)
+            self.assertEqual((st["copied"], st["moved"]), (0, 1))
+            new_b = os.path.relpath(self.store.path_of(b), self.tmp)
+            self.assertTrue(os.path.exists(os.path.join(dest, new_b)))
+            self.assertFalse(os.path.exists(os.path.join(dest, rel_b)))
+            self.assertFalse(os.path.exists(os.path.join(dest, rel_b + ".json")))
+            with open(os.path.join(dest, rel_a + ".json"), encoding="utf-8") as fh:
+                self.assertTrue(json.load(fh)["favourite"])  # the changed note was rewritten
+        finally:
+            shutil.rmtree(drive, ignore_errors=True)
+
+    def test_backup_refuses_when_the_drive_is_too_small(self):
+        drive = tempfile.mkdtemp(prefix="chg-usb-")
+        real = app.shutil.disk_usage
+        app.shutil.disk_usage = lambda p: real(p)._replace(free=10)
+        try:
+            self.upload()
+            bk = app.Backup(self.store)
+            before = bk.last  # other tests may already have backed up this data folder
+            bk.start(drive, "X")
+            st = self.wait_backup(bk)
+            self.assertFalse(st["done"])
+            self.assertIn("Not enough space", st["error"])
+            self.assertEqual(bk.last, before)  # a refused backup doesn't count as the last backup
+            self.assertEqual(os.listdir(os.path.join(drive, "Chhobighor backup", "X")), [])
+        finally:
+            app.shutil.disk_usage = real
+            shutil.rmtree(drive, ignore_errors=True)
+
+    def test_backup_api_only_listed_drives(self):
+        drive = tempfile.mkdtemp(prefix="chg-usb-")
+        real_drives, real_backup = self.app["drives"], self.app["backup"]
+        self.app["drives"] = lambda: [{"path": drive, "label": "TEST", "kind": "usb", "internal": False,
+                                       "free": 10 ** 10, "total": 10 ** 10}]
+        self.app["backup"] = app.Backup(self.store)
+        try:
+            st, body = self.req("GET", "/api/backup")
+            self.assertEqual(body["drives"][0]["path"], drive)
+            self.assertIn("pending", body)
+            self.assertEqual(self.post("/api/backup/start", {"drive": "C:\\Windows"})[0], 400)
+            self.assertEqual(self.post("/api/backup/start", {"drive": drive})[0], 200)
+            st = self.wait_backup(self.app["backup"])
+            self.assertTrue(st["done"], st)
+            self.assertEqual(self.req("GET", "/api/backup")[1]["last"]["drive"], drive)
+            self.as_guest()
+            self.assertEqual(self.req("GET", "/api/backup")[0], 404)
+            self.assertEqual(self.post("/api/backup/start", {"drive": drive})[0], 404)
+        finally:
+            self.app["drives"], self.app["backup"] = real_drives, real_backup
+            shutil.rmtree(drive, ignore_errors=True)
+
     def test_index_rebuilds_from_disk(self):
         sha = self.upload()
         self.move([sha], "approved")
@@ -1057,6 +1147,19 @@ class HelperTest(unittest.TestCase):
                  {"id": "d", "event": "", "taken_at": "2025-12-14T09:00:00"}]
         got = app.group_moments(items, 45)
         self.assertEqual([(m["event"], m["ids"]) for m in got], [("", ["d"]), ("Haldi", ["a", "b"]), ("Haldi", ["c"])])
+
+    def test_list_drives_never_offers_the_data_drive(self):
+        tmp = tempfile.mkdtemp(prefix="chg-drv-")
+        try:
+            drives = app.list_drives(tmp)
+            data_drive = os.path.splitdrive(os.path.abspath(tmp))[0].upper()
+            for d in drives:
+                self.assertEqual(set(d), {"path", "label", "kind", "internal", "free", "total"})
+                if data_drive:
+                    self.assertNotEqual(os.path.splitdrive(d["path"])[0].upper(), data_drive)
+            self.assertEqual(drives, sorted(drives, key=lambda d: (d["internal"], d["kind"] != "usb", d["path"])))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_local_ipv4s_is_cached_briefly(self):
         calls = []

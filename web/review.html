@@ -104,6 +104,7 @@
     <p class="sub">Nothing reaches the TV until you approve it. Approved photos are filed by event in the library folder.</p>
   </div>
 
+  <div class="banner" id="bkBanner" role="status" hidden><span id="bkText"></span> <a href="/library#backup">Back up to a USB drive</a>.</div>
   <div class="banner" id="aoBanner" role="status" hidden>Auto-open is still set up on this laptop, but its hotspot is off. When the wedding is over, <a href="/check">turn auto-open off in Network check</a> (Windows asks for permission).</div>
 
   <div class="tabs" role="tablist" aria-label="Status">
@@ -423,9 +424,21 @@
     }).catch(function () {});
   }
 
-  load(); autoOpenReminder();
+  // Photos that exist only on this laptop: remind once there's been no backup for an hour.
+  function backupReminder() {
+    fetch("/api/backup", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      var last = j.last, mins = last ? (Date.now() - new Date(last.finished_at)) / 60000 : Infinity;
+      var show = j.pending > 0 && mins >= 60 && !(j.state && j.state.running);
+      $("bkBanner").hidden = !show;
+      if (show) $("bkText").textContent = (last ? j.pending + " new since the last backup " + Math.round(mins / 60) + " h ago are"
+        : j.pending + (j.pending === 1 ? " photo or video is" : " photos and videos are")) + " only on this laptop.";
+    }).catch(function () {});
+  }
+
+  load(); autoOpenReminder(); backupReminder();
   setInterval(function () { if (!state.busy && !document.hidden) load(); }, 3000);
   setInterval(autoOpenReminder, 60000);
+  setInterval(backupReminder, 60000);
 })();
 </script>
 <script src="/thumbs.js"></script>

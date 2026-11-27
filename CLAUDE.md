@@ -2,7 +2,7 @@
 
 Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. A laptop runs a small web server. Guests' phones join the same Wi-Fi with no internet, scan a QR code on the TV, and upload full-quality photos and videos. The laptop is the hub for collecting, reviewing, displaying and managing everything.
 
-**Current state: `VERSION = "0.8.0"`.** All five planned stages are built, plus laptop import (`/import`) and the offline/auto-open network card. Built:
+**Current state: `VERSION = "0.9.0"`.** All five planned stages are built, plus laptop import (`/import`) and the offline/auto-open network card. Built:
 - guest uploads (stage 1);
 - review/approve, the event-filed library and the TV wall (stage 2);
 - the Library screen with capture times, moments, favourites, event fixes and album export (stage 3);
@@ -17,7 +17,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (64, about 7 s)
+python -m unittest discover -s tests -v    # all tests (68, about 7 s)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -100,6 +100,12 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - `done` and `duplicate` responses include `id` (the SHA-256).
   - **Laptop import.** `X-Import: 1` counts only when `is_laptop()` is true. It raises the size cap from `max_file_mb` to `IMPORT_MAX` (64 GB) and records `source: "import"` and `device: "Imported on the laptop"` in the sidecar. Guest uploads record `source: "guest"`.
 - **Access control.** `Handler.is_laptop()` treats loopback (`127.0.0.1`, `::1`) as the laptop and everything else as a guest. The same path can serve different pages: `/` is `guest.html` for phones and `review.html` on the laptop. Route tables: `GUEST_FILES`, `LAPTOP_FILES`, `VENDOR_FILES`. Everything except the guest routes is laptop-only, including `/media/*`. The TV wall is a laptop browser window on the HDMI screen, so it counts as the laptop.
+- **USB backup** (`Backup`, `app["backup"]`).
+  - **Choosing a drive.** `list_drives(data_root)` lists Windows drives (ctypes `GetLogicalDrives`/`GetDriveTypeW`, removable or fixed) and Mac/Linux mounts. It never offers the drive holding the data folder. `_drive_bus_external()` asks the volume for its bus (`IOCTL_STORAGE_QUERY_PROPERTY`; USB, SD, MMC and 1394 count as external), because Windows reports internal partitions and USB hard disks alike as fixed. Internal drives are flagged `internal` and warned about in the UI. The API only accepts a path that `app["drives"]()` listed, and tests replace `app["drives"]`.
+  - **What a run does.** It mirrors the data layout under `<drive>/Chhobighor backup/<folder_name(couple)>/`. A plan pass sorts each item into: already there (same relative path and size), moved since (found through the manifest `.chhobighor-backup.json`, sha → relative path, then `os.replace` on the drive), or copy. It checks free space against the total to copy first.
+  - **Copying.** Media is copied to `.part` and renamed. `_copy()` re-resolves the source once if it moved mid-run. Sidecars are rewritten only when their bytes differ. `README.txt` is added. Previews (`.thumbs`) and `albums/` are skipped.
+  - **Progress and record.** `state` (a dict read through `snapshot()`) feeds the Library card, polled every 1 s while running and every 10 s otherwise. `<data>/backup.json` records the last finished run, and `pending()` counts items received since it started.
+  - Routes, all laptop-only: `GET /api/backup`, `POST /api/backup/start {drive}`, `POST /api/backup/stop`. The Library has the **Back up to USB** card (`#backup`); Review shows a banner when `pending > 0` and there has been no backup for 60+ minutes.
 - **Performance rules.** These were measured with 3,000 items on Windows, so keep them.
   - **Polling and ETags.**
     - `Store.version` goes up through `Store.changed()`, which callers invoke with `Store.lock` held. Call it on every change a page can see: new upload, move, update, preview saved, gallery mode, album export.

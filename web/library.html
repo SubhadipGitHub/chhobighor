@@ -49,6 +49,11 @@
   .gqr{width:132px;height:132px;flex:none;background:var(--shell);border-radius:12px;padding:6px}
   .gqr svg{width:100%;height:100%;display:block}
   .gqr[hidden]{display:none}
+  .bk-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .bk-row select{min-width:280px;max-width:100%}
+  .track{height:8px;border-radius:8px;background:var(--dusk);overflow:hidden}
+  .track i{display:block;height:100%;width:0;background:var(--marigold);transition:width .4s}
+  .warn{color:#FFD7A0}
   .albums{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;border-radius:14px;background:var(--card)}
   .albums .lbl{color:var(--muted);font-size:13px;margin-right:4px}
   section.group{display:flex;flex-direction:column;gap:10px}
@@ -154,6 +159,21 @@
       <span class="state" id="gThumbs"></span>
     </div>
     <div class="gqr" id="gQr" role="img" aria-label="QR code for the guest gallery" hidden></div>
+  </section>
+
+  <section class="gcard" id="backup" aria-labelledby="bTitle">
+    <div class="gtext">
+      <b class="t" id="bTitle">Back up to USB</b>
+      <p id="bInfo">Checking…</p>
+      <div class="bk-row">
+        <select id="bDrive" aria-label="Drive to back up to"></select>
+        <button class="btn small primary" type="button" id="bStart">Back up now</button>
+        <button class="btn small" type="button" id="bStop" hidden>Stop</button>
+      </div>
+      <p class="warn" id="bWarn" hidden>That drive is inside this laptop: if the laptop is lost or broken, the backup goes with it. Use a USB stick or an external drive.</p>
+      <div class="track" id="bTrack" hidden><i id="bBar"></i></div>
+      <span class="state" id="bNow" aria-live="polite"></span>
+    </div>
   </section>
 
   <div class="albums" id="albums" hidden>
@@ -611,7 +631,60 @@
     $("gThumbs").classList.toggle("on", !left);
   });
 
-  load(true); net();
+  // ---- USB backup
+  function fmtGB(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1048576)) + " MB"; }
+  function ago(iso) {
+    var m = Math.round((Date.now() - new Date(iso)) / 60000);
+    return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago";
+  }
+  var drives = [], bTimer = null;
+  function backup() {
+    clearTimeout(bTimer);
+    fetch("/api/backup", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      var s = j.state || {}, sel = $("bDrive"), keep = sel.value;
+      drives = j.drives || [];
+      var sig = JSON.stringify(drives.map(function (d) { return d.path + "|" + d.label; }));
+      if (sel.dataset.sig !== sig) {
+        sel.dataset.sig = sig; sel.innerHTML = "";
+        if (!drives.length) { var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Plug in a USB drive…"; sel.appendChild(o0); }
+        drives.forEach(function (d) {
+          var o = document.createElement("option"); o.value = d.path;
+          o.textContent = d.path + (d.label ? "  " + d.label : "") + " · " + (d.kind === "usb" ? "USB" : d.internal ? "inside this laptop" : "drive") + " · " + fmtGB(d.free) + " free";
+          sel.appendChild(o);
+        });
+        if (keep && drives.some(function (d) { return d.path === keep; })) sel.value = keep;
+      }
+      var chosen = drives.filter(function (d) { return d.path === sel.value; })[0];
+      $("bWarn").hidden = !(chosen && chosen.internal);
+      var last = j.last;
+      $("bInfo").textContent = last ? "Last backup " + ago(last.finished_at) + " to " + last.drive + ". " +
+          (j.pending ? plural(j.pending, "item") + " new since then." : "Everything is backed up.")
+        : j.items ? "Not backed up yet: " + plural(j.items, "item") + " are only on this laptop." : "Nothing to back up yet.";
+      $("bStart").hidden = !!s.running; $("bStop").hidden = !s.running;
+      $("bStart").disabled = !drives.length || !j.items;
+      $("bTrack").hidden = !s.running;
+      if (s.running) {
+        $("bBar").style.width = (s.bytes_total ? Math.min(100, s.bytes * 100 / s.bytes_total) : 100).toFixed(1) + "%";
+        $("bNow").textContent = "Backing up: " + s.files + " of " + s.files_total + (s.bytes_total ? " · " + fmtGB(s.bytes) + " of " + fmtGB(s.bytes_total) : "") + ". Keep the drive plugged in.";
+        $("bNow").className = "state";
+      } else if (s.error) {
+        $("bNow").textContent = s.error; $("bNow").className = "state warn";
+      } else if (s.done) {
+        $("bNow").textContent = "Backed up: " + s.copied + " copied, " + s.moved + " moved, the rest already there. Safe to unplug the drive.";
+        $("bNow").className = "state on";
+      }
+      bTimer = setTimeout(backup, s.running ? 1000 : 10000);  // also notices a drive being plugged in
+    }).catch(function () { bTimer = setTimeout(backup, 10000); });
+  }
+  $("bDrive").addEventListener("change", backup);
+  $("bStart").addEventListener("click", function () {
+    $("bStart").disabled = true;
+    post("/api/backup/start", { drive: $("bDrive").value }).catch(function (e) { $("bNow").textContent = e.message; $("bNow").className = "state warn"; })
+      .then(backup);
+  });
+  $("bStop").addEventListener("click", function () { post("/api/backup/stop", {}).then(backup); });
+
+  load(true); net(); backup();
   setInterval(function () { if (!document.hidden && !$("lb").classList.contains("show") && !$("exportDlg").open) load(false); }, 5000);
   setInterval(net, 30000);
 })();

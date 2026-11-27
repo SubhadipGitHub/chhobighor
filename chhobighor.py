@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -452,6 +452,285 @@ def captive_success(host, path):
                 "www.airport.us", "www.thinkdifferent.us") or path.endswith(("hotspot-detect.html", "success.html")):
         return 200, APPLE_SUCCESS, "text/html"
     return 204, b"", "text/plain"
+
+
+# ---------------------------------------------------------------- USB backup
+
+def list_drives(data_root):
+    """Drives a backup could go to: everything but the drive holding the data folder.
+    USB sticks/cards first. A drive inside this laptop is listed but flagged, since a
+    backup on the same machine doesn't survive the laptop being lost or broken."""
+    out = []
+    data_root = os.path.abspath(data_root)
+    if os.name == "nt":
+        import ctypes
+        import string
+        k = ctypes.windll.kernel32
+        mask = k.GetLogicalDrives()
+        data_drive = os.path.splitdrive(data_root)[0].upper()
+        system = os.environ.get("SystemDrive", "C:").upper()
+        for i, letter in enumerate(string.ascii_uppercase):
+            if not (mask >> i) & 1 or letter + ":" == data_drive:
+                continue
+            root = letter + ":\\"
+            kind = k.GetDriveTypeW(root)
+            if kind not in (2, 3):  # DRIVE_REMOVABLE, DRIVE_FIXED (external disks often report fixed)
+                continue
+            try:
+                usage = shutil.disk_usage(root)  # fails for an empty card reader
+            except OSError:
+                continue
+            buf = ctypes.create_unicode_buffer(261)
+            k.GetVolumeInformationW(root, buf, 261, None, None, None, None, 0)
+            # Windows calls both internal partitions and USB hard disks "fixed"; the bus tells them apart.
+            external = kind == 2 or _drive_bus_external(letter)
+            out.append({"path": root, "label": buf.value, "kind": "usb" if external else "drive",
+                        "internal": letter + ":" == system or external is False,
+                        "free": usage.free, "total": usage.total})
+    else:
+        try:
+            data_dev = os.stat(data_root).st_dev
+        except OSError:
+            data_dev = None
+        user = os.environ.get("USER", "")
+        for base in ("/Volumes", "/media/" + user, "/run/media/" + user):
+            try:
+                names = sorted(os.listdir(base))
+            except OSError:
+                continue
+            for name in names:
+                path = os.path.join(base, name)
+                try:
+                    if not os.path.ismount(path) or os.stat(path).st_dev == data_dev:
+                        continue
+                    usage = shutil.disk_usage(path)
+                except OSError:
+                    continue
+                out.append({"path": path, "label": name, "kind": "drive", "internal": False,
+                            "free": usage.free, "total": usage.total})
+    out.sort(key=lambda d: (d["internal"], d["kind"] != "usb", d["path"]))
+    return out
+
+
+def _drive_bus_external(letter):
+    """True if the drive is on USB / SD / FireWire, False if it is on an internal bus
+    (SATA, NVMe, ...), None if Windows wouldn't say. Asks the volume for its
+    STORAGE_DEVICE_DESCRIPTOR (IOCTL_STORAGE_QUERY_PROPERTY); no admin rights needed."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.windll.kernel32
+    k.CreateFileW.restype = wintypes.HANDLE
+    handle = k.CreateFileW("\\\\.\\%s:" % letter, 0, 3, None, 3, 0, None)  # share read|write, OPEN_EXISTING
+    if not handle or handle == wintypes.HANDLE(-1).value:
+        return None
+    try:
+        query = struct.pack("<III", 0, 0, 0)  # StorageDeviceProperty, PropertyStandardQuery
+        out, got = ctypes.create_string_buffer(512), wintypes.DWORD()
+        if not k.DeviceIoControl(wintypes.HANDLE(handle), 0x2D1400, query, len(query), out, 512,
+                                 ctypes.byref(got), None) or got.value < 32:
+            return None
+        bus = struct.unpack_from("<I", out.raw, 28)[0]  # STORAGE_DEVICE_DESCRIPTOR.BusType
+        return bus in (4, 7, 12, 13)  # 1394, USB, SD, MMC
+    finally:
+        k.CloseHandle(wintypes.HANDLE(handle))
+
+
+BACKUP_README = """Chhobighor backup
+=================
+
+Every photo and video guests sent, with a .json note beside each one
+(who sent it, which event, their message, when it was taken).
+
+  library\\<event>\\   approved
+  _review\\           not yet reviewed when this backup was made
+  _rejected\\         rejected (kept, just in case)
+
+To restore: copy these folders into the ChhobighorData folder next to the
+app and start it. To just look at the photos: open the folders.
+"""
+
+
+class Backup:
+    """Copies the data folder's items to another drive, incrementally.
+
+    The backup mirrors the app's layout. A manifest (sha -> relative path) lets a
+    later run move a photo that was approved or refiled since, instead of copying it
+    again. Files are written as .part and renamed, so pulling the drive out never
+    leaves half a photo that looks complete.
+    """
+
+    MANIFEST = ".chhobighor-backup.json"
+
+    def __init__(self, store):
+        self.store = store
+        self.lock = threading.Lock()
+        self.stop_flag = False
+        self.state = {"running": False}
+        self.info_path = os.path.join(store.root, "backup.json")
+        try:
+            with open(self.info_path, "r", encoding="utf-8") as fh:
+                self.last = json.load(fh)
+        except (OSError, ValueError):
+            self.last = None
+
+    def pending(self):
+        """Items received since the last backup started (all of them if never)."""
+        since = (self.last or {}).get("started_at", "")
+        with self.store.lock:
+            return sum(1 for it in self.store.items.values() if it["meta"].get("received_at", "") >= since)
+
+    def start(self, drive, couple):
+        with self.lock:
+            if self.state.get("running"):
+                return False
+            self.stop_flag = False
+            self.state = {"running": True, "drive": drive, "files": 0, "files_total": 0, "bytes": 0,
+                          "bytes_total": 0, "copied": 0, "moved": 0, "now": "", "error": "", "done": False}
+        threading.Thread(target=self.run, args=(drive, couple), daemon=True).start()
+        return True
+
+    def stop(self):
+        self.stop_flag = True
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.state)
+
+    def run(self, drive, couple):
+        st = self.state
+        started = now_iso()
+        try:
+            dest = os.path.join(drive, "Chhobighor backup", folder_name(couple, "Wedding"))
+            os.makedirs(dest, exist_ok=True)
+            manifest = self._load_manifest(dest)
+            with self.store.lock:
+                items = [(sha, it["path"]) for sha, it in self.store.items.items()]
+            plan, need = [], 0
+            for sha, path in items:  # what is already there, what moved, what to copy
+                rel = os.path.relpath(path, self.store.root)
+                try:
+                    size = os.path.getsize(path)
+                except OSError:
+                    continue
+                target, prev = os.path.join(dest, rel), manifest.get(sha)
+                if _same_size(target, size):
+                    plan.append((sha, rel, "have", size))
+                elif prev and prev != rel and _same_size(os.path.join(dest, prev), size):
+                    plan.append((sha, rel, "move", size))
+                else:
+                    plan.append((sha, rel, "copy", size))
+                    need += size
+            free = shutil.disk_usage(dest).free
+            if need > free:
+                raise OSError("Not enough space: needs %s, the drive has %s free." % (_gb(need), _gb(free)))
+            with self.lock:
+                st.update(files_total=len(plan), bytes_total=need)
+            for i, (sha, rel, action, size) in enumerate(plan, 1):
+                if self.stop_flag:
+                    st["error"] = "Stopped. Back up again to finish; nothing is copied twice."
+                    break
+                target = os.path.join(dest, rel)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                if action == "move":
+                    replace_retry(os.path.join(dest, manifest[sha]), target)
+                    try:
+                        os.remove(os.path.join(dest, manifest[sha]) + ".json")
+                    except OSError:
+                        pass
+                    st["moved"] += 1
+                elif action == "copy":
+                    st["now"] = rel
+                    copied = self._copy(sha)
+                    if not copied:
+                        continue  # gone from the laptop meanwhile
+                    rel, target = copied
+                    st["copied"] += 1
+                    st["bytes"] += size
+                self._write_sidecar(sha, target)
+                manifest[sha] = rel
+                st["files"] = i
+                if i % 50 == 0:
+                    self._save_manifest(dest, manifest)
+            self._save_manifest(dest, manifest)
+            with open(os.path.join(dest, "README.txt"), "w", encoding="utf-8") as fh:
+                fh.write(BACKUP_README)
+            if not st["error"]:
+                usage = shutil.disk_usage(dest)
+                self.last = {"started_at": started, "finished_at": now_iso(), "drive": drive, "folder": dest,
+                             "items": len(plan), "free_after": usage.free}
+                write_json(self.info_path, self.last)
+                st["done"] = True
+        except OSError as err:
+            msg = str(err) if "Not enough space" in str(err) else (
+                "The drive is full." if getattr(err, "errno", None) == 28 else
+                "Couldn't write to the drive (was it unplugged?): %s" % (err.strerror or err))
+            st["error"] = msg
+        finally:
+            with self.lock:
+                st["running"] = False
+                st["now"] = ""
+
+    def _copy(self, sha):
+        """Copy one item to the backup. It may be approved or refiled while the backup
+        runs, so the source is looked up fresh and retried once if it moved mid-copy.
+        Returns (relative path, backup path), or None if it no longer exists."""
+        for _ in range(2):
+            path = self.store.path_of(sha)
+            if not path:
+                return None
+            rel = os.path.relpath(path, self.store.root)
+            target = os.path.join(self._dest_root, rel)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            try:
+                shutil.copy2(path, target + ".part")
+            except FileNotFoundError:
+                if not os.path.exists(path):
+                    continue  # the source moved: look it up again
+                raise
+            replace_retry(target + ".part", target)
+            return rel, target
+        return None
+
+    def _write_sidecar(self, sha, target):
+        with self.store.lock:
+            it = self.store.items.get(sha)
+            meta = dict(it["meta"]) if it else None
+        if meta is None:
+            return
+        data = json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8")
+        side = target + ".json"
+        try:
+            with open(side, "rb") as fh:
+                if fh.read() == data:
+                    return  # unchanged (no new star, same event): don't rewrite
+        except OSError:
+            pass
+        with open(side + ".part", "wb") as fh:
+            fh.write(data)
+        replace_retry(side + ".part", side)
+
+    def _load_manifest(self, dest):
+        self._dest_root = dest
+        try:
+            with open(os.path.join(dest, self.MANIFEST), "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_manifest(self, dest, manifest):
+        write_json(os.path.join(dest, self.MANIFEST), manifest, compact=True)
+
+
+def _same_size(path, size):
+    try:
+        return os.path.getsize(path) == size
+    except OSError:
+        return False
+
+
+def _gb(n):
+    return "%.1f GB" % (n / 1073741824) if n >= 107374182 else "%d MB" % max(1, n // 1048576)
 
 
 # ---------------------------------------------------------------- capture time
@@ -1767,6 +2046,10 @@ class Handler(BaseHTTPRequestHandler):
                 if m.group(1) not in store.thumbs:
                     return self.send_json(404, {"error": "No preview yet"})
                 return self.send_media(store.thumb_path(m.group(1)))
+            if path == "/api/backup":
+                bk = self.app["backup"]
+                return self.send_json(200, {"drives": self.app["drives"](), "state": bk.snapshot(),
+                                            "last": bk.last, "pending": bk.pending(), "items": len(store.items)})
             if path == "/api/thumbs/missing":
                 todo, left = store.thumbs_wanted()
                 return self.send_json(200, {"items": todo, "left": left})
@@ -1789,6 +2072,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/welcome":  # a phone's sign-in window: "I've seen the page"
             self.read_json()
             self.mark_welcomed()
+            return self.send_json(200, {"ok": True})
+        if path == "/api/backup/start" and self.is_laptop():
+            body = self.read_json()
+            drive = body.get("drive") if isinstance(body, dict) else None
+            if drive not in [d["path"] for d in self.app["drives"]()]:  # only a drive we listed
+                return self.send_json(400, {"error": "Choose one of the listed drives."})
+            if not self.app["backup"].start(drive, self.app["config"]["couple"]):
+                return self.send_json(409, {"error": "A backup is already running."})
+            return self.send_json(200, {"ok": True})
+        if path == "/api/backup/stop" and self.is_laptop():
+            self.read_json()
+            self.app["backup"].stop()
             return self.send_json(200, {"ok": True})
         if path == "/api/autoopen" and self.is_laptop():
             body = self.read_json()
@@ -1984,7 +2279,7 @@ def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=
     store = Store(folder, int(cfg["max_file_mb"]) * 1048576, cfg)
     app = {"config": cfg, "store": store, "verbose": verbose, "lock": threading.Lock(),
            "config_path": config_path, "welcomed": {}, "elevate": elevate_hosts, "port80": "off",
-           "config_version": 0,
+           "config_version": 0, "backup": Backup(store), "drives": lambda: list_drives(store.root),
            "first_run": bool(config_path) and not os.path.exists(config_path)}
     Handler.app = app
     last_err = None
