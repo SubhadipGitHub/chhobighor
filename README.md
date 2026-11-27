@@ -51,6 +51,18 @@ Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR,
 - **Fix the event:** a guest picked the wrong one? Select the photos and use **Move to event…**. The files are refiled into that event's folder.
 - **Export an album:** select photos (or **Select moment**), then **Export album…**. The originals stay put. Copies go to `ChhobighorData\albums\<name>\`, numbered in the order they were taken, with an `index.html` that opens them as a gallery in any browser. Copy that folder to a USB stick or share it as it is.
 
+## Back up to USB
+
+The photos exist only on this laptop until you back them up. **Back up to USB** in the Library copies everything received (approved, waiting and rejected) to a USB stick or external drive, each with its `.json` note.
+
+- **Where:** pick the drive and click **Back up now**. It goes into `Chhobighor backup\<your names>\` on that drive, in the same folders as the app (`library\<event>\`, `_review\`, `_rejected\`), with a `README.txt`.
+- **Run it again any time:** only new photos are copied. A photo approved or moved to another event since is moved on the drive, not copied again, and changed notes (a new star, a new event) are updated.
+- **Safe to interrupt:** files are written under a temporary name and renamed when complete, so unplugging mid-backup never leaves a half photo that looks whole. **Stop** works the same way; the next backup finishes the job. It checks free space before starting.
+- **Only real external drives count:** USB, SD and FireWire drives are listed first. Drives inside the laptop are marked, because a backup there is lost with the laptop. The drive holding the app's data is never offered.
+- **Reminder:** when photos have been only on this laptop for an hour or more, the Review screen says how many and links here.
+
+Previews and exported albums are not backed up; they can be made again from the backup.
+
 ## Sharing with guests: the gallery
 
 The **Guest gallery** card at the top of the Library opens a gallery that guests reach on their phones at `http://<laptop>:8080/gallery`. The card shows that address and a QR code. Once it's open, the upload page also shows a **Gallery** button.
