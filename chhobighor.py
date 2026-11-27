@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -155,11 +155,11 @@ WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)
 STATUSES = ("review", "approved", "rejected")
 
 # Pages a guest's phone may load. Anything else is laptop-only.
-GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.html"}
+GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.html", "/welcome": "welcome.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
                 "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html",
-                "/import": "import.html"}
+                "/import": "import.html", "/welcome": "welcome.html"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 
@@ -280,6 +280,157 @@ def valid_ids(ids):
 
 def now_iso():
     return dt.datetime.now().isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------- offline Wi-Fi and auto-open
+
+_INTERNET_CACHE = {"at": 0.0, "value": None}
+
+
+def internet_status(max_age=20):
+    """Does this laptop itself have internet? Asks Windows' own network status
+    (the same check behind the taskbar icon) without sending anything online.
+    Returns {"online": True/False/None, "via": [adapter names]}; None = unknown (not Windows)."""
+    now = time.time()
+    if now - _INTERNET_CACHE["at"] < max_age and _INTERNET_CACHE["value"] is not None:
+        return _INTERNET_CACHE["value"]
+    result = {"online": None, "via": []}
+    if os.name == "nt":
+        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+               "Get-NetConnectionProfile | ForEach-Object { $_.InterfaceAlias + '|' + $_.Name + '|' + "
+               "$_.IPv4Connectivity + '|' + $_.IPv6Connectivity }"]
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=8,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            via = []
+            for line in out.splitlines():
+                parts = line.strip().split("|")
+                if len(parts) == 4 and "Internet" in (parts[2], parts[3]):
+                    via.append(parts[1] or parts[0])
+            result = {"online": bool(via), "via": via}
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _INTERNET_CACHE.update(at=now, value=result)
+    return result
+
+
+# The addresses phones fetch to test "is there internet?". On the laptop's Windows
+# hotspot, phones' DNS goes through the laptop and follows its hosts file, so
+# pointing these at the laptop makes each phone ask our web server (port 80).
+# Answering with a redirect makes the phone pop up its "Sign in to Wi-Fi" page.
+# Windows' own checks (msftconnecttest) are left alone so the laptop isn't affected.
+CAPTIVE_HOSTS = (
+    "connectivitycheck.gstatic.com", "connectivitycheck.android.com", "clients1.google.com",
+    "clients3.google.com", "captive.apple.com", "www.appleiphonecell.com", "www.itools.info",
+    "www.ibook.info", "www.airport.us", "www.thinkdifferent.us", "connectivitycheck.platform.hicloud.com",
+    "connect.rom.miui.com", "connectivitycheck.samsung.com", "detectportal.firefox.com", "nmcheck.gnome.org",
+)
+HOSTS_BEGIN = "# chhobighor-begin: phones open the wedding page when they join the hotspot"
+HOSTS_END = "# chhobighor-end"
+APPLE_SUCCESS = b"<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"
+WELCOME_HOURS = 12
+
+
+def hosts_path():
+    return os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "drivers", "etc", "hosts")
+
+
+def hosts_without_block(text):
+    """The hosts file with our block (if any) removed; everything else untouched."""
+    out, skipping = [], False
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped == HOSTS_BEGIN:
+            skipping = True
+            continue
+        if skipping and stripped == HOSTS_END:
+            skipping = False
+            continue
+        if not skipping:
+            out.append(line)
+    return "".join(out)
+
+
+def hosts_with_block(text, ip):
+    ipaddress.IPv4Address(ip)  # refuse anything that isn't a plain IPv4 address
+    base = hosts_without_block(text)
+    nl = "\r\n" if "\r\n" in text or not text else "\n"
+    if base and not base.endswith(("\n", "\r")):
+        base += nl
+    block = [HOSTS_BEGIN] + ["%s %s" % (ip, h) for h in CAPTIVE_HOSTS] + [HOSTS_END]
+    return base + nl.join(block) + nl
+
+
+def hosts_block_ip(text):
+    """The IP our block points phones at, or None if the block isn't there."""
+    inside = False
+    for line in text.splitlines():
+        s = line.strip()
+        if s == HOSTS_BEGIN:
+            inside = True
+        elif s == HOSTS_END:
+            inside = False
+        elif inside and s and not s.startswith("#"):
+            return s.split()[0]
+    return None
+
+
+def read_hosts():
+    try:
+        with open(hosts_path(), "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def apply_hosts(on, ip=None, path=None):
+    """Add or remove our block. Needs administrator rights on Windows; run via
+    `chhobighor.py --hosts on --ip X` from an elevated process."""
+    path = path or hosts_path()
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace", newline="") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        text = ""
+    new = hosts_with_block(text, ip) if on else hosts_without_block(text)
+    if new != text:
+        backup = path + ".chhobighor-backup"
+        if text and not os.path.exists(backup):
+            with open(backup, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(new)
+    if os.name == "nt":
+        subprocess.run(["ipconfig", "/flushdns"], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return new
+
+
+def elevate_hosts(on, ip):
+    """Ask Windows (UAC prompt on the laptop) to run our hosts editor as administrator."""
+    if os.name != "nt":
+        raise OSError("Auto-open is set up through the Windows hotspot only.")
+    args = ["--hosts", "on" if on else "off"] + (["--ip", ip] if on else [])
+    if getattr(sys, "frozen", False):
+        exe, arglist = sys.executable, " ".join(args)
+    else:
+        exe, arglist = sys.executable, '"%s" %s' % (os.path.abspath(__file__), " ".join(args))
+    ps = "Start-Process -Verb RunAs -WindowStyle Hidden -FilePath '%s' -ArgumentList '%s'" % (
+        exe.replace("'", "''"), arglist.replace("'", "''"))
+    subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def captive_success(host, path):
+    """What each phone OS expects from its check when the network is fine."""
+    if "generate_204" in path or "gen_204" in path:
+        return 204, b"", "text/plain"
+    if host == "detectportal.firefox.com":
+        return 200, b"success\n", "text/plain"
+    if host in ("captive.apple.com", "www.appleiphonecell.com", "www.itools.info", "www.ibook.info",
+                "www.airport.us", "www.thinkdifferent.us") or path.endswith(("hotspot-detect.html", "success.html")):
+        return 200, APPLE_SUCCESS, "text/html"
+    return 204, b"", "text/plain"
 
 
 # ---------------------------------------------------------------- capture time
@@ -1267,6 +1418,74 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.headers.get(name)
         return unquote(raw)[:300] if raw else default
 
+    # -- auto-open (captive portal)
+    def foreign_host(self):
+        """The phone asked for some other site's name (only the hotspot's hosts-file
+        entries can lead a name here, so it is a "do I have internet?" check)."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host.startswith("["):
+            return ""
+        host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        if not host or host == "localhost":
+            return ""
+        try:
+            ipaddress.ip_address(host)
+            return ""
+        except ValueError:
+            return host
+
+    def welcomed(self):
+        ts = self.app["welcomed"].get(self.client_address[0])
+        return bool(ts) and time.time() - ts < WELCOME_HOURS * 3600
+
+    def mark_welcomed(self):
+        with self.app["lock"]:
+            seen = self.app["welcomed"]
+            if len(seen) > 5000:
+                seen.clear()
+            seen[self.client_address[0]] = time.time()
+
+    def captive_reply(self, host, head=False):
+        """Before a phone has seen our page: redirect its check to the welcome page,
+        which makes it pop up "Sign in to Wi-Fi". Afterwards: answer like the real
+        server, so the phone treats the Wi-Fi as working and stays on it."""
+        path = urlparse(self.path).path
+        if self.welcomed():
+            status, body, ctype = captive_success(host, path)
+            location = None
+        else:
+            location = "http://%s:%d/welcome" % (self.connection.getsockname()[0], self.app["port"])
+            status, ctype = 302, "text/html"
+            body = ('<html><body><a href="%s">Open the wedding page</a></body></html>' % location).encode()
+        self.send_response(status)
+        if location:
+            self.send_header("Location", location)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if body and not head:
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        host = self.foreign_host()
+        if host and not self.is_laptop():
+            return self.captive_reply(host, head=True)
+        self.send_response(405)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def autoopen_status(self, ips):
+        on_windows = os.name == "nt"
+        hosts_ip = hosts_block_ip(read_hosts()) if on_windows else None
+        now = time.time()
+        return {
+            "windows": on_windows, "hosts_ip": hosts_ip,
+            "matches": bool(hosts_ip and ips and hosts_ip == ips[0]),
+            "port80": self.app.get("port80") == "ok", "port80_error": self.app.get("port80") if self.app.get("port80") != "ok" else "",
+            "welcomed": sum(1 for t in self.app["welcomed"].values() if now - t < WELCOME_HOURS * 3600),
+        }
+
     # -- routes
     def do_GET(self):
         url = urlparse(self.path)
@@ -1274,6 +1493,10 @@ class Handler(BaseHTTPRequestHandler):
         laptop = self.is_laptop()
         cfg = self.app["config"]
         store = self.app["store"]
+
+        foreign = self.foreign_host()
+        if foreign and not laptop:
+            return self.captive_reply(foreign)
 
         if path == "/api/info":
             return self.send_json(200, {"couple": cfg["couple"], "events": cfg["events"],
@@ -1339,6 +1562,9 @@ class Handler(BaseHTTPRequestHandler):
                     "wifi_name": cfg["wifi_name"], "wifi_password": cfg["wifi_password"],
                     "couple": cfg["couple"], "folder": store.root, "os": sys.platform,
                     "version": VERSION,
+                    # The internet check starts PowerShell, so only the Network check page asks for it.
+                    "internet": internet_status() if parse_qs(url.query).get("full") == ["1"] else None,
+                    "auto_open": self.autoopen_status(ips),
                 })
             if path == "/api/review":
                 items = store.arrivals()
@@ -1391,6 +1617,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file("guest.html")
         else:
             if path in GUEST_FILES:
+                if path in ("/", "/send"):
+                    self.mark_welcomed()  # this phone has found the page: stop redirecting its checks
                 return self.send_file(GUEST_FILES[path])
         return self.send_json(404, {"error": "Not found"})
 
@@ -1399,6 +1627,27 @@ class Handler(BaseHTTPRequestHandler):
         path = url.path.rstrip("/")
         if path == "/api/upload":
             return self.handle_upload()
+        if path == "/api/welcome":  # a phone's sign-in window: "I've seen the page"
+            self.read_json()
+            self.mark_welcomed()
+            return self.send_json(200, {"ok": True})
+        if path == "/api/autoopen" and self.is_laptop():
+            body = self.read_json()
+            on = body.get("on") if isinstance(body, dict) else None
+            if not isinstance(on, bool):
+                return self.send_json(400, {"error": "Send {\"on\": true} or {\"on\": false}."})
+            if os.name != "nt":
+                return self.send_json(400, {"error": "Auto-open is set up through the Windows hotspot only. "
+                                                     "On a travel router, point these names at the laptop in its DNS settings."})
+            ips = local_ipv4s()
+            if on and network_mode(ips) != "laptop-hotspot":
+                # Only phones on this laptop's own hotspot look names up through the laptop.
+                return self.send_json(400, {"error": "Turn on this laptop’s Mobile hotspot first: auto-open works through it."})
+            try:
+                self.app["elevate"](on, ips[0] if on else None)
+            except OSError as err:
+                return self.send_json(500, {"error": str(err)})
+            return self.send_json(200, {"ok": True, "ip": ips[0] if on else None})
         if path == "/api/items/move" and self.is_laptop():
             body = self.read_json()
             if not isinstance(body, dict):
@@ -1563,15 +1812,17 @@ def save_config(app, clean):
     return {k: cfg[k] for k in EDITABLE}
 
 
-def start_server(cfg, port, folder, verbose=False, config_path=None):
+def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=None):
     """Bind the first free port from `port` upward. Returns (server, app).
 
     With a `config_path` that doesn't exist yet, the laptop's "/" opens the
-    setup screen first (first run).
+    setup screen first (first run). `extra_port` (80 in normal use) also serves
+    the app there, best effort: phones' "do I have internet?" checks use port 80.
+    Its outcome is in app["port80"]: "ok", an error message, or "off".
     """
     store = Store(folder, int(cfg["max_file_mb"]) * 1048576, cfg)
     app = {"config": cfg, "store": store, "verbose": verbose, "lock": threading.Lock(),
-           "config_path": config_path,
+           "config_path": config_path, "welcomed": {}, "elevate": elevate_hosts, "port80": "off",
            "first_run": bool(config_path) and not os.path.exists(config_path)}
     Handler.app = app
     last_err = None
@@ -1580,10 +1831,20 @@ def start_server(cfg, port, folder, verbose=False, config_path=None):
             srv = ThreadingHTTPServer(("0.0.0.0", p), Handler)
             srv.daemon_threads = True
             app["port"] = p
-            return srv, app
+            break
         except OSError as err:
             last_err = err
-    raise SystemExit("No free port from %d to %d (%s)" % (port, port + 5, last_err))
+    else:
+        raise SystemExit("No free port from %d to %d (%s)" % (port, port + 5, last_err))
+    if extra_port and extra_port != app["port"]:
+        try:
+            side = ThreadingHTTPServer(("0.0.0.0", extra_port), Handler)
+            side.daemon_threads = True
+            threading.Thread(target=side.serve_forever, daemon=True).start()
+            app["port80"], app["extra_server"] = "ok", side
+        except OSError as err:
+            app["port80"] = "Port %d is busy or not allowed (%s)." % (extra_port, err.strerror or err)
+    return srv, app
 
 
 def main(argv=None):
@@ -1593,7 +1854,18 @@ def main(argv=None):
     ap.add_argument("--folder")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--no-port80", action="store_true", help="don't also listen on port 80 (auto-open needs it)")
+    ap.add_argument("--hosts", choices=("on", "off"), help=argparse.SUPPRESS)  # run elevated by the Network check
+    ap.add_argument("--ip", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+
+    if args.hosts:  # administrator helper: edit the hosts file and exit
+        try:
+            apply_hosts(args.hosts == "on", args.ip)
+        except (OSError, ValueError) as err:
+            print("Couldn't change the hosts file: %s" % err)
+            return 1
+        return 0
 
     cfg = load_config(args.config)
     port = args.port or int(cfg["port"])
@@ -1601,7 +1873,8 @@ def main(argv=None):
     if not os.path.isabs(folder):
         folder = os.path.join(HOME_DIR, folder)
 
-    srv, app = start_server(cfg, port, folder, args.verbose, config_path=os.path.abspath(args.config))
+    srv, app = start_server(cfg, port, folder, args.verbose, config_path=os.path.abspath(args.config),
+                            extra_port=None if args.no_port80 else 80)
     if app["first_run"]:
         print("\n  First run: the setup screen opens in your browser.")
     ips = local_ipv4s()
@@ -1611,6 +1884,8 @@ def main(argv=None):
     print("  Photos land in:  %s" % app["store"].review)
     print("  Review screen:   http://localhost:%d/" % p)
     print("  TV wall:         http://localhost:%d/wall" % p)
+    if app["port80"] != "ok" and not args.no_port80:
+        print("  Auto-open:       off (%s)" % app["port80"])
     if ips:
         for ip in ips:
             print("  Guests open:     http://%s:%d/" % (ip, p))
@@ -1628,4 +1903,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -88,6 +88,7 @@
   <section id="s2" aria-labelledby="h2">
     <h2 class="serif" id="h2">Pick your photos</h2>
     <p class="lead">Photos and videos, up to 50 at a time. Sent at full quality.</p>
+    <div class="notice err" id="wvNote" hidden>This window may not be able to open your photos. If the button below does nothing, open <b>Chrome</b> and go to <b id="wvAddr"></b>, or scan code 2 on the TV.</div>
     <label class="pick" for="files">
       <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#C4402B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
       <strong>Choose photos &amp; videos</strong>
@@ -131,6 +132,11 @@
     var bars = document.querySelectorAll(".bar span");
     bars.forEach(function (b, i) { b.classList.toggle("on", i < n); });
     window.scrollTo(0, 0);
+  }
+
+  // Android's system sign-in window (a WebView) can't open the photo picker.
+  if (/Android/.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent)) {
+    $("wvNote").hidden = false; $("wvAddr").textContent = location.host;
   }
 
   // Remember the guest between visits on this phone.
