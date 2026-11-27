@@ -207,7 +207,7 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var state = { view: "moments", fav: false, event: null, items: [], byId: {}, moments: [], events: [], albums: [],
-                picked: {}, order: [], open: -1, sig: "", busy: false };
+                picked: {}, order: [], open: -1, busy: false, etag: null, layout: "", tileEls: {}, tileSig: {} };
 
   function fmtDay(iso) {
     var d = new Date(iso); if (isNaN(d)) return "";
@@ -224,16 +224,47 @@
   }
 
   // ---- data
+  // Polls send the last ETag ("no-cache"): an unchanged library costs a body-less 304
+  // and no work here. When something did change, only the tiles that changed are
+  // rebuilt, unless the layout itself (items, order, moments) changed.
+  function sigOf(it) { return [it.favourite, it.thumb, it.guest, it.event, it.taken_at, it.kind].join("|"); }
+
   function load(force) {
-    return fetch("/api/library", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-      var sig = JSON.stringify([j.items.map(function (i) { return [i.id, i.favourite, i.event, i.taken_at, i.thumb]; }), j.albums, j.settings]);
+    return fetch("/api/library", { cache: "no-cache" }).then(function (r) {
+      var tag = r.headers.get("ETag");
+      if (!force && tag && tag === state.etag) return null;
+      state.etag = tag;
+      return r.json();
+    }).then(function (j) {
+      if (!j) return;
       state.settings = j.settings || {};
-      if (sig === state.sig && !force) return;
-      state.sig = sig; state.items = j.items; state.moments = j.moments; state.events = j.events || []; state.albums = j.albums || [];
+      var layout = JSON.stringify([j.items.map(function (i) { return [i.id, i.event, i.taken_at]; }),
+        j.moments.map(function (m) { return [m.event, m.start, m.end, m.ids.length]; }), j.events]);
+      var prev = state.byId, favChanged = j.items.some(function (i) { return prev[i.id] && prev[i.id].favourite !== i.favourite; });
+      state.items = j.items; state.moments = j.moments; state.events = j.events || []; state.albums = j.albums || [];
       state.byId = {}; j.items.forEach(function (it) { state.byId[it.id] = it; });
       Object.keys(state.picked).forEach(function (id) { if (!state.byId[id]) delete state.picked[id]; });
+      if (layout === state.layout && !(state.fav && favChanged)) return patch(prev);
+      state.layout = layout;
       render();
     }).catch(function () { $("empty").hidden = false; $("empty").innerHTML = '<span class="err">The app isn’t responding. Is it still running?</span>'; });
+  }
+
+  function patch(prev) {
+    state.items.forEach(function (it) {
+      if (prev[it.id] && sigOf(prev[it.id]) === sigOf(it)) return;
+      var old = state.tileEls[it.id], fresh = cachedTile(it);
+      if (old && old !== fresh && old.parentNode) old.parentNode.replaceChild(fresh, old);
+    });
+    summary(); renderAlbums(); refreshPicks(); renderGallery();
+  }
+
+  // One element per item, kept across renders, rebuilt only when its data changes.
+  function cachedTile(it) {
+    var s = sigOf(it), el = state.tileEls[it.id];
+    if (!el || state.tileSig[it.id] !== s) { el = tile(it); state.tileEls[it.id] = el; state.tileSig[it.id] = s; }
+    el.classList.toggle("picked", !!state.picked[it.id]);
+    return el;
   }
 
   // ---- filters
@@ -271,9 +302,13 @@
     empty.hidden = shown.length > 0;
     empty.textContent = !state.items.length ? "Nothing approved yet. Approve photos on the Review screen and they appear here."
       : state.fav ? "No favourites here yet. Hover a photo and tap ★, or press S in the large view." : "Nothing matches this filter.";
+    Object.keys(state.tileEls).forEach(function (id) { if (!state.byId[id]) { delete state.tileEls[id]; delete state.tileSig[id]; } });
+    summary(); renderAlbums(); bar(); renderGallery();
+  }
+
+  function summary() {
     $("sub").textContent = plural(state.items.length, "item") + " approved · " + plural(state.items.filter(function (i) { return i.favourite; }).length, "favourite") +
       ". Grouped into moments by when they were taken.";
-    renderAlbums(); bar(); renderGallery();
   }
 
   function renderMoments(content) {
@@ -327,7 +362,7 @@
 
   function grid(ids) {
     var g = document.createElement("div"); g.className = "grid";
-    ids.forEach(function (id) { state.order.push(id); g.appendChild(tile(state.byId[id])); });
+    ids.forEach(function (id) { state.order.push(id); g.appendChild(cachedTile(state.byId[id])); });
     return g;
   }
 
@@ -402,7 +437,7 @@
   function setFav(ids, on) {
     return post("/api/items/update", { ids: ids, favourite: on }).then(function (j) {
       toast(plural(j.changed.length, "item") + (on ? " starred" : " unstarred"));
-      return load(true);
+      return load(false);  // the ETag changed, so this fetches; only the starred tiles are rebuilt
     }).catch(function (e) { toast(e.message); });
   }
   $("actFav").addEventListener("click", function () { setFav(Object.keys(state.picked), true); });

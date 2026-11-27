@@ -181,8 +181,18 @@
   $("customFrame").onerror = function () { document.body.classList.remove("frame-custom", "framed"); };
 
   // ---- playlist
+  var wallTag = null;
   function poll() {
-    fetch("/api/wall", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    fetch("/api/wall", { cache: "no-cache" }).then(function (r) {
+      var tag = r.headers.get("ETag");
+      if (tag && tag === wallTag) return null;  // 304 behind the scenes: nothing changed
+      wallTag = tag;
+      return r.json();
+    }).then(function (j) {
+      if (!j) {
+        if (!current && !pending && list.length && !paused) next();
+        return;
+      }
       cfg.photo = Math.max(3, Number(j.photo_seconds) || 8);
       cfg.video = Math.max(5, Number(j.video_max_seconds) || 60);
       cfg.collageEvery = Math.max(0, Number(j.collage_every) || 0);
@@ -292,7 +302,7 @@
         got = got.filter(Boolean);
         if (got.length < 3) return skip();
         token.members = got.map(function (g) { return g.p.id; });
-        var back = document.createElement("div"); back.className = "back"; back.style.backgroundImage = "url(" + got[0].p.url + ")";
+        var back = document.createElement("div"); back.className = "back"; back.style.backgroundImage = "url(" + backdrop(got[0].p) + ")";
         var box = document.createElement("div"); box.className = "collage n" + got.length;
         got.forEach(function (g) {
           var cell = document.createElement("div"); cell.className = "cell";
@@ -319,7 +329,7 @@
       var img = new Image();
       img.decoding = "async"; img.alt = "";
       img.onload = function () {
-        var back = document.createElement("div"); back.className = "back"; back.style.backgroundImage = "url(" + it.url + ")";
+        var back = document.createElement("div"); back.className = "back"; back.style.backgroundImage = "url(" + backdrop(it) + ")";
         slide.style.setProperty("--dur", (cfg.photo + 1.5) + "s");
         slide.appendChild(back);
         if (polaroid) slide.appendChild(card(img, img.naturalWidth, img.naturalHeight, it));
@@ -341,6 +351,10 @@
       }, 1400);
     });
   }
+
+  // The blurred background: the small preview looks the same once blurred, and spares the
+  // laptop's graphics from blurring a 12-megapixel photo on every slide.
+  function backdrop(it) { return it.thumb ? "/thumb/" + it.id : it.url; }
 
   // Polaroid: the photo on a white card sized to its shape, with a handwritten-style caption.
   function card(media, w, h, it) {

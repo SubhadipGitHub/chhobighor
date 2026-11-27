@@ -25,6 +25,8 @@
   main{max-width:1400px;margin:0 auto;padding:20px 20px 64px;display:flex;flex-direction:column;gap:16px}
   h1{margin:0;font-size:32px;font-weight:600;line-height:1.15}
   .sub{margin:4px 0 0;color:var(--muted)}
+  .banner{padding:12px 16px;border-radius:14px;background:#3A2A14;border:1px solid rgba(242,169,59,.5);color:#FFE3B5;font-size:14px}
+  .banner a{color:var(--marigold);font-weight:700}
   .tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid rgba(247,241,230,.08)}
   .tab{min-height:44px;padding:0 16px;border:none;border-bottom:3px solid transparent;background:transparent;color:var(--muted);font:600 15px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .tab[aria-selected=true]{color:var(--shell);border-bottom-color:var(--marigold)}
@@ -102,6 +104,8 @@
     <p class="sub">Nothing reaches the TV until you approve it. Approved photos are filed by event in the library folder.</p>
   </div>
 
+  <div class="banner" id="aoBanner" role="status" hidden>Auto-open is still set up on this laptop, but its hotspot is off. When the wedding is over, <a href="/check">turn auto-open off in Network check</a> (Windows asks for permission).</div>
+
   <div class="tabs" role="tablist" aria-label="Status">
     <button class="tab" role="tab" type="button" data-status="review" aria-selected="true">To review<span class="n" id="n-review">0</span></button>
     <button class="tab" role="tab" type="button" data-status="approved" aria-selected="false">On the wall<span class="n" id="n-approved">0</span></button>
@@ -150,7 +154,7 @@
     rejected: [["review", "Back to review", "", "↩", "u"], ["approved", "Approve", "ok", "✓", "a"]]
   };
   var DONE = { approved: "on the wall", rejected: "rejected", review: "back in review" };
-  var state = { status: "review", items: [], shown: [], picked: {}, event: "", guest: "", tiles: {}, open: -1, undo: null, busy: false };
+  var state = { status: "review", items: [], shown: [], picked: {}, event: "", guest: "", tiles: {}, open: -1, undo: null, busy: false, etag: null };
 
   function fmtTime(iso) { return iso ? iso.slice(11, 16) : ""; }
   function fmtDay(iso) { return iso ? iso.slice(5, 10).split("-").reverse().join("/") : ""; }
@@ -158,10 +162,21 @@
   var canShow = function (it) { return it.kind === "video" || !/^\.(heic|heif)$/.test(it.ext); };
 
   // ---- data
+  // "no-cache" makes the browser send the last ETag; the server answers 304 while
+  // nothing has changed, and then we skip parsing and rendering entirely.
   function load() {
-    return fetch("/api/items?status=" + state.status, { cache: "no-store" })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { state.items = j.items; counts(j.counts); filters(j.events || []); render(); })
+    var status = state.status;
+    return fetch("/api/items?status=" + status, { cache: "no-cache" })
+      .then(function (r) {
+        var tag = status + r.headers.get("ETag");
+        if (tag === state.etag) return null;
+        state.etag = tag;
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j || status !== state.status) return;
+        state.items = j.items; counts(j.counts); filters(j.events || []); render();
+      })
       .catch(function () { $("empty").hidden = false; $("empty").innerHTML = '<span class="err">The app isn’t responding. Is it still running?</span>'; });
   }
 
@@ -307,7 +322,7 @@
       document.querySelectorAll(".tab").forEach(function (t) { t.setAttribute("aria-selected", String(t === tab)); });
       state.status = tab.dataset.status; state.picked = {}; state.event = ""; state.guest = "";
       Object.keys(state.tiles).forEach(function (id) { var t = state.tiles[id]; if (t.parentNode) t.parentNode.removeChild(t); });
-      state.tiles = {}; state.items = [];
+      state.tiles = {}; state.items = []; state.etag = null;
       load();
     });
   });
@@ -400,8 +415,17 @@
     move(u.ids, u.to, u.from, true);
   });
 
-  load();
+  // Reminder, not a nag: only when auto-open's hosts entries exist but the hotspot is off.
+  function autoOpenReminder() {
+    fetch("/api/net", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (n) {
+      var ao = n.auto_open || {};
+      $("aoBanner").hidden = !(ao.hosts_ip && !ao.matches);
+    }).catch(function () {});
+  }
+
+  load(); autoOpenReminder();
   setInterval(function () { if (!state.busy && !document.hidden) load(); }, 3000);
+  setInterval(autoOpenReminder, 60000);
 })();
 </script>
 <script src="/thumbs.js"></script>

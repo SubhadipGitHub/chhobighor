@@ -97,7 +97,7 @@
   function showable(it) { return it.thumb || it.kind === "video" || IOS || !/^\.(heic|heif)$/.test(it.ext); }
 
   function load() {
-    fetch("/api/gallery", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    fetch("/api/gallery", { cache: "no-cache" })  // 304 when unchanged: saves phones' Wi-Fi.then(function (r) { return r.json(); }).then(function (j) {
       state.couple = j.couple || "";
       if (state.couple) { $("title").textContent = state.couple + "’s gallery"; document.title = "Gallery · " + state.couple; }
       if (!j.enabled) {

@@ -797,6 +797,85 @@ class ServerTest(unittest.TestCase):
         finally:
             self.app["elevate"] = real
 
+    # -- performance: ETags, startup index, wall payload
+    def test_list_apis_answer_304_until_something_changes(self):
+        for path in ("/api/items?status=review", "/api/library", "/api/wall", "/api/review"):
+            st, hdrs, body = self.raw("GET", path)
+            self.assertEqual(st, 200, path)
+            self.assertEqual(hdrs["cache-control"], "no-cache")
+            tag = hdrs["etag"]
+            st, hdrs2, body2 = self.raw("GET", path, headers={"If-None-Match": tag})
+            self.assertEqual((st, body2, hdrs2["etag"]), (304, b"", tag), path)
+        st, hdrs, _ = self.raw("GET", "/api/library")
+        sha = self.upload()  # any change: new ETag, full answer again
+        st, hdrs2, body = self.raw("GET", "/api/library", headers={"If-None-Match": hdrs["etag"]})
+        self.assertEqual(st, 200)
+        self.assertNotEqual(hdrs2["etag"], hdrs["etag"])
+        st, hdrs3, _ = self.raw("GET", "/api/wall")
+        self.move([sha], "approved")
+        self.assertEqual(self.raw("GET", "/api/wall", headers={"If-None-Match": hdrs3["etag"]})[0], 200)
+        st, hdrs4, _ = self.raw("GET", "/api/wall")
+        try:
+            self.post("/api/config", {"wall_photo_seconds": 9})  # settings changes count too
+            self.assertEqual(self.raw("GET", "/api/wall", headers={"If-None-Match": hdrs4["etag"]})[0], 200)
+        finally:
+            self.app["config"]["wall_photo_seconds"] = 8
+        self.as_guest()
+        st, hdrs5, _ = self.raw("GET", "/api/gallery")
+        self.assertEqual(self.raw("GET", "/api/gallery", headers={"If-None-Match": hdrs5["etag"]})[0], 304)
+
+    def test_keep_alive_for_gets_and_close_after_posts(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            for path in ("/api/info", "/api/library", "/vendor/qrcode.js"):  # three requests, one connection
+                c.request("GET", path)
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.status, 200, path)
+                self.assertNotEqual((r.getheader("Connection") or "").lower(), "close", path)
+            c.request("POST", "/api/welcome", body=b"{}", headers={"Content-Type": "application/json"})
+            r = c.getresponse()
+            r.read()
+            self.assertEqual(r.getheader("Connection"), "close")
+        finally:
+            c.close()
+
+    def test_wall_list_has_only_what_the_wall_uses(self):
+        sha = self.upload()
+        self.move([sha], "approved")
+        item = [i for i in self.req("GET", "/api/wall")[1]["items"] if i["id"] == sha][0]
+        self.assertEqual(set(item), set(app.WALL_FIELDS))
+        self.assertNotIn("device", item)
+
+    def test_startup_index_is_used_and_trusts_changed_sidecars(self):
+        sha = self.upload()
+        self.store.save_index()
+        with open(self.store.index_path, encoding="utf-8") as fh:
+            index = json.load(fh)
+        rel = os.path.relpath(self.store.path_of(sha) + ".json", self.tmp)
+        self.assertEqual(index["entries"][rel][2]["sha256"], sha)
+        # Same size and time in the index -> the cached copy is used without opening the sidecar.
+        index["entries"][rel][2] = dict(index["entries"][rel][2], guest="FROM-INDEX")
+        with self.store.index_lock:  # keep the live server's 30 s autosave from rewriting it meanwhile
+            with open(self.store.index_path, "w", encoding="utf-8") as fh:
+                json.dump(index, fh)
+            cached = app.Store(self.tmp, 1024, autosave=False)
+        self.assertEqual(cached.items[sha]["meta"]["guest"], "FROM-INDEX")
+        # Edit the sidecar on disk -> its size/time no longer match -> it is read again.
+        path = self.store.path_of(sha) + ".json"
+        with open(path, encoding="utf-8") as fh:
+            meta = json.load(fh)
+        meta["guest"] = "Edited by hand"
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh)
+        fresh = app.Store(self.tmp, 1024, autosave=False)
+        self.assertEqual(fresh.items[sha]["meta"]["guest"], "Edited by hand")
+        self.assertEqual(len(fresh.items), len(self.store.items))
+        # A broken index is ignored, not fatal.
+        with open(self.store.index_path, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        self.assertEqual(len(app.Store(self.tmp, 1024, autosave=False).items), len(self.store.items))
+
     def test_index_rebuilds_from_disk(self):
         sha = self.upload()
         self.move([sha], "approved")
@@ -978,6 +1057,21 @@ class HelperTest(unittest.TestCase):
                  {"id": "d", "event": "", "taken_at": "2025-12-14T09:00:00"}]
         got = app.group_moments(items, 45)
         self.assertEqual([(m["event"], m["ids"]) for m in got], [("", ["d"]), ("Haldi", ["a", "b"]), ("Haldi", ["c"])])
+
+    def test_local_ipv4s_is_cached_briefly(self):
+        calls = []
+        real = app._local_ipv4s
+        app._local_ipv4s = lambda: calls.append(1) or ["192.168.137.1"]
+        try:
+            app._IPS_CACHE.update(at=0.0, value=None)
+            self.assertEqual(app.local_ipv4s(), ["192.168.137.1"])
+            app.local_ipv4s()
+            self.assertEqual(len(calls), 1)  # second call within 5 s reuses the answer
+            app.local_ipv4s(0)
+            self.assertEqual(len(calls), 2)  # max_age=0 forces a fresh look
+        finally:
+            app._local_ipv4s = real
+            app._IPS_CACHE.update(at=0.0, value=None)
 
     def test_local_ipv4s_runs(self):
         ips = app.local_ipv4s()
