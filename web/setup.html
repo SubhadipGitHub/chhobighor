@@ -56,6 +56,8 @@
   .pv.custom .none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;font-weight:600;text-align:center;padding:8px}
   label.tick{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
   label.tick input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--marigold);flex:none}
+  .warn{margin:0;color:#FFD7A0;font-size:14px}
+  .pw .btn{white-space:nowrap;flex:none}
   .info{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:14px}
   .info span:nth-child(odd){color:var(--muted)}
   code{padding:2px 6px;border-radius:6px;background:var(--dusk);font-size:12.5px;word-break:break-all}
@@ -161,9 +163,25 @@
     </div>
     <div class="info">
       <span>Port</span><span id="port"></span>
-      <span>Data folder</span><span><code id="folder"></code></span>
     </div>
-    <p class="help">Port and data folder are read when the app starts: change them in config.json, then restart.</p>
+    <p class="help">The port is read when the app starts: change it in config.json, then restart.</p>
+  </section>
+
+  <section class="card" aria-labelledby="h6">
+    <h2 id="h6"><span class="num">6</span>Folders</h2>
+    <p class="warn" id="folderWarn" hidden></p>
+    <label class="f">Where photos are kept (data folder)
+      <span class="pw"><input type="text" id="dataFolder" spellcheck="false" autocomplete="off">
+      <button class="btn small" type="button" id="useData">Use this folder</button></span>
+    </label>
+    <p class="help" id="dataHelp">Created automatically if it doesn’t exist, together with its <code>library</code>, <code>_review</code> and <code>_rejected</code> folders. Switching takes effect at once. Photos already in the old folder stay there: copy them across first if you want them in the new one.</p>
+    <div class="row" id="dataSuggest"></div>
+    <label class="f">Backup folder (optional)
+      <input type="text" id="backupFolder" spellcheck="false" autocomplete="off" placeholder="e.g. E:\Wedding backup">
+    </label>
+    <p class="help">Where <b>Back up</b> in the Library copies everything to; created automatically. Best on a USB stick or external drive, so the photos survive if this laptop doesn’t. Saved with <b>Save settings</b>.</p>
+    <p class="warn" id="backupWarn" hidden>That folder is on a drive inside this laptop: if the laptop is lost or broken, the backup goes with it.</p>
+    <div class="row" id="backupSuggest"></div>
   </section>
 </main>
 
@@ -186,7 +204,8 @@
 
   function current() {
     var out = { couple: $("couple").value.trim(), events: state.events.slice(), wifi_name: $("wifiName").value,
-                wifi_password: $("wifiPass").value, wall_frame: state.frame, wall_captions: $("wall_captions").checked };
+                wifi_password: $("wifiPass").value, wall_frame: state.frame, wall_captions: $("wall_captions").checked,
+                backup_folder: $("backupFolder").value.trim() };
     NUMS.forEach(function (k) { out[k] = $(k).value === "" ? null : Number($(k).value); });
     return out;
   }
@@ -272,8 +291,9 @@
     $("couple").value = cfg.couple || ""; $("wifiName").value = cfg.wifi_name || ""; $("wifiPass").value = cfg.wifi_password || "";
     state.events = (cfg.events || []).slice(); state.frame = cfg.wall_frame || "none";
     $("wall_captions").checked = cfg.wall_captions !== false;
+    $("backupFolder").value = cfg.backup_folder || "";
     NUMS.forEach(function (k) { $(k).value = cfg[k]; });
-    renderEvents(); renderFrames();
+    renderEvents(); renderFrames(); backupWarn();
     state.saved = current();
   }
 
@@ -307,12 +327,60 @@
       .catch(function (e) { msg(e.message, "err"); $("save").disabled = false; });
   });
 
+  // ---- folders
+  function drive(p) { var m = /^([A-Za-z]):/.exec(p || ""); return m ? m[1].toUpperCase() : ""; }
+  function backupWarn() {
+    var d = drive($("backupFolder").value), info = (state.drives || []).filter(function (x) { return drive(x.path) === d; })[0];
+    // Same drive as the photos, or a drive inside the laptop: a backup there doesn't protect much.
+    $("backupWarn").hidden = !d || !(d === drive(state.folder) || (info && info.internal));
+  }
+  function suggestions(box, list, onPick) {
+    box.innerHTML = "";
+    list.forEach(function (s) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.textContent = s.label;
+      b.addEventListener("click", function () { onPick(s.value); });
+      box.appendChild(b);
+    });
+  }
+  function folders(j) {
+    state.folder = j.folder; state.drives = j.drives || [];
+    $("dataFolder").value = j.folder;
+    $("folderWarn").hidden = !j.folder_warning; $("folderWarn").textContent = j.folder_warning || "";
+    var usb = state.drives.filter(function (x) { return !x.internal; });
+    var sep = (j.folder || "").indexOf("\\") >= 0 ? "\\" : "/";
+    var join = function (root, name) { return root.replace(/[\\/]+$/, "") + sep + name; };
+    suggestions($("dataSuggest"), [{ label: "Next to the app (default)", value: j.default_folder }].concat(usb.map(function (x) {
+      return { label: "On " + x.path + (x.label ? " " + x.label : ""), value: join(x.path, "Chhobighor") };
+    })), function (v) { $("dataFolder").value = v; $("dataFolder").focus(); });
+    suggestions($("backupSuggest"), usb.map(function (x) {
+      return { label: "Use " + x.path + (x.label ? " " + x.label : "") + (x.kind === "usb" ? " (USB)" : ""), value: join(x.path, "Chhobighor backup") };
+    }), function (v) { $("backupFolder").value = v; backupWarn(); refresh(); });
+    backupWarn();
+  }
+  $("backupFolder").addEventListener("input", backupWarn);
+  $("useData").addEventListener("click", function () {
+    var want = $("dataFolder").value.trim();
+    if (!want) return msg("Enter a folder for the photos.", "err");
+    if (want === state.folder) return msg("Already using that folder.", "ok");
+    if (!window.confirm("Keep new photos in:\n" + want + "\n\nIt is created if it doesn’t exist. Photos already in\n" + state.folder + "\nstay there (copy them across first if you want them in the new folder).")) return;
+    $("useData").disabled = true; msg("Switching folders…");
+    fetch("/api/data-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: want }) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Couldn’t switch"); return j; }); })
+      .then(function (j) {
+        state.folder = j.folder; $("dataFolder").value = j.folder; $("folderWarn").hidden = true;
+        msg("Photos are now kept in " + j.folder + (j.items ? " (" + j.items + " already there)." : ". It’s ready and empty."), "ok");
+        backupWarn();
+      })
+      .catch(function (e) { msg(e.message, "err"); })
+      .then(function () { $("useData").disabled = false; });
+  });
+
   document.addEventListener("input", refresh);
   window.addEventListener("beforeunload", function (e) { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
 
   fetch("/api/config", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
     state.firstRun = j.first_run; state.custom = j.custom_frame; state.ranges = j.ranges || {};
-    $("port").textContent = j.port; $("folder").textContent = j.folder;
+    $("port").textContent = j.port; folders(j);
     if (j.config_path) $("cfgPath").textContent = j.config_path;
     fill(j.config);
     if (state.firstRun) {

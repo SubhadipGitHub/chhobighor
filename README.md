@@ -12,7 +12,25 @@ The first time the app starts with no `config.json` next to it, **Set up your wa
 4. the TV wall: frame, seconds per photo, longest video, collages;
 5. limits.
 
-**Save and continue** writes `config.json` and moves on to the network check. Change any of it later from **Settings** in the top bar. Changes apply at once, with no restart. Only the port and the data folder need you to edit `config.json` and restart.
+**Save and continue** writes `config.json` and moves on to the network check. Change any of it later from **Settings** in the top bar. Changes apply at once, with no restart. Only the port needs you to edit `config.json` and restart.
+
+### Folders
+
+**Settings → Folders** sets both folders.
+
+**Data folder** (where photos are kept, `ChhobighorData` next to the app by default):
+- Type a folder, or pick a suggestion such as a USB drive, then click **Use this folder**.
+- The folder and its structure (`library`, `_review`, `_rejected`, previews) are created if missing, and the switch takes effect at once.
+- Photos already in the old folder stay there; copy them across first if you want them in the new one.
+- The app refuses a whole drive, Windows' own folders, and a folder inside the backup folder.
+- If the data folder isn't available when the app starts (its USB drive isn't plugged in, say), the app still starts, using the default folder, and Settings says so.
+
+**Backup folder** (optional):
+- Where **Back up** copies everything. It's created when you save, and again when backing up if it has gone missing.
+- It's offered first in the Library's backup card, and backups go straight into it.
+- Settings warns if it's on a drive inside this laptop or on the same drive as the photos.
+
+If any of the app's folders are deleted while it's running, they're recreated the next time a photo arrives, is approved or gets a preview.
 
 ### Wall frames and collages
 
@@ -63,7 +81,7 @@ Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR,
 
 The photos exist only on this laptop until you back them up. **Back up to USB** in the Library copies everything received (approved, waiting and rejected) to a USB stick or external drive, each with its `.json` note.
 
-- **Where:** pick the drive and click **Back up now**. It goes into `Chhobighor backup\<your names>\` on that drive, in the same folders as the app (`library\<event>\`, `_review\`, `_rejected\`), with a `README.txt`.
+- **Where:** pick your backup folder (set in Settings → Folders) or a drive, and click **Back up now**. A backup folder is filled directly; on a drive it goes into `Chhobighor backup\<your names>\`. Either way it uses the same folders as the app (`library\<event>\`, `_review\`, `_rejected\`), with a `README.txt`, and missing folders are created.
 - **Run it again any time:** only new photos are copied. A photo approved or moved to another event since is moved on the drive, not copied again, and changed notes (a new star, a new event) are updated.
 - **Safe to interrupt:** files are written under a temporary name and renamed when complete, so unplugging mid-backup never leaves a half photo that looks whole. **Stop** works the same way; the next backup finishes the job. It checks free space before starting.
 - **Only real external drives count:** USB, SD and FireWire drives are listed first. Drives inside the laptop are marked, because a backup there is lost with the laptop. The drive holding the app's data is never offered.

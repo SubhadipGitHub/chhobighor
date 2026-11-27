@@ -642,14 +642,17 @@
     clearTimeout(bTimer);
     fetch("/api/backup", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       var s = j.state || {}, sel = $("bDrive"), keep = sel.value;
-      drives = j.drives || [];
+      // The backup folder from Settings comes first (backed up straight into it), then drives.
+      drives = (j.folder ? [{ path: j.folder.path, label: "", kind: j.folder.kind, internal: j.folder.internal,
+                              free: j.folder.free, mine: true }] : []).concat(j.drives || []);
       var sig = JSON.stringify(drives.map(function (d) { return d.path + "|" + d.label; }));
       if (sel.dataset.sig !== sig) {
         sel.dataset.sig = sig; sel.innerHTML = "";
         if (!drives.length) { var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Plug in a USB drive…"; sel.appendChild(o0); }
         drives.forEach(function (d) {
           var o = document.createElement("option"); o.value = d.path;
-          o.textContent = d.path + (d.label ? "  " + d.label : "") + " · " + (d.kind === "usb" ? "USB" : d.internal ? "inside this laptop" : "drive") + " · " + fmtGB(d.free) + " free";
+          o.textContent = d.path + (d.label ? "  " + d.label : "") + " · " + (d.mine ? "your backup folder" + (d.internal ? ", inside this laptop" : "")
+            : d.kind === "usb" ? "USB" : d.internal ? "inside this laptop" : "drive") + (d.free != null ? " · " + fmtGB(d.free) + " free" : "");
           sel.appendChild(o);
         });
         if (keep && drives.some(function (d) { return d.path === keep; })) sel.value = keep;

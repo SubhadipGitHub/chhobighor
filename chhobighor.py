@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.9.1"
+VERSION = "0.10.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -58,6 +58,7 @@ DEFAULT_CONFIG = {
     "wall_frame": "none",
     "wall_collage_every": 6,       # a collage slide after every N single slides; 0 = never
     "wall_captions": True,         # guest name and message on the TV (never shown when empty)
+    "backup_folder": "",           # optional: where "Back up" copies to (e.g. a folder on a USB drive)
 }
 
 INDEX_FORMAT = 1
@@ -72,7 +73,7 @@ INT_RANGES = {
     "moment_gap_minutes": (5, 480), "gallery_zip_max_mb": (50, 4096), "wall_collage_every": (0, 50),
 }
 BOOLS = ("wall_captions",)
-EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame") + BOOLS + tuple(INT_RANGES)
+EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame", "backup_folder") + BOOLS + tuple(INT_RANGES)
 
 
 def validate_config(body):
@@ -118,6 +119,11 @@ def validate_config(body):
         if body["wall_frame"] not in FRAMES:
             errors.append("Frame must be one of: %s." % ", ".join(FRAMES))
         clean["wall_frame"] = body["wall_frame"]
+    if "backup_folder" in body:  # checked further (created, writable) when saved
+        v = body["backup_folder"]
+        if not isinstance(v, str) or len(v) > 240 or "\0" in v:
+            errors.append("Backup folder: a folder path, or empty.")
+        clean["backup_folder"] = v.strip() if isinstance(v, str) else ""
     for key in BOOLS:
         if key in body:
             if not isinstance(body[key], bool):
@@ -512,6 +518,62 @@ def list_drives(data_root):
     return out
 
 
+def resolve_folder(path):
+    """A folder setting as an absolute path; a relative one is next to the app."""
+    path = os.path.expandvars(os.path.expanduser((path or "").strip().strip('"')))
+    return os.path.abspath(path if os.path.isabs(path) else os.path.join(HOME_DIR, path))
+
+
+def is_inside(child, parent):
+    c = os.path.normcase(os.path.abspath(child)).rstrip("\\/")
+    p = os.path.normcase(os.path.abspath(parent)).rstrip("\\/")
+    return c == p or c.startswith(p + os.sep)
+
+
+def folder_problem(path, avoid=()):
+    """Why `path` can't be used for photos or backups (None if fine). Creates the
+    folder and its parents if missing, and proves it can be written to."""
+    if not path or len(path) > 240 or "\0" in path:
+        return "Enter a folder, for example D:\\Wedding photos."
+    if os.path.dirname(path.rstrip("\\/")) == path.rstrip("\\/") or os.path.splitdrive(path)[1] in ("", "\\", "/"):
+        return "Choose a folder, not the whole drive (for example %s)." % os.path.join(path, "Chhobighor")
+    system = os.environ.get("SystemRoot")
+    if (system and is_inside(path, system)) or is_inside(path, WEB_DIR):
+        return "That folder belongs to Windows or the app. Choose another."
+    for label, other in avoid:
+        if other and (is_inside(path, other) or is_inside(other, path)):
+            return "It can't be inside the %s, or contain it." % label
+    if os.path.exists(path) and not os.path.isdir(path):
+        return "That is a file, not a folder."
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, ".chhobighor-write-test")
+        with open(probe, "w", encoding="utf-8") as fh:
+            fh.write("ok")
+        os.remove(probe)
+    except OSError as err:
+        return "Can't create or write to that folder (%s). Is the drive plugged in?" % (err.strerror or err)
+    return None
+
+
+def folder_info(path):
+    """Free space and whether a folder is on a drive inside this laptop (for the UI)."""
+    probe = path
+    while probe and not os.path.exists(probe) and os.path.dirname(probe) != probe:
+        probe = os.path.dirname(probe)
+    try:
+        free = shutil.disk_usage(probe).free
+    except OSError:
+        free = None
+    internal, kind = False, "drive"
+    if os.name == "nt" and os.path.splitdrive(path)[0][1:] == ":":
+        letter = os.path.splitdrive(path)[0][0].upper()
+        external = _drive_bus_external(letter)
+        kind = "usb" if external else "drive"
+        internal = external is False or letter + ":" == os.environ.get("SystemDrive", "C:").upper()
+    return {"path": path, "exists": os.path.isdir(path), "free": free, "kind": kind, "internal": internal}
+
+
 def _drive_bus_external(letter):
     """True if the drive is on USB / SD / FireWire, False if it is on an internal bus
     (SATA, NVMe, ...), None if Windows wouldn't say. Asks the volume for its
@@ -579,14 +641,16 @@ class Backup:
         with self.store.lock:
             return sum(1 for it in self.store.items.values() if it["meta"].get("received_at", "") >= since)
 
-    def start(self, drive, couple):
+    def start(self, drive, couple, exact=False):
+        """Back up to `drive`/Chhobighor backup/<couple>/, or, with `exact`, straight
+        into `drive` (the backup folder chosen in Settings)."""
         with self.lock:
             if self.state.get("running"):
                 return False
             self.stop_flag = False
             self.state = {"running": True, "drive": drive, "files": 0, "files_total": 0, "bytes": 0,
                           "bytes_total": 0, "copied": 0, "moved": 0, "now": "", "error": "", "done": False}
-        threading.Thread(target=self.run, args=(drive, couple), daemon=True).start()
+        threading.Thread(target=self.run, args=(drive, couple, exact), daemon=True).start()
         return True
 
     def stop(self):
@@ -596,12 +660,12 @@ class Backup:
         with self.lock:
             return dict(self.state)
 
-    def run(self, drive, couple):
+    def run(self, drive, couple, exact=False):
         st = self.state
         started = now_iso()
         try:
-            dest = os.path.join(drive, "Chhobighor backup", folder_name(couple, "Wedding"))
-            os.makedirs(dest, exist_ok=True)
+            dest = drive if exact else os.path.join(drive, "Chhobighor backup", folder_name(couple, "Wedding"))
+            os.makedirs(dest, exist_ok=True)  # the whole structure below is created as needed
             manifest = self._load_manifest(dest)
             with self.store.lock:
                 items = [(sha, it["path"]) for sha, it in self.store.items.items()]
@@ -658,6 +722,7 @@ class Backup:
                 usage = shutil.disk_usage(dest)
                 self.last = {"started_at": started, "finished_at": now_iso(), "drive": drive, "folder": dest,
                              "items": len(plan), "free_after": usage.free}
+                os.makedirs(os.path.dirname(self.info_path), exist_ok=True)
                 write_json(self.info_path, self.last)
                 st["done"] = True
         except OSError as err:
@@ -1106,8 +1171,7 @@ class Store:
         self.library = os.path.join(self.root, "library")
         self.rejected = os.path.join(self.root, "_rejected")
         self.thumbs_dir = os.path.join(self.root, ".thumbs")
-        for d in (self.root, self.library, self.review, self.incoming, self.rejected, self.thumbs_dir):
-            os.makedirs(d, exist_ok=True)
+        self.ensure_dirs()
         self.thumbs = {n[:-4] for n in os.listdir(self.thumbs_dir) if n.endswith(".jpg") and SHA_RE.match(n[:-4])}
         self.thumb_leases = {}         # sha -> lease expiry (a laptop page is making its preview)
         self.thumb_failed = set()      # the laptop browser couldn't decode these (e.g. HEIC)
@@ -1137,6 +1201,12 @@ class Store:
         self.scan()
         if autosave:
             threading.Thread(target=self._autosave, daemon=True).start()
+
+    def ensure_dirs(self):
+        """Create the folder structure if any of it is missing: at startup, and again
+        before writing, in case someone deleted a folder while the app was running."""
+        for d in (self.root, self.library, self.review, self.incoming, self.rejected, self.thumbs_dir):
+            os.makedirs(d, exist_ok=True)
 
     def changed(self):
         """Call with self.lock held whenever something pages can see has changed."""
@@ -1218,6 +1288,7 @@ class Store:
                            for it in self.items.values() if it.get("sig")}
                 self.dirty = False
             try:
+                os.makedirs(self.root, exist_ok=True)
                 write_json(self.index_path, {"v": INDEX_FORMAT, "entries": entries}, compact=True)
             except OSError:
                 self.dirty = True
@@ -1285,6 +1356,7 @@ class Store:
     def set_gallery(self, mode):
         with self.lock:
             self.settings["guest_gallery"] = mode
+            self.ensure_dirs()
             write_json(self.settings_path, self.settings)
             self.changed()
 
@@ -1315,6 +1387,7 @@ class Store:
         with self.lock:
             if sha not in self.items:
                 return False
+        self.ensure_dirs()
         tmp = self.thumb_path(sha) + ".tmp"
         with open(tmp, "wb") as fh:
             fh.write(data)
@@ -1537,6 +1610,7 @@ class Store:
             if have + len(data) > total:
                 return 400, {"error": "More bytes than the file size."}
             self.started.setdefault(uid, time.time())
+            self.ensure_dirs()
             with open(self.part_path(uid), "ab") as fh:
                 fh.write(data)
             have += len(data)
@@ -1561,6 +1635,7 @@ class Store:
             stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
             guest = safe_name(info["guest"] or "guest", 24).replace(" ", "-")
             base = "%s_%s_%s" % (stamp, guest, safe_name(info["name"]))
+            self.ensure_dirs()
             target = reserve_path(self.review, base)
             replace_retry(part, target)
             taken, source = best_taken_at(target, info["name"], info.get("modified"))
@@ -1980,6 +2055,9 @@ class Handler(BaseHTTPRequestHandler):
                     "port": self.app["port"], "folder": store.root,
                     "config_path": self.app.get("config_path"), "first_run": bool(self.app.get("first_run")),
                     "custom_frame": os.path.exists(store.frame_path), "ranges": INT_RANGES,
+                    "folder_warning": self.app.get("folder_warning"), "items": len(store.items),
+                    "default_folder": resolve_folder(DEFAULT_CONFIG["folder"]),
+                    "drives": self.app["drives"](),  # for "use a USB drive" suggestions
                 })
             if path == "/frame.png":
                 if not os.path.exists(store.frame_path):
@@ -2047,8 +2125,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(404, {"error": "No preview yet"})
                 return self.send_media(store.thumb_path(m.group(1)))
             if path == "/api/backup":
-                bk = self.app["backup"]
+                bk, chosen = self.app["backup"], cfg.get("backup_folder")
                 return self.send_json(200, {"drives": self.app["drives"](), "state": bk.snapshot(),
+                                            "folder": folder_info(chosen) if chosen else None,
                                             "last": bk.last, "pending": bk.pending(), "items": len(store.items)})
             if path == "/api/thumbs/missing":
                 todo, left = store.thumbs_wanted()
@@ -2076,9 +2155,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/backup/start" and self.is_laptop():
             body = self.read_json()
             drive = body.get("drive") if isinstance(body, dict) else None
-            if drive not in [d["path"] for d in self.app["drives"]()]:  # only a drive we listed
+            chosen = self.app["config"].get("backup_folder")
+            exact = bool(chosen) and drive == chosen  # the backup folder from Settings: back up straight into it
+            if not exact and drive not in [d["path"] for d in self.app["drives"]()]:  # or a drive we listed
                 return self.send_json(400, {"error": "Choose one of the listed drives."})
-            if not self.app["backup"].start(drive, self.app["config"]["couple"]):
+            if exact:
+                problem = folder_problem(chosen, [("data folder", self.app["store"].root)])  # also re-creates it
+                if problem:
+                    return self.send_json(400, {"error": "Backup folder: " + problem})
+            if not self.app["backup"].start(drive, self.app["config"]["couple"], exact=exact):
                 return self.send_json(409, {"error": "A backup is already running."})
             return self.send_json(200, {"ok": True})
         if path == "/api/backup/stop" and self.is_laptop():
@@ -2114,6 +2199,13 @@ class Handler(BaseHTTPRequestHandler):
                                         "counts": self.app["store"].counts()})
         if path == "/api/config" and self.is_laptop():
             clean, errors = validate_config(self.read_json())
+            if not errors and clean.get("backup_folder"):
+                # Created now (with any missing parents) and checked writable, so a typo shows up here,
+                # not at the end of the wedding when someone clicks Back up.
+                clean["backup_folder"] = resolve_folder(clean["backup_folder"])
+                problem = folder_problem(clean["backup_folder"], [("data folder", self.app["store"].root)])
+                if problem:
+                    errors = ["Backup folder: " + problem]
             if errors:
                 return self.send_json(400, {"error": " ".join(errors), "errors": errors})
             try:
@@ -2121,6 +2213,17 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as err:
                 return self.send_json(500, {"error": "Couldn't save config.json: %s" % err})
             return self.send_json(200, {"config": saved, "first_run": False})
+        if path == "/api/data-folder" and self.is_laptop():
+            body = self.read_json()
+            wanted = body.get("folder") if isinstance(body, dict) else None
+            if not isinstance(wanted, str) or not wanted.strip():
+                return self.send_json(400, {"error": "Enter a folder, for example D:\\Wedding photos."})
+            try:
+                return self.send_json(200, switch_data_folder(self.app, wanted))
+            except ValueError as err:
+                return self.send_json(400, {"error": str(err)})
+            except OSError as err:
+                return self.send_json(500, {"error": "Couldn't switch folders: %s" % (err.strerror or err)})
         if path == "/api/frame" and self.is_laptop():
             return self.handle_frame_upload()
         if path == "/api/frame/remove" and self.is_laptop():
@@ -2268,19 +2371,56 @@ def save_config(app, clean):
     return {k: cfg[k] for k in EDITABLE}
 
 
-def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=None):
+def switch_data_folder(app, wanted):
+    """Point the app at another data folder, live. The folder and its structure are
+    created if missing; photos already in the old folder stay where they are.
+    Raises ValueError with a message for the person, OSError if the disk refuses."""
+    path = resolve_folder(wanted)
+    old = app["store"]
+    if is_inside(path, old.root) and is_inside(old.root, path):
+        return {"folder": old.root, "changed": False, "items": len(old.items)}
+    if app["backup"].snapshot().get("running"):
+        raise ValueError("A backup is running. Wait for it to finish, then switch.")
+    backup_folder = app["config"].get("backup_folder")
+    problem = folder_problem(path, [("backup folder", resolve_folder(backup_folder) if backup_folder else None)])
+    if problem:
+        raise ValueError(problem)
+    old.save_index()
+    new = Store(path, old.max_bytes, app["config"])
+    with app["lock"]:
+        app["store"], app["backup"] = new, Backup(new)
+        app["folder_warning"] = None
+    # Keep it short and portable when it's the usual folder next to the app.
+    default = resolve_folder(DEFAULT_CONFIG["folder"])
+    save_config(app, {"folder": DEFAULT_CONFIG["folder"] if is_inside(path, default) and is_inside(default, path) else path})
+    return {"folder": new.root, "changed": True, "items": len(new.items)}
+
+
+def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=None, fallback_folder=None):
     """Bind the first free port from `port` upward. Returns (server, app).
 
     With a `config_path` that doesn't exist yet, the laptop's "/" opens the
     setup screen first (first run). `extra_port` (80 in normal use) also serves
     the app there, best effort: phones' "do I have internet?" checks use port 80.
     Its outcome is in app["port80"]: "ok", an error message, or "off".
+
+    If the data folder can't be used (its USB drive isn't plugged in, say), the app
+    still starts, on `fallback_folder` (the usual folder next to the app), and
+    app["folder_warning"] says so; Settings shows it.
     """
-    store = Store(folder, int(cfg["max_file_mb"]) * 1048576, cfg)
+    warning = None
+    try:
+        store = Store(folder, int(cfg["max_file_mb"]) * 1048576, cfg)
+    except OSError as err:
+        fallback = fallback_folder or resolve_folder(DEFAULT_CONFIG["folder"])
+        warning = "Couldn't use the data folder %s (%s). Using %s until it's available again." % (
+            folder, err.strerror or err, fallback)
+        store = Store(fallback, int(cfg["max_file_mb"]) * 1048576, cfg)
     app = {"config": cfg, "store": store, "verbose": verbose, "lock": threading.Lock(),
            "config_path": config_path, "welcomed": {}, "elevate": elevate_hosts, "port80": "off",
-           "config_version": 0, "backup": Backup(store), "drives": lambda: list_drives(store.root),
+           "config_version": 0, "backup": Backup(store), "folder_warning": warning,
            "first_run": bool(config_path) and not os.path.exists(config_path)}
+    app["drives"] = lambda: list_drives(app["store"].root)  # follows a switch of data folder
     Handler.app = app
     last_err = None
     for p in range(port, port + 6):
@@ -2334,6 +2474,8 @@ def main(argv=None):
                             extra_port=None if args.no_port80 else 80)
     if app["first_run"]:
         print("\n  First run: the setup screen opens in your browser.")
+    if app["folder_warning"]:
+        print("\n  Warning: " + app["folder_warning"])
     ips = local_ipv4s()
     p = app["port"]
     print("")
