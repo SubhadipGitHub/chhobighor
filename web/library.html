@@ -14,7 +14,7 @@
   .brand{display:flex;align-items:center;gap:10px}
   .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
   nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
-  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 inherit;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
   .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
   .btn.small{min-height:34px;padding:0 12px;font-size:13px;border-radius:10px}
   .btn[aria-current=page]{background:var(--dusk);border-color:var(--dusk)}
@@ -25,19 +25,29 @@
   .sub{margin:4px 0 0;color:var(--muted)}
   .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
   .seg{display:inline-flex;border-radius:12px;background:var(--card);padding:3px}
-  .seg button{min-height:36px;padding:0 14px;border:none;border-radius:9px;background:transparent;color:var(--muted);font:600 14px/1 inherit;cursor:pointer}
+  .seg button{min-height:36px;padding:0 14px;border:none;border-radius:9px;background:transparent;color:var(--muted);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .seg button[aria-pressed=true]{background:var(--dusk);color:var(--shell)}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
-  .chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(247,241,230,.2);background:transparent;color:var(--soft);font:600 13px/1 inherit;cursor:pointer}
+  .chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(247,241,230,.2);background:transparent;color:var(--soft);font:600 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .chip[aria-pressed=true]{background:var(--shell);color:var(--ink);border-color:var(--shell)}
   .chip.star[aria-pressed=true]{background:var(--marigold);border-color:var(--marigold)}
-  select{min-height:36px;border-radius:10px;border:1px solid rgba(247,241,230,.2);background:var(--card);color:var(--shell);padding:0 10px;font:inherit}
+  select{min-height:36px;border-radius:10px;border:1px solid rgba(247,241,230,.2);background:var(--card);color:var(--shell);padding:0 10px;font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .spacer{flex:1}
   .sel{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
   .sel input{width:20px;height:20px;accent-color:var(--marigold)}
   .actions{position:sticky;top:0;z-index:4;display:none;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--dusk);box-shadow:0 8px 24px rgba(0,0,0,.25)}
   .actions.show{display:flex}
   .actions b{margin-right:6px}
+  .gcard{display:flex;flex-wrap:wrap;gap:18px;align-items:center;padding:16px 18px;border-radius:16px;background:var(--card);border:1px solid rgba(242,169,59,.25)}
+  .gcard .gtext{flex:1;min-width:260px;display:flex;flex-direction:column;gap:8px}
+  .gcard b.t{font:600 20px/1.2 Georgia,serif}
+  .gcard p{margin:0;color:var(--muted);font-size:14px}
+  .gcard .url{color:var(--shell);font-weight:700;word-break:break-all}
+  .gcard .state{font-size:13px;color:var(--muted)}
+  .gcard .state.on{color:var(--ok)}
+  .gqr{width:132px;height:132px;flex:none;background:var(--shell);border-radius:12px;padding:6px}
+  .gqr svg{width:100%;height:100%;display:block}
+  .gqr[hidden]{display:none}
   .albums{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;border-radius:14px;background:var(--card)}
   .albums .lbl{color:var(--muted);font-size:13px;margin-right:4px}
   section.group{display:flex;flex-direction:column;gap:10px}
@@ -61,7 +71,7 @@
   .cap b{color:var(--shell);font-weight:600}
   .empty{padding:48px 20px;text-align:center;color:var(--muted);border:2px dashed rgba(242,169,59,.35);border-radius:16px}
   .keys{color:var(--muted);font-size:13px}
-  kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;background:var(--dusk);color:var(--soft);font:700 12px/1.4 inherit;text-align:center}
+  kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;background:var(--dusk);color:var(--soft);font:700 12px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
   .lb{position:fixed;inset:0;background:rgba(10,13,28,.96);display:none;flex-direction:column;z-index:10}
   .lb.show{display:flex}
   .lb-top{display:flex;align-items:center;gap:10px;padding:12px 16px}
@@ -77,11 +87,11 @@
   dialog::backdrop{background:rgba(10,13,28,.7)}
   dialog h3{margin:0 0 6px;font:600 22px/1.2 Georgia,serif}
   dialog p{margin:0 0 14px;color:var(--muted);font-size:14px}
-  dialog input[type=text]{width:100%;height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:var(--ink);color:var(--shell);font:16px inherit}
+  dialog input[type=text]{width:100%;height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:var(--ink);color:var(--shell);font:16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
   .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:none;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-radius:14px;background:var(--shell);color:var(--ink);font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:20;max-width:calc(100vw - 32px)}
   .toast.show{display:flex}
-  .toast button{min-height:36px;padding:0 14px;border-radius:10px;border:none;background:var(--ink);color:var(--shell);font:700 14px/1 inherit;cursor:pointer}
+  .toast button{min-height:36px;padding:0 14px;border-radius:10px;border:none;background:var(--ink);color:var(--shell);font:700 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .err{color:#FFB3A6}
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
@@ -128,6 +138,21 @@
     <button class="btn small" type="button" id="actClear">Clear</button>
   </div>
 
+  <section class="gcard" aria-labelledby="gTitle">
+    <div class="gtext">
+      <b class="t" id="gTitle">Guest gallery</b>
+      <p id="gHelp">Let guests on the wedding Wi-Fi browse and save approved photos on their phones. Notes to the couple and phone details are never shown.</p>
+      <div class="seg" role="group" aria-label="Who can see what" id="gMode">
+        <button type="button" data-mode="off" aria-pressed="true">Off</button>
+        <button type="button" data-mode="favourites" aria-pressed="false">★ Favourites only</button>
+        <button type="button" data-mode="all" aria-pressed="false">All approved</button>
+      </div>
+      <p id="gWhere" hidden>Open on a phone: <span class="url" id="gUrl"></span></p>
+      <span class="state" id="gThumbs"></span>
+    </div>
+    <div class="gqr" id="gQr" role="img" aria-label="QR code for the guest gallery" hidden></div>
+  </section>
+
   <div class="albums" id="albums" hidden>
     <span class="lbl">Albums</span>
     <span id="albumList" style="display:flex;flex-wrap:wrap;gap:8px"></span>
@@ -173,6 +198,7 @@
 
 <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden></button></div>
 
+<script src="/vendor/qrcode.js"></script>
 <script>
 (function () {
   "use strict";
@@ -197,7 +223,8 @@
   // ---- data
   function load(force) {
     return fetch("/api/library", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-      var sig = JSON.stringify([j.items.map(function (i) { return [i.id, i.favourite, i.event, i.taken_at]; }), j.albums]);
+      var sig = JSON.stringify([j.items.map(function (i) { return [i.id, i.favourite, i.event, i.taken_at, i.thumb]; }), j.albums, j.settings]);
+      state.settings = j.settings || {};
       if (sig === state.sig && !force) return;
       state.sig = sig; state.items = j.items; state.moments = j.moments; state.events = j.events || []; state.albums = j.albums || [];
       state.byId = {}; j.items.forEach(function (it) { state.byId[it.id] = it; });
@@ -243,7 +270,7 @@
       : state.fav ? "No favourites here yet. Hover a photo and tap ★, or press S in the large view." : "Nothing matches this filter.";
     $("sub").textContent = plural(state.items.length, "item") + " approved · " + plural(state.items.filter(function (i) { return i.favourite; }).length, "favourite") +
       ". Grouped into moments by when they were taken.";
-    renderAlbums(); bar();
+    renderAlbums(); bar(); renderGallery();
   }
 
   function renderMoments(content) {
@@ -306,7 +333,11 @@
     t.setAttribute("role", "button");
     t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + " from " + (it.guest || "a guest") + ", " + fmtTime(it.taken_at));
     var th = document.createElement("div"); th.className = "thumb";
-    if (it.kind === "video") {
+    if (it.thumb) {
+      var pv = document.createElement("img"); pv.loading = "lazy"; pv.decoding = "async"; pv.alt = ""; pv.src = "/thumb/" + it.id;
+      th.appendChild(pv);
+      if (it.kind === "video") { var vb = document.createElement("span"); vb.className = "badge"; vb.textContent = "VIDEO"; th.appendChild(vb); }
+    } else if (it.kind === "video") {
       th.innerHTML = '<svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#F2A93B"/><path d="M10 8l6 4-6 4z" fill="#121730"/></svg>';
       var bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "VIDEO"; th.appendChild(bd);
     } else if (!canShow(it)) {
@@ -501,9 +532,52 @@
   }
   $("toastBtn").addEventListener("click", function () { if (toastFn) toastFn(); $("toast").classList.remove("show"); });
 
-  load(true);
+  // ---- guest gallery switch
+  var galleryUrl = "";
+  function svgFor(text) {
+    var q = qrcode(0, "M"); q.addData(text); q.make();
+    var n = q.getModuleCount(), m = 2, size = n + m * 2, parts = [];
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) parts.push("M" + (c + m) + " " + (r + m) + "h1v1h-1z");
+    return '<svg viewBox="0 0 ' + size + " " + size + '" shape-rendering="crispEdges" aria-hidden="true"><path fill="#121730" d="' + parts.join("") + '"/></svg>';
+  }
+  function renderGallery() {
+    var mode = (state.settings && state.settings.guest_gallery) || "off", on = mode !== "off";
+    Array.prototype.forEach.call(document.querySelectorAll("#gMode button"), function (b) { b.setAttribute("aria-pressed", String(b.dataset.mode === mode)); });
+    var shown = mode === "all" ? state.items.length : state.items.filter(function (i) { return i.favourite; }).length;
+    $("gHelp").textContent = on
+      ? "Open: guests see " + plural(shown, mode === "all" ? "approved item" : "favourite") + ". Notes to the couple and phone details are never shown."
+      : "Let guests on the wedding Wi-Fi browse and save approved photos on their phones. Notes to the couple and phone details are never shown.";
+    $("gWhere").hidden = !on || !galleryUrl; $("gQr").hidden = !on || !galleryUrl;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("#gMode button"), function (b) {
+    b.addEventListener("click", function () {
+      post("/api/settings", { guest_gallery: b.dataset.mode }).then(function (j) {
+        state.settings = j.settings; renderGallery();
+        toast(b.dataset.mode === "off" ? "Guest gallery closed" : "Guest gallery open: " + b.textContent);
+      }).catch(function (e) { toast(e.message); });
+    });
+  });
+  function net() {
+    fetch("/api/net", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (n) {
+      var url = n.guest_url ? n.guest_url.replace(/\/$/, "") + "/gallery" : "";
+      if (url !== galleryUrl) {
+        galleryUrl = url; $("gUrl").textContent = url.replace(/^http:\/\//, "");
+        $("gQr").innerHTML = url ? svgFor(url) : "";
+      }
+      renderGallery();
+    }).catch(function () {});
+  }
+  window.addEventListener("chg-thumbs", function (e) {
+    var left = e.detail.left;
+    $("gThumbs").textContent = left ? "Making small previews for phones: " + left + " left (keep this page open)" : "Previews ready for every photo";
+    $("gThumbs").classList.toggle("on", !left);
+  });
+
+  load(true); net();
   setInterval(function () { if (!document.hidden && !$("lb").classList.contains("show") && !$("exportDlg").open) load(false); }, 5000);
+  setInterval(net, 30000);
 })();
 </script>
+<script src="/thumbs.js"></script>
 </body>
 </html>
