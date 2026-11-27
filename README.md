@@ -97,8 +97,31 @@ The Review screen opens in your browser. **Join screen** shows the two QR codes 
 When Windows Firewall asks, tick **both Private and Public**. If phones still can't open the page, run this once in an admin Command Prompt:
 
 ```
-netsh advfirewall firewall add rule name="Chhobighor" dir=in action=allow protocol=TCP localport=8080
+netsh advfirewall firewall add rule name="Chhobighor" dir=in action=allow protocol=TCP localport=8080,80
 ```
+
+## No internet, and phones open the page by themselves
+
+Card 5 on **Network check** covers both.
+
+**No internet.** The wall needs none, and guests shouldn't get any through it.
+- **Laptop:** the card shows whether this laptop is online. It reads Windows' own network status and doesn't contact anything. If the laptop is online, **phones on its Mobile hotspot can use that internet too**, so disconnect it: forget or switch off the other Wi-Fi, unplug the cable, stop USB tethering. If Windows won't start the hotspot without a connection, start the hotspot first, then disconnect.
+- **Phone hotspot:** turn mobile data off on the phone that makes the hotspot.
+- **Travel router:** unplug its internet cable or SIM.
+
+**Auto-open (Windows Mobile hotspot).** Turned on, a phone joining the hotspot shows **"Sign in to Wi-Fi"** and opens a welcome page with a **Send your photos** button. It works like the sign-in pages in hotels and airports:
+1. Phones check for internet by fetching a known address (Google's, Apple's). On the laptop's hotspot those lookups go through the laptop.
+2. **Turn on auto-open** points those addresses at the laptop in Windows' `hosts` file, so the app answers the checks itself on port 80. Windows asks for permission once.
+3. After turning it on, switch Mobile hotspot off and on again.
+4. Once a phone has opened the send page, the app tells it the Wi-Fi is fine. It stops warning "no internet" and keeps using the wedding Wi-Fi even with mobile data on.
+
+**Turn off** removes the entries (Windows asks again); do it after the wedding. A backup of the original file is kept as `hosts.chhobighor-backup`.
+
+What to expect, and to rehearse with real phones:
+- **iPhone:** the sign-in sheet opens by itself.
+- **Android:** usually a "Sign in to Wi-Fi network" notification, sometimes opened automatically. On some phones that window can't open the photo gallery. The welcome page detects this and says to tap **Continue**, then open Chrome (or scan code 2 on the TV).
+- The app also answers on port 80 for this. If port 80 is busy, the card says so. Start with `--no-port80` to skip it.
+- On a travel router, the same effect needs the router's DNS to point `connectivitycheck.gstatic.com` and `captive.apple.com` at the laptop.
 
 ## The test (about 30 minutes)
 
@@ -142,6 +165,7 @@ web/library.html     library: moments, guests, favourites, album export, gallery
 web/gallery.html     the guests' gallery (phones, when opened)
 web/setup.html       first-run setup and Settings (laptop only)
 web/import.html      import photos and videos from the laptop (laptop only)
+web/welcome.html     the page phones open by themselves when they join (auto-open)
 web/thumbs.js        makes small previews in the laptop's browser
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)

@@ -2,7 +2,7 @@
 
 Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. A laptop runs a small web server. Guests' phones join the same Wi-Fi with no internet, scan a QR code on the TV, and upload full-quality photos and videos. The laptop is the hub for collecting, reviewing, displaying and managing everything.
 
-**Current state: `VERSION = "0.6.0"`.** All five planned stages are built, plus laptop import (`/import`). Built:
+**Current state: `VERSION = "0.7.0"`.** All five planned stages are built, plus laptop import (`/import`) and the offline/auto-open network card. Built:
 - guest uploads (stage 1);
 - review/approve, the event-filed library and the TV wall (stage 2);
 - the Library screen with capture times, moments, favourites, event fixes and album export (stage 3);
@@ -17,7 +17,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (48, about 4 s)
+python -m unittest discover -s tests -v    # all tests (57, about 6 s)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -37,7 +37,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 - **Python standard library only.** Nothing to pip install, so the app runs on a borrowed laptop with no internet. Do not add third-party dependencies to `chhobighor.py`. PyInstaller is used only by the optional build script.
 - **Fully offline.** Web pages must not load anything from a CDN or Google Fonts. Vendor code is copied into `web/vendor/` (currently `qrcode.js`, MIT, Kazuhiko Arase).
 - **Phones are untrusted.** A guest may reach only:
-  - the send page, `/api/info`, `/api/upload`, `/api/upload/status`, and the vendor and favicon files;
+  - the send page, `/welcome`, `/api/info`, `/api/upload`, `/api/upload/status`, `POST /api/welcome`, and the vendor and favicon files;
   - the gallery: `/gallery`, `/api/gallery`, `/g/<sha>[/thumb]` and `/g/zip`. Every gallery route re-checks `Store.gallery_visible()` against the current mode.
 
   Everything else is laptop-only. Guests never get notes, devices, user agents, paths or non-approved items.
@@ -100,6 +100,18 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - `done` and `duplicate` responses include `id` (the SHA-256).
   - **Laptop import.** `X-Import: 1` counts only when `is_laptop()` is true. It raises the size cap from `max_file_mb` to `IMPORT_MAX` (64 GB) and records `source: "import"` and `device: "Imported on the laptop"` in the sidecar. Guest uploads record `source: "guest"`.
 - **Access control.** `Handler.is_laptop()` treats loopback (`127.0.0.1`, `::1`) as the laptop and everything else as a guest. The same path can serve different pages: `/` is `guest.html` for phones and `review.html` on the laptop. Route tables: `GUEST_FILES`, `LAPTOP_FILES`, `VENDOR_FILES`. Everything except the guest routes is laptop-only, including `/media/*`. The TV wall is a laptop browser window on the HDMI screen, so it counts as the laptop.
+- **No internet / auto-open (captive portal).**
+  - **Internet check.** `internet_status()` runs PowerShell `Get-NetConnectionProfile` (Windows only; `None` elsewhere). This is a local NCSI read with no traffic. The result is cached 20 s and returned by `/api/net` only with `?full=1` (the Network check page).
+  - **The DNS trick.** Phones on the Windows Mobile Hotspot resolve names through ICS, which follows the laptop's `hosts` file. `CAPTIVE_HOSTS` (Android, Apple, Samsung, Xiaomi, Huawei, Firefox and GNOME check domains; deliberately not Windows' `msftconnecttest`) are pointed at the hotspot IP.
+  - **The hosts block.** It sits between `HOSTS_BEGIN` and `HOSTS_END`. `hosts_with_block`, `hosts_without_block` and `hosts_block_ip` are pure functions and tested. `apply_hosts()` writes the file, keeps `hosts.chhobighor-backup` and runs `ipconfig /flushdns`.
+  - **Editing needs admin.** `POST /api/autoopen {on}` (laptop) calls `app["elevate"]` = `elevate_hosts()`, which starts `Start-Process -Verb RunAs` on `chhobighor.py --hosts on --ip X` (or the frozen exe). That shows a UAC prompt on the laptop. Tests replace `app["elevate"]` with a stub; never call the real one in tests. It refuses unless `network_mode` is `laptop-hotspot`.
+  - **Port 80.** `start_server(extra_port=80)` adds a best-effort second listener with the same `Handler`; `app["port80"]` is `"ok"`, `"off"` or an error message. `main()` passes `--no-port80` through to skip it.
+  - **The captive flow.** A non-laptop request whose `Host` is a name rather than an IP or `localhost` (`foreign_host()`) gets `captive_reply()`:
+    - a phone that hasn't been welcomed is sent a 302 to `http://<socket local IP>:<port>/welcome`;
+    - once welcomed, it gets `captive_success()`: 204 for `generate_204`, Apple's "Success" HTML, Firefox's `success`.
+  - A phone is "welcomed" (`app["welcomed"]`, keyed by client IP, for `WELCOME_HOURS`) when it loads `/` or `/send`, or posts `/api/welcome`. The welcome page alone doesn't count.
+  - `do_HEAD` exists only for these checks.
+  - `welcome.html` detects Android's system sign-in WebView (`; wv)` in the user agent), which has no file chooser (AOSP CaptivePortalLogin doesn't implement `onShowFileChooser`). It then shows Continue plus "open Chrome" instead of Send. `guest.html` shows a similar note in any Android WebView.
 - **Networking.** `local_ipv4s()` collects private IPv4s (socket tricks plus `ipconfig`/`ip`/`ifconfig`) and ranks them. Windows Mobile Hotspot `192.168.137.1` ranks first, then phone-hotspot ranges, then LAN. `network_mode()` labels the result. `start_server()` binds `0.0.0.0` on the first free port from `port` to `port+5`.
 
 ## Web pages (`web/`)

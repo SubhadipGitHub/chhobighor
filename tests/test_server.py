@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import shutil
+import socket
 import struct
 import sys
 import tempfile
@@ -734,12 +735,104 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIn(b"<title>Import", body)
 
+    # -- offline Wi-Fi and auto-open (captive portal)
+    def test_phone_check_redirects_until_the_page_is_seen(self):
+        self.app["welcomed"].clear()
+        self.as_guest()
+        st, hdrs, body = self.raw("GET", "/generate_204", headers={"Host": "connectivitycheck.gstatic.com"})
+        self.assertEqual(st, 302)
+        self.assertEqual(hdrs["location"], "http://127.0.0.1:%d/welcome" % self.port)
+        self.assertIn("no-store", hdrs["cache-control"])
+        st, hdrs, body = self.raw("GET", "/hotspot-detect.html", headers={"Host": "captive.apple.com"})
+        self.assertEqual(st, 302)
+        st, page = self.req("GET", "/welcome")
+        self.assertEqual(st, 200)
+        self.assertIn(b"<title>Welcome", page)
+        st, hdrs, body = self.raw("GET", "/generate_204", headers={"Host": "connectivitycheck.gstatic.com"})
+        self.assertEqual(st, 302)  # the welcome page alone doesn't count
+        self.req("GET", "/")  # the guest opened the send page
+        st, hdrs, body = self.raw("GET", "/generate_204", headers={"Host": "connectivitycheck.gstatic.com"})
+        self.assertEqual((st, body), (204, b""))
+        st, hdrs, body = self.raw("GET", "/hotspot-detect.html", headers={"Host": "captive.apple.com"})
+        self.assertEqual((st, body), (200, app.APPLE_SUCCESS))
+        st, hdrs, body = self.raw("HEAD", "/generate_204", headers={"Host": "clients3.google.com:80"})
+        self.assertEqual(st, 204)
+
+    def test_welcome_api_and_laptop_never_captive(self):
+        self.app["welcomed"].clear()
+        self.as_guest()
+        st, body = self.post("/api/welcome", {})
+        self.assertEqual((st, body["ok"]), (200, True))
+        st, _, _ = self.raw("GET", "/success.txt", headers={"Host": "detectportal.firefox.com"})
+        self.assertEqual(st, 200)
+        app.Handler.is_laptop = REAL_IS_LAPTOP
+        st, _, page = self.raw("GET", "/", headers={"Host": "captive.apple.com"})
+        self.assertEqual(st, 200)
+        self.assertIn(b"<title>Review", page)  # the laptop's own pages are never redirected
+
+    def test_net_reports_auto_open_status(self):
+        st, net = self.req("GET", "/api/net")
+        self.assertIsNone(net["internet"])  # only computed for the Network check (?full=1)
+        ao = net["auto_open"]
+        self.assertEqual(ao["windows"], os.name == "nt")
+        self.assertFalse(ao["port80"])  # the test server has no second listener
+        self.assertIn("welcomed", ao)
+
+    def test_autoopen_asks_windows_and_validates(self):
+        calls = []
+        real = self.app["elevate"]
+        self.app["elevate"] = lambda on, ip: calls.append((on, ip))
+        try:
+            self.assertEqual(self.post("/api/autoopen", {"on": "yes"})[0], 400)
+            st, body = self.post("/api/autoopen", {"on": True})
+            if os.name != "nt":
+                self.assertEqual(st, 400)
+                self.assertEqual(calls, [])
+            elif st == 200:
+                self.assertEqual(calls, [(True, body["ip"])])
+                self.assertEqual(self.post("/api/autoopen", {"on": False})[0], 200)
+                self.assertEqual(calls[-1], (False, None))
+            self.as_guest()
+            self.assertEqual(self.post("/api/autoopen", {"on": True})[0], 404)
+        finally:
+            self.app["elevate"] = real
+
     def test_index_rebuilds_from_disk(self):
         sha = self.upload()
         self.move([sha], "approved")
         fresh = app.Store(self.tmp, 1024)
         self.assertEqual(fresh.items[sha]["meta"]["status"], "approved")
         self.assertEqual(fresh.counts(), self.store.counts())
+
+
+class ExtraPortTest(unittest.TestCase):
+    """The second listener (port 80 in real use) serves the same app, best effort."""
+
+    def test_extra_port_serves_and_busy_port_is_reported(self):
+        tmp = tempfile.mkdtemp(prefix="chg-extra-")
+        blocker = socket.socket()
+        blocker.bind(("0.0.0.0", 18993))
+        blocker.listen(1)
+        srv, a = app.start_server(dict(app.DEFAULT_CONFIG), 18960, os.path.join(tmp, "d"), extra_port=18991)
+        srv2, b = app.start_server(dict(app.DEFAULT_CONFIG), 18970, os.path.join(tmp, "e"), extra_port=18993)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            self.assertEqual(a["port80"], "ok")
+            self.assertTrue(b["port80"].startswith("Port 18993 is busy"))
+            app.Handler.app = a  # the second start_server() call replaced it
+            c = http.client.HTTPConnection("127.0.0.1", 18991, timeout=10)
+            c.request("GET", "/api/info")
+            r = c.getresponse()
+            self.assertEqual(r.status, 200)
+            r.read()
+            c.close()
+        finally:
+            srv.shutdown()
+            a["extra_server"].shutdown()
+            for s in (srv, srv2, a["extra_server"]):
+                s.server_close()
+            blocker.close()
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class FirstRunTest(unittest.TestCase):
@@ -822,6 +915,52 @@ class HelperTest(unittest.TestCase):
             self.assertIsNone(app.capture_time(os.path.join(tmp, "missing.jpg")))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_hosts_block_add_replace_remove(self):
+        original = "# Copyright Microsoft\r\n127.0.0.1 localhost\r\n10.0.0.5 nas.home\r\n"
+        added = app.hosts_with_block(original, "192.168.137.1")
+        self.assertTrue(added.startswith(original))
+        self.assertIn("\r\n192.168.137.1 connectivitycheck.gstatic.com\r\n", added)
+        self.assertIn("192.168.137.1 captive.apple.com", added)
+        self.assertNotIn("msftconnecttest", added)  # the laptop's own Windows check is left alone
+        self.assertEqual(app.hosts_block_ip(added), "192.168.137.1")
+        again = app.hosts_with_block(added, "192.168.137.2")  # re-running replaces, never duplicates
+        self.assertEqual(again.count(app.HOSTS_BEGIN), 1)
+        self.assertEqual(app.hosts_block_ip(again), "192.168.137.2")
+        self.assertEqual(app.hosts_without_block(again), original)
+        self.assertIsNone(app.hosts_block_ip(original))
+        self.assertEqual(app.hosts_with_block("127.0.0.1 localhost", "192.168.137.1").count("\n"),
+                         len(app.CAPTIVE_HOSTS) + 3)
+        with self.assertRaises(ValueError):
+            app.hosts_with_block(original, "192.168.137.1 evil.example")
+
+    def test_apply_hosts_on_a_copy(self):
+        tmp = tempfile.mkdtemp(prefix="chg-hosts-")
+        try:
+            path = os.path.join(tmp, "hosts")
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write("127.0.0.1 localhost\r\n")
+            app.apply_hosts(True, "192.168.137.1", path)
+            with open(path, encoding="utf-8", newline="") as fh:
+                self.assertEqual(app.hosts_block_ip(fh.read()), "192.168.137.1")
+            with open(path + ".chhobighor-backup", encoding="utf-8", newline="") as fh:
+                self.assertEqual(fh.read(), "127.0.0.1 localhost\r\n")
+            app.apply_hosts(False, path=path)
+            with open(path, encoding="utf-8", newline="") as fh:
+                self.assertEqual(fh.read(), "127.0.0.1 localhost\r\n")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_captive_success_answers(self):
+        self.assertEqual(app.captive_success("connectivitycheck.gstatic.com", "/generate_204")[0], 204)
+        self.assertEqual(app.captive_success("captive.apple.com", "/hotspot-detect.html")[1], app.APPLE_SUCCESS)
+        self.assertEqual(app.captive_success("detectportal.firefox.com", "/success.txt")[1], b"success\n")
+        self.assertEqual(app.captive_success("connect.rom.miui.com", "/generate_204")[0], 204)
+
+    def test_internet_status_shape(self):
+        st = app.internet_status(max_age=0)
+        self.assertIn(st["online"], (True, False, None))
+        self.assertIsInstance(st["via"], list)
 
     def test_name_time(self):
         self.assertEqual(app.name_time("IMG_20251214_180509.jpg"), ("2025-12-14T18:05:09", True))

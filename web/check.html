@@ -109,6 +109,25 @@
     </section>
   </div>
 
+  <section class="card" aria-labelledby="offTitle">
+    <h2 id="offTitle"><span class="num" id="n5">5</span>No internet, and phones open the page by themselves</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+      <div>
+        <div class="status"><span class="dot" id="inetDot"></span><span id="inetStatus">Checking internet…</span></div>
+        <div class="muted" id="inetHelp" style="margin-top:6px"></div>
+      </div>
+      <div>
+        <div class="status"><span class="dot" id="aoDot"></span><span id="aoStatus">Auto-open: checking…</span></div>
+        <ul class="muted" id="aoList" style="margin:6px 0 0;padding-left:18px"></ul>
+        <div class="row" id="aoRow">
+          <button class="btn primary" type="button" id="aoOn">Turn on auto-open</button>
+          <button class="btn" type="button" id="aoOff">Turn off</button>
+        </div>
+        <div class="muted" id="aoHelp" style="margin-top:8px">When a phone joins the hotspot it shows “Sign in to Wi-Fi” and opens the wedding page. Turning it on asks Windows for permission once (a prompt on this laptop). Afterwards, switch Mobile hotspot off and on again.</div>
+      </div>
+    </div>
+  </section>
+
   <section class="card">
     <h2>Arrivals <span class="muted" id="count" style="font-weight:400"></span></h2>
     <div class="table-wrap">
@@ -132,8 +151,60 @@
     "none": ["No network yet", "Turn on Mobile Hotspot (Windows), or join a phone hotspot or travel router, then press Check again."]
   };
 
+  function offline(n) {
+    var inet = n.internet || {}, mode = n.mode, ao = n.auto_open || {}, via = (inet.via || []).join(", ");
+    var phoneNote = mode === "phone-hotspot" ? " Also turn <b>mobile data off</b> on the phone that makes the hotspot, or guests get its internet." :
+                    mode === "shared-network" ? " On a router, unplug its internet cable or SIM so guests don’t get internet through it." : "";
+    if (inet.online === true) {
+      $("inetDot").className = "dot bad";
+      $("inetStatus").textContent = "This laptop is connected to the internet";
+      $("inetHelp").innerHTML = "Through <b></b>. Phones on this laptop’s hotspot can use that internet too. Disconnect it once the hotspot is on: forget or switch off that Wi-Fi, unplug the cable, or stop USB tethering. If Windows won’t start the hotspot without it, start the hotspot first, then disconnect." + phoneNote;
+      $("inetHelp").querySelector("b").textContent = via || "another network";
+    } else if (inet.online === false) {
+      $("inetDot").className = "dot";
+      $("inetStatus").textContent = "No internet on this laptop ✓";
+      $("inetHelp").innerHTML = "Guests on its hotspot get no internet either: just the wedding page." + phoneNote;
+    } else {
+      $("inetDot").className = "dot bad";
+      $("inetStatus").textContent = "Internet: can’t check on this computer";
+      $("inetHelp").innerHTML = "Make sure this computer isn’t connected to the internet." + phoneNote;
+    }
+    $("n5").classList.toggle("ok", inet.online === false && ao.matches && ao.port80);
+    var list = $("aoList"); list.innerHTML = "";
+    function li(ok, text) { var e = document.createElement("li"); e.textContent = (ok ? "✓ " : "✗ ") + text; list.appendChild(e); }
+    if (!ao.windows) {
+      $("aoDot").className = "dot bad"; $("aoStatus").textContent = "Auto-open: Windows hotspot only";
+      $("aoRow").hidden = true;
+      $("aoHelp").textContent = "On a travel router, point these names at this laptop in the router’s DNS settings to get the same effect: connectivitycheck.gstatic.com, captive.apple.com (and Chhobighor must run on port 80).";
+      return;
+    }
+    li(ao.port80, ao.port80 ? "Answering on port 80" : (ao.port80_error || "Not answering on port 80: restart the app"));
+    var hotspot = n.mode === "laptop-hotspot";
+    if (ao.hosts_ip && ao.matches) li(true, "Phones are pointed at this laptop (" + ao.hosts_ip + ")");
+    else if (ao.hosts_ip) li(false, "Phones are pointed at " + ao.hosts_ip + ", but the hotspot is now " + ((n.ips || [])[0] || "off") + ": turn it on again");
+    else li(false, "Not set up yet");
+    if (!hotspot) li(false, "Works through this laptop’s own Mobile hotspot: turn it on first");
+    $("aoOn").disabled = !hotspot;
+    if (ao.welcomed) li(true, ao.welcomed + (ao.welcomed === 1 ? " phone has" : " phones have") + " found the page");
+    var on = ao.matches && ao.port80;
+    $("aoDot").className = "dot" + (on ? "" : " bad");
+    $("aoStatus").textContent = on ? "Auto-open is on" : "Auto-open is off";
+    $("aoRow").hidden = false; $("aoOff").hidden = !ao.hosts_ip; $("aoOn").hidden = !!(ao.hosts_ip && ao.matches);
+  }
+  function autoOpen(on) {
+    $("aoOn").disabled = $("aoOff").disabled = true;
+    fetch("/api/autoopen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: on }) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); }); })
+      .then(function () { $("aoStatus").textContent = "Approve the Windows prompt on this laptop…"; })
+      .catch(function (e) { $("aoStatus").textContent = e.message; })
+      .then(function () { setTimeout(function () { $("aoOn").disabled = $("aoOff").disabled = false; net(); }, 4000); });
+  }
+  $("aoOn").addEventListener("click", function () { autoOpen(true); });
+  $("aoOff").addEventListener("click", function () { autoOpen(false); });
+
   function net() {
-    fetch("/api/net", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (n) {
+    fetch("/api/net?full=1", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (n) {
+      offline(n);
       var m = MODES[n.mode] || MODES.none;
       $("ver").textContent = "v" + n.version;
       $("netStatus").textContent = m[0];
@@ -148,7 +219,7 @@
         $("ips").appendChild(s);
       });
       $("wifi").textContent = "Name: " + n.wifi_name + "   Password: " + (n.wifi_password || "(none)");
-      $("fw").textContent = 'netsh advfirewall firewall add rule name="Chhobighor" dir=in action=allow protocol=TCP localport=' + n.port;
+      $("fw").textContent = 'netsh advfirewall firewall add rule name="Chhobighor" dir=in action=allow protocol=TCP localport=' + n.port + (n.auto_open && n.auto_open.port80 ? ",80" : "");
       $("hotspotBtn").hidden = n.os !== "win32";
     }).catch(function () { $("netStatus").textContent = "The app isn’t responding. Is it still running?"; $("netDot").classList.add("bad"); });
   }
