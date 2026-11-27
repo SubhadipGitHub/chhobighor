@@ -13,5 +13,6 @@
   "gallery_zip_max_mb": 500,
   "wall_frame": "none",
   "wall_collage_every": 6,
-  "wall_captions": true
+  "wall_captions": true,
+  "backup_folder": ""
 }

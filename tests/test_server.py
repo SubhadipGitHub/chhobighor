@@ -966,6 +966,82 @@ class ServerTest(unittest.TestCase):
             self.app["drives"], self.app["backup"] = real_drives, real_backup
             shutil.rmtree(drive, ignore_errors=True)
 
+    # -- configurable folders
+    def test_data_folder_switch_creates_structure_and_refuses_bad_choices(self):
+        base = tempfile.mkdtemp(prefix="chg-df-")
+        new = os.path.join(base, "nested", "Wedding photos")  # missing, two levels deep
+        orig_store, orig_backup = self.app["store"], self.app["backup"]
+        try:
+            st, body = self.post("/api/data-folder", {"folder": new})
+            self.assertEqual(st, 200, body)
+            self.assertEqual((body["changed"], body["items"]), (True, 0))
+            for sub in ("library", "_review", os.path.join("_review", ".incoming"), "_rejected", ".thumbs"):
+                self.assertTrue(os.path.isdir(os.path.join(new, sub)), sub)
+            with open(self.cfg_path, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["folder"], os.path.abspath(new))
+            self.assertEqual(self.req("GET", "/api/items?status=review")[1]["items"], [])
+            sha = self.upload(os.urandom(4000))  # uploads now land in the new folder
+            self.assertTrue(self.app["store"].path_of(sha).startswith(os.path.abspath(new)))
+            self.assertEqual(self.post("/api/data-folder", {"folder": new})[1]["changed"], False)
+
+            a_file = os.path.join(base, "note.txt")
+            with open(a_file, "w") as fh:
+                fh.write("x")
+            bad = [os.path.splitdrive(base)[0] + os.sep if os.name == "nt" else "/", a_file, ""]
+            if os.environ.get("SystemRoot"):
+                bad.append(os.path.join(os.environ["SystemRoot"], "Photos"))
+            for folder in bad:
+                st, body = self.post("/api/data-folder", {"folder": folder})
+                self.assertEqual(st, 400, folder)
+            self.app["config"]["backup_folder"] = os.path.join(base, "bk")
+            self.assertEqual(self.post("/api/data-folder", {"folder": os.path.join(base, "bk", "inside")})[0], 400)
+            self.app["config"]["backup_folder"] = ""
+            self.app["backup"].state["running"] = True
+            self.assertIn("backup is running", self.post("/api/data-folder", {"folder": base + "2"})[1]["error"])
+            self.app["backup"].state["running"] = False
+            self.as_guest()
+            self.assertEqual(self.post("/api/data-folder", {"folder": base}).__getitem__(0), 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.app["store"], self.app["backup"] = orig_store, orig_backup
+            self.app["config"]["folder"] = "ChhobighorData"
+            self.app["config"]["backup_folder"] = ""
+            with open(self.cfg_path, encoding="utf-8") as fh:
+                disk = json.load(fh)
+            disk["folder"] = "ChhobighorData"
+            with open(self.cfg_path, "w", encoding="utf-8") as fh:
+                json.dump(disk, fh)
+            shutil.rmtree(base, ignore_errors=True)
+
+    def test_backup_folder_setting_is_created_and_used_directly(self):
+        base = tempfile.mkdtemp(prefix="chg-bf-")
+        chosen = os.path.join(base, "USB", "Our backup")  # missing: created when saved
+        real_backup = self.app["backup"]
+        self.app["backup"] = app.Backup(self.store)
+        try:
+            st, body = self.post("/api/config", {"backup_folder": chosen})
+            self.assertEqual(st, 200, body)
+            self.assertEqual(body["config"]["backup_folder"], os.path.abspath(chosen))
+            self.assertTrue(os.path.isdir(chosen))
+            st, body = self.post("/api/config", {"backup_folder": os.path.join(self.tmp, "inside-data")})
+            self.assertEqual(st, 400)
+            self.assertIn("data folder", body["error"])
+            info = self.req("GET", "/api/backup")[1]["folder"]
+            self.assertEqual((info["path"], info["exists"]), (os.path.abspath(chosen), True))
+            shutil.rmtree(chosen)  # deleted after saving: backing up creates it again
+            sha = self.upload(os.urandom(3000))
+            self.assertEqual(self.post("/api/backup/start", {"drive": os.path.abspath(chosen)})[0], 200)
+            st = self.wait_backup(self.app["backup"])
+            self.assertTrue(st["done"], st)
+            rel = os.path.relpath(self.store.path_of(sha), self.tmp)
+            self.assertTrue(os.path.exists(os.path.join(chosen, rel)))  # straight in: no "Chhobighor backup" level
+            self.assertTrue(os.path.exists(os.path.join(chosen, "README.txt")))
+            self.assertEqual(self.post("/api/config", {"backup_folder": ""})[1]["config"]["backup_folder"], "")
+        finally:
+            self.app["backup"] = real_backup
+            self.app["config"]["backup_folder"] = ""
+            shutil.rmtree(base, ignore_errors=True)
+
     def test_index_rebuilds_from_disk(self):
         sha = self.upload()
         self.move([sha], "approved")
@@ -1001,6 +1077,61 @@ class ExtraPortTest(unittest.TestCase):
             for s in (srv, srv2, a["extra_server"]):
                 s.server_close()
             blocker.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class FoldersTest(unittest.TestCase):
+    """Folder structure is created when missing; startup survives a missing data drive."""
+
+    def test_deleted_folders_are_recreated_on_next_write(self):
+        tmp = tempfile.mkdtemp(prefix="chg-mk-")
+        try:
+            store = app.Store(tmp, 1 << 20, autosave=False)
+            for sub in ("_review", "library", "_rejected", ".thumbs"):
+                shutil.rmtree(os.path.join(tmp, sub))  # someone tidied up in Explorer mid-event
+            blob = os.urandom(5000)
+            info = {"name": "a.jpg", "guest": "Riya", "event": "Haldi", "note": "", "ua": "", "modified": ""}
+            st, body = store.append("recreate-0001", 0, len(blob), blob, info)
+            self.assertEqual((st, body["status"]), (200, "done"))
+            moved, _, failed = store.move([body["id"]], "approved")
+            self.assertEqual((moved, failed), ([body["id"]], []))
+            self.assertTrue(store.save_thumb(body["id"], b"\xff\xd8thumb"))
+            store.set_gallery("all")
+            for sub in ("_review", os.path.join("_review", ".incoming"), "library", "_rejected", ".thumbs"):
+                self.assertTrue(os.path.isdir(os.path.join(tmp, sub)), sub)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_unavailable_data_folder_falls_back_with_a_warning(self):
+        tmp = tempfile.mkdtemp(prefix="chg-fb-")
+        blocker = os.path.join(tmp, "not-a-folder")
+        with open(blocker, "w") as fh:
+            fh.write("x")  # a file where the data folder's parent should be: makedirs fails
+        srv, a = app.start_server(dict(app.DEFAULT_CONFIG), 18880, os.path.join(blocker, "Data"),
+                                  fallback_folder=os.path.join(tmp, "fallback"))
+        try:
+            self.assertEqual(a["store"].root, os.path.join(tmp, "fallback"))
+            self.assertIn("Couldn't use the data folder", a["folder_warning"])
+            self.assertTrue(os.path.isdir(os.path.join(tmp, "fallback", "_review")))
+        finally:
+            srv.server_close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_folder_helpers(self):
+        self.assertTrue(app.is_inside(os.path.join("a", "b", "c"), os.path.join("a", "b")))
+        self.assertFalse(app.is_inside(os.path.join("a", "bc"), os.path.join("a", "b")))
+        self.assertEqual(app.resolve_folder("Backups"), os.path.join(app.HOME_DIR, "Backups"))
+        self.assertTrue(os.path.isabs(app.resolve_folder(' "~/x" ')))
+        tmp = tempfile.mkdtemp(prefix="chg-fp-")
+        try:
+            deep = os.path.join(tmp, "one", "two")
+            self.assertIsNone(app.folder_problem(deep))
+            self.assertTrue(os.path.isdir(deep))
+            self.assertFalse(os.listdir(deep))  # the write test leaves nothing behind
+            self.assertIn("not the whole drive", app.folder_problem(os.path.splitdrive(tmp)[0] + os.sep if os.name == "nt" else "/"))
+            self.assertIn("inside the data folder", app.folder_problem(os.path.join(tmp, "one"), [("data folder", deep)]))
+            self.assertIn("app", app.folder_problem(os.path.join(app.WEB_DIR, "x")))
+        finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
