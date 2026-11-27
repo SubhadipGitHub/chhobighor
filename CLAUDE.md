@@ -22,7 +22,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 - Commits use Conventional Commits: `type(scope): summary`, with the reason in the body.
 - Open PRs with `gh pr create` and fill in every section of `.github/pull_request_template.md`, including **How it was validated** with the real test output. Don't tick boxes for checks that weren't done.
 - PRs are squash-merged. A human merges; Claude doesn't merge unless asked.
-- CI runs `.github/workflows/tests.yml` (unit tests plus the offline/stdlib guard). `.github/workflows/claude-review.yml` runs the senior review defined in `.claude/agents/pr-reviewer.md`. Use that agent locally to review before pushing.
+- CI runs `.github/workflows/tests.yml` (unit tests plus the offline/stdlib guard). PR review is **manual** for now. The GitHub workflow `.github/workflows/claude-review.yml` is disabled, and no `ANTHROPIC_API_KEY` secret is set. Don't re-enable it unless the user asks. When asked to review, use the local `pr-reviewer` agent (`.claude/agents/pr-reviewer.md`).
 
 ## Hard constraints
 

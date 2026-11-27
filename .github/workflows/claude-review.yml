@@ -3,6 +3,8 @@ name: Claude PR review
 # Senior-engineer review on every PR. The review criteria live in
 # .claude/agents/pr-reviewer.md (the same file the local `pr-reviewer` agent uses).
 # Needs repo secret ANTHROPIC_API_KEY. Without it this job is skipped, not failed.
+# CURRENTLY DISABLED on GitHub (manual review). Re-enable with:
+#   gh workflow enable "Claude PR review" -R SubhadipGitHub/chhobighor
 
 on:
   pull_request:

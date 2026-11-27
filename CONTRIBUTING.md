@@ -45,9 +45,9 @@ The body says *why*, not just what. Keep each commit buildable, with tests passi
 2. **Checks that run automatically:**
    - **Tests:** unit tests on Ubuntu (Python 3.10 and 3.12) and Windows (3.12).
    - **Offline and stdlib guard:** fails on external URLs in `web/`, non-stdlib imports, or a committed `config.json` or `ChhobighorData/`.
-   - **Claude PR review:** a senior-engineer review with inline comments and a verdict. The criteria are in [.claude/agents/pr-reviewer.md](.claude/agents/pr-reviewer.md).
-3. Address every *Blocking* and *Should fix* comment, either with a commit or a reply explaining why not.
-4. **Squash and merge** once the checks are green. The PR title becomes the commit on `main`, so keep it in the Conventional Commit format. The branch is deleted automatically.
+3. **Review is manual for now.** The PR owner reviews the diff against the checklist in [.claude/agents/pr-reviewer.md](.claude/agents/pr-reviewer.md). Optionally, ask Claude Code to "use the pr-reviewer agent on PR #N" for a second opinion. The automatic GitHub review (`claude-review.yml`) is **disabled**. To turn it on later, add the `ANTHROPIC_API_KEY` repo secret and run `gh workflow enable "Claude PR review"`.
+4. Address every *Blocking* and *Should fix* finding, either with a commit or a reply explaining why not.
+5. **Squash and merge** once the checks are green. The PR title becomes the commit on `main`, so keep it in the Conventional Commit format. The branch is deleted automatically.
 
 To get the same review locally before pushing, ask Claude Code: *"use the pr-reviewer agent on my current branch"*.
 
