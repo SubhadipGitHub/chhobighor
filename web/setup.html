@@ -54,6 +54,8 @@
   .pv.polaroid .ph{inset:12% 30% 24%;outline:5px solid #fff;outline-offset:0;box-shadow:0 0 0 5px #fff,0 10px 0 5px #fff,0 6px 14px 6px rgba(0,0,0,.5);transform:rotate(-3deg)}
   .pv.custom img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
   .pv.custom .none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;font-weight:600;text-align:center;padding:8px}
+  label.tick{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+  label.tick input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--marigold);flex:none}
   .info{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:14px}
   .info span:nth-child(odd){color:var(--muted)}
   code{padding:2px 6px;border-radius:6px;background:var(--dusk);font-size:12.5px;word-break:break-all}
@@ -146,6 +148,8 @@
       <label class="f">Longest video, seconds <input type="number" id="wall_video_max_seconds" min="5" max="600"></label>
       <label class="f">Collage after every … photos (0 = never) <input type="number" id="wall_collage_every" min="0" max="50"></label>
     </div>
+    <label class="tick"><input type="checkbox" id="wall_captions">
+      <span><b>Show captions on the TV</b><br><span class="help">The guest’s name and message under each photo. A photo sent without a name or message never gets a caption.</span></span></label>
   </section>
 
   <section class="card" aria-labelledby="h5">
@@ -182,7 +186,7 @@
 
   function current() {
     var out = { couple: $("couple").value.trim(), events: state.events.slice(), wifi_name: $("wifiName").value,
-                wifi_password: $("wifiPass").value, wall_frame: state.frame };
+                wifi_password: $("wifiPass").value, wall_frame: state.frame, wall_captions: $("wall_captions").checked };
     NUMS.forEach(function (k) { out[k] = $(k).value === "" ? null : Number($(k).value); });
     return out;
   }
@@ -267,6 +271,7 @@
   function fill(cfg) {
     $("couple").value = cfg.couple || ""; $("wifiName").value = cfg.wifi_name || ""; $("wifiPass").value = cfg.wifi_password || "";
     state.events = (cfg.events || []).slice(); state.frame = cfg.wall_frame || "none";
+    $("wall_captions").checked = cfg.wall_captions !== false;
     NUMS.forEach(function (k) { $(k).value = cfg[k]; });
     renderEvents(); renderFrames();
     state.saved = current();
