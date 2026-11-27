@@ -44,10 +44,58 @@
   .help{position:absolute;top:3vh;left:2.4vw;padding:1vh 1.2vw;border-radius:.8vw;background:rgba(18,23,48,.86);font-size:1vw;line-height:1.7;z-index:6;opacity:0;transition:opacity .4s;pointer-events:none}
   .help.show{opacity:1}
   kbd{display:inline-block;padding:0 .4vw;border-radius:.3vw;background:var(--dusk);font:700 .9vw/1.5 system-ui,sans-serif}
+
+  /* ---- frames */
+  .fx{position:fixed;inset:0;pointer-events:none;z-index:3;display:none}
+  body.frame-classic #fxClassic,body.frame-custom #fxCustom{display:block}
+  #fxClassic .mat{position:absolute;inset:1.6vw;border-radius:1.2vw;border:.22vw solid var(--marigold);box-shadow:0 0 0 4vw rgba(18,23,48,.96),0 0 2vw rgba(0,0,0,.6) inset}
+  #fxClassic .inner{position:absolute;inset:2.4vw;border:.12vw dashed rgba(242,169,59,.55);border-radius:.8vw}
+  #fxClassic .orn{position:absolute;width:5.2vw;height:5.2vw}
+  #fxClassic .orn.tl{left:.4vw;top:.4vw}
+  #fxClassic .orn.tr{right:.4vw;top:.4vw;transform:rotate(90deg)}
+  #fxClassic .orn.br{right:.4vw;bottom:.4vw;transform:rotate(180deg)}
+  #fxClassic .orn.bl{left:.4vw;bottom:.4vw;transform:rotate(270deg)}
+  #fxClassic .ribbon{position:absolute;left:50%;top:.5vw;transform:translateX(-50%);padding:.35vw 2.2vw;border-radius:999px;background:var(--ink);border:.18vw solid var(--marigold);color:var(--marigold);font:600 1.7vw/1.3 Georgia,serif;white-space:nowrap}
+  #fxCustom img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+  body.framed .cap{left:5.5vw;bottom:6.5vh}
+  body.framed .corner{right:4vw;bottom:5.5vh}
+  body.framed .paused{top:6vh;right:4vw}
+  /* polaroid: each photo on a white card */
+  .pcard{position:absolute;left:50%;top:44%;background:#FBF8F1;padding:1vw 1vw 0;border-radius:.25vw;box-shadow:0 2.4vh 6vh rgba(0,0,0,.6);transform:translate(-50%,-50%) rotate(var(--rot,0deg)) scale(.97);transition:transform 1.2s ease}
+  .slide.on .pcard{transform:translate(-50%,-50%) rotate(var(--rot,0deg)) scale(1)}
+  .slide .pcard img,.slide .pcard video{position:static;display:block;width:var(--w);height:var(--h);object-fit:cover;animation:none}
+  .pcap{min-height:9.5vh;padding:1vh .3vw 1.2vh;color:#2A2F45;display:flex;flex-direction:column;justify-content:center;gap:.3vh}
+  .pcap b{font:italic 400 2.1vw/1.15 Georgia,serif}
+  .pcap span{font:700 .95vw/1.3 system-ui,sans-serif;letter-spacing:.12vw;text-transform:uppercase;color:#7A6F66}
+  .pcap i{font:italic 1.25vw/1.3 Georgia,serif;color:#4A4F66}
+  /* collage */
+  .collage{position:absolute;inset:6vh 6vw 24vh;display:grid;gap:1.1vw}  /* bottom room for caption and QR card */
+  .collage.n3{grid-template-columns:1.9fr 1fr;grid-template-rows:1fr 1fr}
+  .collage.n3 .cell:first-child{grid-row:1 / span 2}
+  .collage.n4{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+  .cell{position:relative;overflow:hidden;border-radius:.8vw;background:#000;opacity:0;transform:scale(.95);transition:opacity .9s ease,transform .9s ease}
+  .slide.on .cell{opacity:1;transform:none}
+  .slide.on .cell:nth-child(2){transition-delay:.25s}
+  .slide.on .cell:nth-child(3){transition-delay:.5s}
+  .slide.on .cell:nth-child(4){transition-delay:.75s}
+  .slide .cell img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:none}
+  body.frame-polaroid .cell{background:#FBF8F1;border-radius:.25vw;box-shadow:0 1.6vh 4vh rgba(0,0,0,.55)}
+  body.frame-polaroid .slide.on .cell{transform:rotate(var(--r,0deg))}
+  body.frame-polaroid .cell img{inset:.7vw}
 </style>
 </head>
 <body>
 <div id="stage"></div>
+
+<div class="fx" id="fxClassic" aria-hidden="true">
+  <div class="mat"></div><div class="inner"></div>
+  <svg class="orn tl" viewBox="0 0 100 100"><g fill="none" stroke="#F2A93B" stroke-width="3"><circle cx="30" cy="30" r="12" fill="#121730"/><circle cx="30" cy="30" r="5" fill="#E8604A" stroke="none"/><path d="M30 6c6 8 6 12 0 12s-6-4 0-12zM6 30c8-6 12-6 12 0s-4 6-12 0zM54 30c-8 6-12 6-12 0s4-6 12 0zM30 54c-6-8-6-12 0-12s6 4 0 12z" fill="#F2A93B" stroke="none"/><path d="M48 12q20 0 40 6M12 48q0 20 6 40" stroke-dasharray="3 5"/></g></svg>
+  <svg class="orn tr" viewBox="0 0 100 100"></svg>
+  <svg class="orn br" viewBox="0 0 100 100"></svg>
+  <svg class="orn bl" viewBox="0 0 100 100"></svg>
+  <div class="ribbon" id="ribbon"></div>
+</div>
+<div class="fx" id="fxCustom" aria-hidden="true"><img id="customFrame" alt=""></div>
 
 <div class="idle" id="idle">
   <div class="k" id="couple"></div>
@@ -71,7 +119,7 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var cfg = { photo: 8, video: 60 };
+  var cfg = { photo: 8, video: 60, frame: "none", collageEvery: 0 };
   var list = [];          // approved items, oldest approval first
   var byId = {};
   var fresh = [];         // ids approved since the wall started: shown next
@@ -112,11 +160,33 @@
     }).catch(function () {});
   }
 
+  // ---- frames
+  (function () {  // one drawn corner ornament, copied to the other three (CSS rotates them)
+    var src = document.querySelector("#fxClassic .orn.tl").innerHTML;
+    ["tr", "br", "bl"].forEach(function (c) { document.querySelector("#fxClassic .orn." + c).innerHTML = src; });
+  })();
+  var frameKey = "";
+  function applyFrame(frame, version, couple) {
+    var key = [frame, version, couple].join("|");
+    if (key === frameKey) return;
+    frameKey = key;
+    ["none", "classic", "polaroid", "custom"].forEach(function (f) { document.body.classList.toggle("frame-" + f, f === frame); });
+    document.body.classList.toggle("framed", frame === "classic" || frame === "custom");
+    $("ribbon").textContent = couple || "";
+    $("ribbon").hidden = !couple;
+    if (frame === "custom") $("customFrame").src = "/frame.png?v=" + version;
+    else $("customFrame").removeAttribute("src");
+  }
+  $("customFrame").onerror = function () { document.body.classList.remove("frame-custom", "framed"); };
+
   // ---- playlist
   function poll() {
     fetch("/api/wall", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       cfg.photo = Math.max(3, Number(j.photo_seconds) || 8);
       cfg.video = Math.max(5, Number(j.video_max_seconds) || 60);
+      cfg.collageEvery = Math.max(0, Number(j.collage_every) || 0);
+      cfg.frame = j.frame || "none";
+      applyFrame(cfg.frame, j.frame_version || 0, j.couple);
       list = j.items; byId = {};
       list.forEach(function (it) { byId[it.id] = it; });
       if (seen) list.forEach(function (it) { if (!seen[it.id] && fresh.indexOf(it.id) < 0) fresh.push(it.id); });
@@ -125,16 +195,40 @@
       $("idle").classList.toggle("off", list.length > 0);
       $("corner").classList.toggle("off", !list.length || !showQr);
       // Taken off the wall or rejected on the laptop: leave the screen right away.
-      if (current && !byId[current.id]) { clearTimeout(current.timer); retire(); current = null; next(); }
+      if (current && !onWall(current)) { clearTimeout(current.timer); retire(); current = null; next(); }
       else if (!current && !pending && list.length && !paused) next();
     }).catch(function () {});
   }
 
+  // A slide stays only while everything on it is still approved.
+  function onWall(token) { return (token.members || [token.id]).every(function (id) { return byId[id]; }); }
+
+  var sinceCollage = 0;
   function pickNext() {
-    while (fresh.length) { var id = fresh.shift(); if (byId[id]) { cursor = indexIn(id); return byId[id]; } }
+    while (fresh.length) { var id = fresh.shift(); if (byId[id]) { cursor = indexIn(id); sinceCollage++; return byId[id]; } }
     if (!list.length) return null;
+    if (cfg.collageEvery && sinceCollage >= cfg.collageEvery) {
+      var c = collage();
+      sinceCollage = 0;
+      if (c) return c;
+    }
+    sinceCollage++;
     cursor = (cursor + 1) % list.length;
     return list[cursor];
+  }
+
+  // 3 or 4 photos from one event, taken close together: a little story from one moment.
+  function collage() {
+    var photos = list.filter(function (it) { return it.kind === "photo" && !/^\.(heic|heif)$/.test(it.ext); });
+    if (photos.length < 3) return null;
+    var anchor = photos[Math.floor(Math.random() * photos.length)];
+    var same = photos.filter(function (it) { return (it.event || "") === (anchor.event || ""); });
+    if (same.length < 3) same = photos;
+    same.sort(function (a, b) { return a.taken_at < b.taken_at ? -1 : a.taken_at > b.taken_at ? 1 : 0; });
+    var n = same.length >= 4 && Math.random() < 0.5 ? 4 : 3;
+    var at = Math.max(0, Math.min(same.indexOf(anchor) - 1, same.length - n));
+    var pick = same.slice(at, at + n);
+    return { id: "collage", kind: "collage", members: pick.map(function (p) { return p.id; }), items: pick, event: anchor.event || "" };
   }
   function indexIn(id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return i; return -1; }
 
@@ -155,7 +249,8 @@
     if (!it) { retire(); current = null; return; }
     var slide = document.createElement("div"); slide.className = "slide";
     var cap = caption(it);
-    var token = { id: it.id, el: slide, timer: null, cancelled: false };
+    var token = { id: it.id, el: slide, timer: null, cancelled: false, members: it.members };
+    var polaroid = cfg.frame === "polaroid";
     token.cancel = function () {
       token.cancelled = true;
       var v = slide.querySelector("video") || token.video;
@@ -171,8 +266,8 @@
       retire();
       slide.classList.add("on");
       current = token;
-      if (remember) { history.push(it.id); if (history.length > 50) history.shift(); }
-      if (it.kind !== "video" && !paused) token.timer = setTimeout(next, cfg.photo * 1000);
+      if (remember && it.kind !== "collage") { history.push(it.id); if (history.length > 50) history.shift(); }
+      if (it.kind !== "video" && !paused) token.timer = setTimeout(next, cfg.photo * (it.kind === "collage" ? 1600 : 1000));
     }
     function skip() {
       if (token.cancelled) return;
@@ -181,12 +276,40 @@
       if (failures > list.length) { failures = 0; token.timer = setTimeout(next, 5000); return; }
       setTimeout(next, 50);
     }
-    if (it.kind === "video") {
+    if (it.kind === "collage") {
+      var loads = it.items.map(function (p) {
+        return new Promise(function (resolve) {
+          var im = new Image(); im.decoding = "async"; im.alt = "";
+          im.onload = function () { resolve({ p: p, im: im }); };
+          im.onerror = function () { resolve(null); };
+          im.src = p.url;
+        });
+      });
+      Promise.all(loads).then(function (got) {
+        got = got.filter(Boolean);
+        if (got.length < 3) return skip();
+        token.members = got.map(function (g) { return g.p.id; });
+        var back = document.createElement("div"); back.className = "back"; back.style.backgroundImage = "url(" + got[0].p.url + ")";
+        var box = document.createElement("div"); box.className = "collage n" + got.length;
+        got.forEach(function (g) {
+          var cell = document.createElement("div"); cell.className = "cell";
+          cell.style.setProperty("--r", (Math.random() * 4 - 2).toFixed(2) + "deg");
+          cell.appendChild(g.im); box.appendChild(cell);
+        });
+        slide.appendChild(back); slide.appendChild(box); slide.appendChild(collageCaption(got.map(function (g) { return g.p; }), it.event));
+        ready();
+      });
+    } else if (it.kind === "video") {
       var v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = "auto"; v.src = it.url;
       token.video = v;
       var started = false;
-      v.addEventListener("canplay", function () { if (started) return; started = true; slide.appendChild(v); slide.appendChild(cap); ready(); v.play().catch(function () {}); token.timer = setTimeout(function () { if (current === token) next(); }, cfg.video * 1000); });
+      v.addEventListener("canplay", function () {
+        if (started) return; started = true;
+        if (polaroid) slide.appendChild(card(v, v.videoWidth, v.videoHeight, it)); else { slide.appendChild(v); slide.appendChild(cap); }
+        ready(); v.play().catch(function () {});
+        token.timer = setTimeout(function () { if (current === token) next(); }, cfg.video * 1000);
+      });
       v.addEventListener("ended", function () { if (current === token && !paused) next(); });
       v.addEventListener("error", function () { if (!started) skip(); else if (current === token) next(); });
     } else {
@@ -195,7 +318,10 @@
       img.onload = function () {
         var back = document.createElement("div"); back.className = "back"; back.style.backgroundImage = "url(" + it.url + ")";
         slide.style.setProperty("--dur", (cfg.photo + 1.5) + "s");
-        slide.appendChild(back); slide.appendChild(img); slide.appendChild(cap); ready();
+        slide.appendChild(back);
+        if (polaroid) slide.appendChild(card(img, img.naturalWidth, img.naturalHeight, it));
+        else { slide.appendChild(img); slide.appendChild(cap); }
+        ready();
       };
       img.onerror = skip;  // e.g. HEIC on Windows: skip quietly
       img.src = it.url;
@@ -211,6 +337,42 @@
         if (s.parentNode) s.parentNode.removeChild(s);
       }, 1400);
     });
+  }
+
+  // Polaroid: the photo on a white card sized to its shape, with a handwritten-style caption.
+  function card(media, w, h, it) {
+    var maxW = innerWidth * 0.68, maxH = innerHeight * 0.6, s = Math.min(maxW / (w || 16), maxH / (h || 9));
+    var c = document.createElement("div"); c.className = "pcard";
+    c.style.setProperty("--w", Math.round((w || 16) * s) + "px");
+    c.style.setProperty("--h", Math.round((h || 9) * s) + "px");
+    c.style.setProperty("--rot", (Math.random() * 3.6 - 1.8).toFixed(2) + "deg");
+    c.appendChild(media);
+    var pc = document.createElement("div"); pc.className = "pcap";
+    var b = document.createElement("b"); b.textContent = it.guest || "A guest"; pc.appendChild(b);
+    if (it.note) { var i = document.createElement("i"); i.textContent = "“" + it.note + "”"; pc.appendChild(i); }
+    if (it.event) { var e = document.createElement("span"); e.textContent = it.event; pc.appendChild(e); }
+    c.appendChild(pc);
+    return c;
+  }
+
+  function collageCaption(items, event) {
+    var cap = document.createElement("div"); cap.className = "cap";
+    var names = [];
+    items.forEach(function (p) { var g = p.guest || "a guest"; if (names.indexOf(g) < 0) names.push(g); });
+    var who = document.createElement("div"); who.className = "who";
+    who.textContent = names.length > 1 ? names.slice(0, -1).join(", ") + " & " + names[names.length - 1] : names[0];
+    // Label only what all the photos share (a collage can mix events when one is too small).
+    var oneEvent = items.every(function (p) { return (p.event || "") === (event || ""); });
+    var oneDay = items.every(function (p) { return (p.taken_at || "").slice(0, 10) === (items[0].taken_at || "").slice(0, 10); });
+    if (event && oneEvent) { var ev = document.createElement("span"); ev.className = "ev"; ev.textContent = event; who.appendChild(ev); }
+    cap.appendChild(who);
+    var d = new Date(items[0].taken_at);
+    if (oneDay && !isNaN(d)) {
+      var n = document.createElement("div"); n.className = "note";
+      n.textContent = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }) + (oneEvent ? ", around " + items[0].taken_at.slice(11, 16) : "");
+      cap.appendChild(n);
+    }
+    return cap;
   }
 
   function caption(it) {

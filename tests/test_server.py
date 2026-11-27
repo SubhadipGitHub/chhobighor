@@ -57,7 +57,10 @@ class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="chg-test-")
-        cls.srv, cls.app = app.start_server(CFG, 18765, cls.tmp)
+        cls.cfg_path = os.path.join(cls.tmp, "config.json")
+        with open(cls.cfg_path, "w", encoding="utf-8") as fh:
+            json.dump(dict(CFG, port=8080, folder="ChhobighorData", hand_added="keep me"), fh)
+        cls.srv, cls.app = app.start_server(dict(CFG), 18765, cls.tmp, config_path=cls.cfg_path)
         cls.port = cls.app["port"]
         cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
         cls.thread.start()
@@ -583,12 +586,129 @@ class ServerTest(unittest.TestCase):
             st, hdrs, _ = self.raw("GET", path)
             self.assertEqual((st, hdrs["content-type"]), (200, "text/javascript; charset=utf-8"), path)
 
+    # -- stage 5: setup, frames, wall settings
+    def test_config_get_and_validation(self):
+        st, body = self.req("GET", "/api/config")
+        self.assertEqual(st, 200)
+        self.assertFalse(body["first_run"])
+        self.assertEqual(body["config"]["wifi_password"], "shubhobibaho")  # laptop only
+        self.assertEqual(body["port"], self.port)
+        bad = [{"wifi_password": "short"}, {"wifi_password": "x" * 64}, {"couple": "  "},
+               {"events": ["A"] * 2}, {"events": ["E%d" % i for i in range(13)]}, {"events": "Haldi"},
+               {"wifi_name": "x" * 33}, {"wall_photo_seconds": 2}, {"wall_photo_seconds": "8"},
+               {"wall_collage_every": True}, {"wall_frame": "gold"}, {"port": 9000}, {"folder": "C:\\"}, {}]
+        for payload in bad:
+            st, body = self.post("/api/config", payload)
+            self.assertEqual(st, 400, payload)
+            self.assertTrue(body["errors"], payload)
+        st, _ = self.req("POST", "/api/config", body=b'{"couple":"X"}', headers={"Content-Type": "text/plain"})
+        self.assertEqual(st, 400)
+        with open(self.cfg_path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["couple"], "Sneha & Subhadip")  # nothing was written
+
+    def test_config_save_applies_live_and_keeps_other_keys(self):
+        before = dict(self.app["config"])
+        try:
+            update = {"couple": "  Sneha & Subhadip  ", "events": ["Haldi", " Sangeet ", "Bibaho"],
+                      "wifi_name": "SS-Wall", "wifi_password": "", "wall_frame": "polaroid",
+                      "wall_collage_every": 4, "max_file_mb": 50}
+            st, body = self.post("/api/config", update)
+            self.assertEqual(st, 200, body)
+            self.assertEqual(body["config"]["events"], ["Haldi", "Sangeet", "Bibaho"])
+            self.assertEqual(body["config"]["couple"], "Sneha & Subhadip")
+            with open(self.cfg_path, encoding="utf-8") as fh:
+                disk = json.load(fh)
+            self.assertEqual((disk["wifi_name"], disk["wifi_password"], disk["wall_frame"]), ("SS-Wall", "", "polaroid"))
+            self.assertEqual((disk["port"], disk["folder"], disk["hand_added"]), (8080, "ChhobighorData", "keep me"))
+            self.assertEqual(self.req("GET", "/api/info")[1]["wifi_name"], "SS-Wall")
+            st, wall = self.req("GET", "/api/wall")
+            self.assertEqual((wall["frame"], wall["collage_every"]), ("polaroid", 4))
+            self.assertEqual(self.store.max_bytes, 50 * 1048576)
+            self.as_guest()
+            self.assertEqual(self.post("/api/config", {"couple": "Hacked"})[0], 404)
+            for path in ("/setup", "/api/config", "/frame.png"):
+                self.assertEqual(self.req("GET", path)[0], 404, path)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.app["config"].clear()
+            self.app["config"].update(before)
+            self.store.max_bytes = before["max_file_mb"] * 1048576
+
+    def test_custom_frame_upload_and_fallback(self):
+        png = b"\x89PNG\r\n\x1a\n" + os.urandom(2000)
+        try:
+            self.app["config"]["wall_frame"] = "custom"
+            self.assertEqual(self.req("GET", "/api/wall")[1]["frame"], "none")  # no PNG yet
+            for ctype, body in (("image/jpeg", png), ("image/png", b"GIF89a" + os.urandom(50))):
+                self.assertEqual(self.req("POST", "/api/frame", body=body, headers={"Content-Type": ctype})[0], 400)
+            st, _ = self.req("POST", "/api/frame", body=png, headers={"Content-Type": "image/png"})
+            self.assertEqual(st, 200)
+            st, hdrs, data = self.raw("GET", "/frame.png")
+            self.assertEqual((st, data, hdrs["content-type"]), (200, png, "image/png"))
+            wall = self.req("GET", "/api/wall")[1]
+            self.assertEqual(wall["frame"], "custom")
+            self.assertGreater(wall["frame_version"], 0)
+            self.assertTrue(self.req("GET", "/api/config")[1]["custom_frame"])
+            self.assertEqual(self.post("/api/frame/remove", {})[0], 200)
+            self.assertEqual(self.req("GET", "/frame.png")[0], 404)
+            self.assertEqual(self.req("GET", "/api/wall")[1]["frame"], "none")
+        finally:
+            self.app["config"]["wall_frame"] = "none"
+
+    def test_validate_config_unit(self):
+        clean, errors = app.validate_config({"events": [], "wifi_password": "12345678", "wall_collage_every": 0})
+        self.assertEqual((clean, errors), ({"events": [], "wifi_password": "12345678", "wall_collage_every": 0}, []))
+        self.assertTrue(app.validate_config({"events": ["Haldi", "haldi"]})[1])  # case-insensitive duplicate
+        self.assertTrue(app.validate_config({"wifi_name": "é" * 17})[1])  # 34 bytes in UTF-8
+        self.assertTrue(app.validate_config(["not", "a", "dict"])[1])
+
     def test_index_rebuilds_from_disk(self):
         sha = self.upload()
         self.move([sha], "approved")
         fresh = app.Store(self.tmp, 1024)
         self.assertEqual(fresh.items[sha]["meta"]["status"], "approved")
         self.assertEqual(fresh.counts(), self.store.counts())
+
+
+class FirstRunTest(unittest.TestCase):
+    """No config.json yet: the laptop's "/" opens setup until the first save."""
+
+    def test_first_run_redirects_to_setup_until_saved(self):
+        tmp = tempfile.mkdtemp(prefix="chg-first-")
+        cfg_path = os.path.join(tmp, "config.json")
+        srv, a = app.start_server(dict(app.DEFAULT_CONFIG), 18865, os.path.join(tmp, "data"), config_path=cfg_path)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            def get(path):
+                c = http.client.HTTPConnection("127.0.0.1", a["port"], timeout=10)
+                c.request("GET", path)
+                r = c.getresponse()
+                body = r.read()
+                c.close()
+                return r.status, r.getheader("Location"), body
+            st, loc, _ = get("/")
+            self.assertEqual((st, loc), (302, "/setup"))
+            st, _, body = get("/setup")
+            self.assertIn(b"<title>Setup", body)
+            self.assertTrue(json.loads(get("/api/config")[2])["first_run"])
+            c = http.client.HTTPConnection("127.0.0.1", a["port"], timeout=10)
+            c.request("POST", "/api/config", body=json.dumps({"couple": "Mitali & Rohan", "events": ["Haldi"]}),
+                      headers={"Content-Type": "application/json"})
+            r = c.getresponse()
+            self.assertEqual(r.status, 200, r.read())
+            c.close()
+            with open(cfg_path, encoding="utf-8") as fh:
+                disk = json.load(fh)
+            self.assertEqual(disk["couple"], "Mitali & Rohan")
+            self.assertEqual(disk["port"], 8080)  # the first save writes a complete, editable file
+            self.assertIn("wall_frame", disk)
+            st, _, body = get("/")
+            self.assertEqual(st, 200)
+            self.assertIn(b"<title>Review", body)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class HelperTest(unittest.TestCase):

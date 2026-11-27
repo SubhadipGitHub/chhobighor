@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -55,7 +55,72 @@ DEFAULT_CONFIG = {
     "moment_gap_minutes": 45,
     "guest_gallery": "off",        # starting value; the Library screen changes it at runtime
     "gallery_zip_max_mb": 500,
+    "wall_frame": "none",
+    "wall_collage_every": 6,       # a collage slide after every N single slides; 0 = never
 }
+
+FRAMES = ("none", "classic", "polaroid", "custom")
+FRAME_MAX = 10 * 1024 * 1024
+
+# What the setup screen may change, and the allowed values. Port and folder need
+# a restart, so they are shown but not editable there.
+INT_RANGES = {
+    "max_file_mb": (10, 4096), "wall_photo_seconds": (3, 60), "wall_video_max_seconds": (5, 600),
+    "moment_gap_minutes": (5, 480), "gallery_zip_max_mb": (50, 4096), "wall_collage_every": (0, 50),
+}
+EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame") + tuple(INT_RANGES)
+
+
+def validate_config(body):
+    """Check a partial settings update from the setup screen. Returns (clean, errors)."""
+    clean, errors = {}, []
+    if not isinstance(body, dict) or not body:
+        return {}, ["Send the settings as a JSON object."]
+    for key in body:
+        if key not in EDITABLE:
+            errors.append("%s can't be changed here." % key)
+    if "couple" in body:
+        v = body["couple"].strip() if isinstance(body["couple"], str) else ""
+        if not 1 <= len(v) <= 60:
+            errors.append("Names: 1 to 60 characters.")
+        clean["couple"] = v
+    if "events" in body:
+        evs, seen = body["events"], set()
+        if not isinstance(evs, list) or len(evs) > 12:
+            errors.append("Events: a list of up to 12.")
+            evs = []
+        out = []
+        for e in evs:
+            e = e.strip() if isinstance(e, str) else ""
+            if not 1 <= len(e) <= 40:
+                errors.append("Each event needs 1 to 40 characters.")
+            elif e.lower() in seen:
+                errors.append("Event \"%s\" is listed twice." % e)
+            else:
+                seen.add(e.lower())
+                out.append(e)
+        clean["events"] = out
+    if "wifi_name" in body:
+        v = body["wifi_name"] if isinstance(body["wifi_name"], str) else ""
+        if not 1 <= len(v.encode("utf-8")) <= 32:
+            errors.append("Wi-Fi name: 1 to 32 characters (bytes), exactly as the hotspot shows it.")
+        clean["wifi_name"] = v
+    if "wifi_password" in body:
+        v = body["wifi_password"] if isinstance(body["wifi_password"], str) else None
+        if v is None or (v and not 8 <= len(v) <= 63):
+            errors.append("Wi-Fi password: 8 to 63 characters, or empty for an open network.")
+        clean["wifi_password"] = v or ""
+    if "wall_frame" in body:
+        if body["wall_frame"] not in FRAMES:
+            errors.append("Frame must be one of: %s." % ", ".join(FRAMES))
+        clean["wall_frame"] = body["wall_frame"]
+    for key, (lo, hi) in INT_RANGES.items():
+        if key in body:
+            v = body[key]
+            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+                errors.append("%s: a whole number from %d to %d." % (key.replace("_", " "), lo, hi))
+            clean[key] = v
+    return clean, errors
 
 GALLERY_MODES = ("off", "favourites", "all")
 THUMB_MAX = 1536 * 1024
@@ -92,7 +157,7 @@ STATUSES = ("review", "approved", "rejected")
 GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
-                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js"}
+                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 
@@ -668,6 +733,17 @@ class Store:
         out.sort(key=lambda m: m.get("received_at", ""), reverse=True)
         return out
 
+    # -- custom wall frame
+    @property
+    def frame_path(self):
+        return os.path.join(self.root, "frame.png")
+
+    def frame_version(self):
+        try:
+            return int(os.path.getmtime(self.frame_path))
+        except OSError:
+            return 0
+
     # -- settings
     def set_gallery(self, mode):
         with self.lock:
@@ -1119,6 +1195,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "Unknown item."})
         return self.send_json(200, {"ok": True})
 
+    def handle_frame_upload(self):
+        """The couple's own frame: a PNG with a transparent middle, laid over the wall."""
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        if ctype != "image/png" or length <= 0 or length > FRAME_MAX:
+            if 0 < length <= FRAME_MAX:
+                self.rfile.read(length)
+            return self.send_json(400, {"error": "Send a PNG up to 10 MB."})
+        data = self.rfile.read(length)
+        if len(data) != length or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return self.send_json(400, {"error": "That isn't a PNG file."})
+        path = self.app["store"].frame_path
+        with open(path + ".tmp", "wb") as fh:
+            fh.write(data)
+        replace_retry(path + ".tmp", path)
+        return self.send_json(200, {"ok": True})
+
     def send_gallery_zip(self, event):
         """Stream the gallery's photos (one event, or all) as a zip, built on the fly.
 
@@ -1214,6 +1310,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(VENDOR_FILES[path])
 
         if laptop:
+            if path == "/" and self.app.get("first_run"):
+                self.send_response(302)
+                self.send_header("Location", "/setup")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if path == "/api/config":
+                return self.send_json(200, {
+                    "config": {k: cfg[k] for k in EDITABLE}, "frames": FRAMES,
+                    "port": self.app["port"], "folder": store.root,
+                    "config_path": self.app.get("config_path"), "first_run": bool(self.app.get("first_run")),
+                    "custom_frame": os.path.exists(store.frame_path), "ranges": INT_RANGES,
+                })
+            if path == "/frame.png":
+                if not os.path.exists(store.frame_path):
+                    return self.send_json(404, {"error": "No custom frame"})
+                return self.send_media(store.frame_path, cache=False)
             if path == "/api/net":
                 ips = local_ipv4s()
                 port = self.app["port"]
@@ -1245,10 +1358,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/wall":
                 items = store.list("approved")
                 items.reverse()  # oldest approval first; the wall shows new ones next
+                frame = cfg["wall_frame"]
+                if frame == "custom" and not os.path.exists(store.frame_path):
+                    frame = "none"
                 return self.send_json(200, {
                     "items": items, "couple": cfg["couple"],
                     "photo_seconds": cfg["wall_photo_seconds"],
                     "video_max_seconds": cfg["wall_video_max_seconds"],
+                    "frame": frame, "frame_version": store.frame_version(),
+                    "collage_every": cfg["wall_collage_every"],
                 })
             m = MEDIA_RE.match(path)
             if m:
@@ -1288,6 +1406,24 @@ class Handler(BaseHTTPRequestHandler):
             moved, missing, failed = self.app["store"].move(ids, to)
             return self.send_json(200, {"moved": moved, "missing": missing, "failed": failed,
                                         "counts": self.app["store"].counts()})
+        if path == "/api/config" and self.is_laptop():
+            clean, errors = validate_config(self.read_json())
+            if errors:
+                return self.send_json(400, {"error": " ".join(errors), "errors": errors})
+            try:
+                saved = save_config(self.app, clean)
+            except OSError as err:
+                return self.send_json(500, {"error": "Couldn't save config.json: %s" % err})
+            return self.send_json(200, {"config": saved, "first_run": False})
+        if path == "/api/frame" and self.is_laptop():
+            return self.handle_frame_upload()
+        if path == "/api/frame/remove" and self.is_laptop():
+            self.read_json()
+            try:
+                os.remove(self.app["store"].frame_path)
+            except FileNotFoundError:
+                pass
+            return self.send_json(200, {"ok": True})
         if path == "/api/settings" and self.is_laptop():
             body = self.read_json()
             mode = body.get("guest_gallery") if isinstance(body, dict) else None
@@ -1390,10 +1526,45 @@ class Handler(BaseHTTPRequestHandler):
 
 # ---------------------------------------------------------------- startup
 
-def start_server(cfg, port, folder, verbose=False):
-    """Bind the first free port from `port` upward. Returns (server, app)."""
+def save_config(app, clean):
+    """Apply a validated update to the running config and write config.json.
+
+    Keys already in the file that the setup screen doesn't manage (port, folder,
+    anything hand-added) are kept. Returns the editable settings.
+    """
+    cfg, path = app["config"], app.get("config_path")
+    if not path:
+        raise OSError("this server was started without a config file path")
+    on_disk = {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            on_disk = json.load(fh)
+    except (OSError, ValueError):
+        pass
+    if not isinstance(on_disk, dict):
+        on_disk = {}
+    if not on_disk:  # first save: write a complete file, so it is easy to read and edit
+        on_disk = {k: cfg[k] for k in DEFAULT_CONFIG}
+    on_disk.update(clean)
+    write_json(path, on_disk)
+    with app["lock"]:
+        cfg.update(clean)
+        app["first_run"] = False
+        if "max_file_mb" in clean:
+            app["store"].max_bytes = clean["max_file_mb"] * 1048576
+    return {k: cfg[k] for k in EDITABLE}
+
+
+def start_server(cfg, port, folder, verbose=False, config_path=None):
+    """Bind the first free port from `port` upward. Returns (server, app).
+
+    With a `config_path` that doesn't exist yet, the laptop's "/" opens the
+    setup screen first (first run).
+    """
     store = Store(folder, int(cfg["max_file_mb"]) * 1048576, cfg)
-    app = {"config": cfg, "store": store, "verbose": verbose}
+    app = {"config": cfg, "store": store, "verbose": verbose, "lock": threading.Lock(),
+           "config_path": config_path,
+           "first_run": bool(config_path) and not os.path.exists(config_path)}
     Handler.app = app
     last_err = None
     for p in range(port, port + 6):
@@ -1422,7 +1593,9 @@ def main(argv=None):
     if not os.path.isabs(folder):
         folder = os.path.join(HOME_DIR, folder)
 
-    srv, app = start_server(cfg, port, folder, args.verbose)
+    srv, app = start_server(cfg, port, folder, args.verbose, config_path=os.path.abspath(args.config))
+    if app["first_run"]:
+        print("\n  First run: the setup screen opens in your browser.")
     ips = local_ipv4s()
     p = app["port"]
     print("")

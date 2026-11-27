@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  [hidden]{display:none!important}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 var(--font)}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
+  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 var(--font);text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
+  .btn.small{min-height:34px;padding:0 12px;font-size:13px;border-radius:10px}
+  .btn[aria-current=page]{background:var(--dusk);border-color:var(--dusk)}
+  .btn:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  main{max-width:880px;margin:0 auto;padding:24px 20px 120px;display:flex;flex-direction:column;gap:16px}
+  h1{margin:0;font-size:34px;font-weight:600;line-height:1.15}
+  .sub{margin:6px 0 0;color:var(--muted)}
+  .welcome{padding:18px 20px;border-radius:18px;background:linear-gradient(120deg,#2A2140,#1B2242);border:1px solid rgba(242,169,59,.35)}
+  .welcome b{font:600 20px/1.3 Georgia,serif;color:var(--marigold)}
+  section.card{padding:20px;border-radius:20px;background:var(--card);display:flex;flex-direction:column;gap:12px}
+  section.card h2{margin:0;font-size:18px;display:flex;align-items:center;gap:10px}
+  .num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--dusk);color:var(--marigold);display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:800}
+  .help{margin:0;color:var(--muted);font-size:14px}
+  label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
+  input[type=text],input[type=password],input[type=number]{height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.22);background:var(--ink);color:var(--shell);font:16px var(--font);width:100%}
+  input[type=number]{width:120px}
+  input[aria-invalid=true]{border-color:var(--sindoor)}
+  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .row > label.f{flex:1;min-width:200px}
+  .pw{display:flex;gap:8px}
+  .events{display:flex;flex-wrap:wrap;gap:8px}
+  .ev{display:inline-flex;align-items:center;gap:2px;padding:0 4px 0 14px;min-height:40px;border-radius:999px;background:var(--dusk);font-weight:600}
+  .ev button{width:32px;height:32px;border:none;border-radius:50%;background:transparent;color:var(--muted);font-size:16px;cursor:pointer}
+  .ev button:hover{color:var(--shell);background:rgba(247,241,230,.1)}
+  .frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .frame{position:relative;padding:10px;border-radius:16px;border:2px solid rgba(247,241,230,.12);background:var(--ink);color:var(--shell);text-align:left;cursor:pointer;font:600 14px/1.3 var(--font);display:flex;flex-direction:column;gap:8px}
+  .frame[aria-checked=true]{border-color:var(--marigold)}
+  .frame small{color:var(--muted);font-weight:500}
+  .pv{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#000}
+  .pv .ph{position:absolute;inset:14% 22%;background:linear-gradient(135deg,#C4402B,#F2A93B)}
+  .pv .ph::after{content:"";position:absolute;left:30%;top:28%;width:34%;height:46%;border-radius:50%;background:#F7F1E6}
+  .pv.classic{box-shadow:inset 0 0 0 6px #121730,inset 0 0 0 7px #F2A93B}
+  .pv.classic .rib{position:absolute;left:50%;top:3px;transform:translateX(-50%);padding:0 8px;border-radius:999px;background:#121730;border:1px solid #F2A93B;color:#F2A93B;font:600 8px/12px Georgia,serif;white-space:nowrap}
+  .pv.polaroid{background:linear-gradient(135deg,#3a2a4a,#1b2242)}
+  .pv.polaroid .ph{inset:12% 30% 24%;outline:5px solid #fff;outline-offset:0;box-shadow:0 0 0 5px #fff,0 10px 0 5px #fff,0 6px 14px 6px rgba(0,0,0,.5);transform:rotate(-3deg)}
+  .pv.custom img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+  .pv.custom .none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;font-weight:600;text-align:center;padding:8px}
+  .info{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:14px}
+  .info span:nth-child(odd){color:var(--muted)}
+  code{padding:2px 6px;border-radius:6px;background:var(--dusk);font-size:12.5px;word-break:break-all}
+  .bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:rgba(18,23,48,.96);border-top:1px solid rgba(247,241,230,.1);padding:12px 20px}
+  .bar .in{max-width:880px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .bar .msg{flex:1;min-width:200px;font-size:14px;color:var(--muted)}
+  .bar .msg.err{color:#FFB3A6}
+  .bar .msg.ok{color:var(--ok)}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+  </div>
+  <nav aria-label="Laptop screens" id="nav">
+    <a class="btn" href="/review">Review</a>
+    <a class="btn" href="/library">Library</a>
+    <a class="btn" href="/check">Network check</a>
+    <a class="btn" href="/setup" aria-current="page">Settings</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
+  </nav>
+</header>
+
+<main>
+  <div>
+    <h1 class="serif" id="title">Settings</h1>
+    <p class="sub">Changes apply straight away. They are saved in <code id="cfgPath">config.json</code> next to the app.</p>
+  </div>
+  <div class="welcome" id="welcome" hidden>
+    <b>Welcome to Chhobighor</b>
+    <p class="help" style="margin-top:6px">Five quick steps and the wall is ready. You can change all of this later from <strong>Settings</strong>.</p>
+  </div>
+
+  <section class="card" aria-labelledby="h1">
+    <h2 id="h1"><span class="num">1</span>Whose celebration?</h2>
+    <label class="f">Names, as guests should see them
+      <input type="text" id="couple" maxlength="60" placeholder="e.g. Sneha &amp; Subhadip" autocomplete="off">
+    </label>
+    <p class="help">Shown on the guests’ page as “<span id="couplePreview">…</span>’s wall”, on the TV and in albums.</p>
+  </section>
+
+  <section class="card" aria-labelledby="h2">
+    <h2 id="h2"><span class="num">2</span>Events</h2>
+    <p class="help">Guests pick one when they send photos; approved photos are filed by it. Up to 12, in order.</p>
+    <div class="events" id="events" aria-live="polite"></div>
+    <div class="row">
+      <label class="f">Add an event
+        <input type="text" id="newEvent" maxlength="40" placeholder="e.g. Mehendi">
+      </label>
+      <button class="btn" type="button" id="addEvent">Add</button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h3">
+    <h2 id="h3"><span class="num">3</span>Wi-Fi guests will join</h2>
+    <p class="help">The TV’s first QR code joins this network, so it must match the hotspot or router <strong>exactly</strong>, including capital letters.</p>
+    <div class="row">
+      <label class="f">Network name
+        <input type="text" id="wifiName" maxlength="32" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="f">Password (8 to 63 characters, or empty for an open network)
+        <span class="pw"><input type="password" id="wifiPass" maxlength="63" autocomplete="off" spellcheck="false">
+        <button class="btn small" type="button" id="showPass" aria-pressed="false">Show</button></span>
+      </label>
+    </div>
+    <div><button class="btn small" type="button" id="hotspot">Open Windows hotspot settings</button></div>
+  </section>
+
+  <section class="card" aria-labelledby="h4">
+    <h2 id="h4"><span class="num">4</span>TV wall</h2>
+    <p class="help">Frame around every photo on the TV.</p>
+    <div class="frames" role="radiogroup" aria-label="Wall frame" id="frames">
+      <button type="button" class="frame" role="radio" data-frame="none"><div class="pv"><div class="ph"></div></div>None<small>Just the photos</small></button>
+      <button type="button" class="frame" role="radio" data-frame="classic"><div class="pv classic"><div class="ph"></div><div class="rib" id="ribbon">Names</div></div>Classic<small>Marigold border with your names</small></button>
+      <button type="button" class="frame" role="radio" data-frame="polaroid"><div class="pv polaroid"><div class="ph"></div></div>Polaroid<small>Each photo on a white card</small></button>
+      <button type="button" class="frame" role="radio" data-frame="custom"><div class="pv custom" id="customPv"><span class="none">Upload a PNG with a see-through middle</span></div>Your own<small id="customNote">Your designer’s frame</small></button>
+    </div>
+    <div class="row" id="customRow" hidden>
+      <label class="btn small" for="framePng" style="cursor:pointer">Upload frame PNG</label>
+      <input class="sr" type="file" id="framePng" accept="image/png">
+      <button class="btn small" type="button" id="removeFrame">Remove frame</button>
+      <span class="help">Best at the TV’s size (e.g. 1920 × 1080), with a transparent area where photos show.</span>
+    </div>
+    <div class="row">
+      <label class="f">Seconds per photo <input type="number" id="wall_photo_seconds" min="3" max="60"></label>
+      <label class="f">Longest video, seconds <input type="number" id="wall_video_max_seconds" min="5" max="600"></label>
+      <label class="f">Collage after every … photos (0 = never) <input type="number" id="wall_collage_every" min="0" max="50"></label>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h5">
+    <h2 id="h5"><span class="num">5</span>Limits and library</h2>
+    <div class="row">
+      <label class="f">Largest file a guest can send, MB <input type="number" id="max_file_mb" min="10" max="4096"></label>
+      <label class="f">New moment after a gap of, minutes <input type="number" id="moment_gap_minutes" min="5" max="480"></label>
+      <label class="f">Largest gallery zip, MB <input type="number" id="gallery_zip_max_mb" min="50" max="4096"></label>
+    </div>
+    <div class="info">
+      <span>Port</span><span id="port"></span>
+      <span>Data folder</span><span><code id="folder"></code></span>
+    </div>
+    <p class="help">Port and data folder are read when the app starts: change them in config.json, then restart.</p>
+  </section>
+</main>
+
+<div class="bar">
+  <div class="in">
+    <span class="msg" id="msg" role="status">Loading…</span>
+    <a class="btn" href="/check" id="next" hidden>Next: check the network →</a>
+    <button class="btn primary" type="button" id="save" disabled>Save settings</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var NUMS = ["wall_photo_seconds", "wall_video_max_seconds", "wall_collage_every", "max_file_mb", "moment_gap_minutes", "gallery_zip_max_mb"];
+  var state = { saved: null, events: [], frame: "none", custom: false, firstRun: false, ranges: {} };
+
+  function msg(text, kind) { $("msg").textContent = text; $("msg").className = "msg" + (kind ? " " + kind : ""); }
+
+  function current() {
+    var out = { couple: $("couple").value.trim(), events: state.events.slice(), wifi_name: $("wifiName").value,
+                wifi_password: $("wifiPass").value, wall_frame: state.frame };
+    NUMS.forEach(function (k) { out[k] = $(k).value === "" ? null : Number($(k).value); });
+    return out;
+  }
+  function dirty() { return state.saved && JSON.stringify(current()) !== JSON.stringify(state.saved); }
+  function refresh() {
+    var name = $("couple").value.trim() || "Your names";
+    $("couplePreview").textContent = name; $("ribbon").textContent = name;
+    $("save").disabled = !dirty() && !state.firstRun;
+    if (dirty()) msg("Unsaved changes");
+    else if (!state.firstRun && state.saved) msg("All changes saved", "ok");
+  }
+
+  function renderEvents() {
+    var box = $("events"); box.innerHTML = "";
+    if (!state.events.length) { var s = document.createElement("span"); s.className = "help"; s.textContent = "No events yet: guests will just send photos."; box.appendChild(s); }
+    state.events.forEach(function (ev, i) {
+      var chip = document.createElement("span"); chip.className = "ev";
+      chip.appendChild(document.createTextNode(ev));
+      [["←", "Move earlier", -1], ["→", "Move later", 1]].forEach(function (b) {
+        if ((b[2] < 0 && i === 0) || (b[2] > 0 && i === state.events.length - 1)) return;
+        var btn = document.createElement("button"); btn.type = "button"; btn.textContent = b[0]; btn.setAttribute("aria-label", b[1] + ": " + ev);
+        btn.addEventListener("click", function () { var j = i + b[2]; state.events.splice(j, 0, state.events.splice(i, 1)[0]); renderEvents(); refresh(); });
+        chip.appendChild(btn);
+      });
+      var x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Remove " + ev);
+      x.addEventListener("click", function () { state.events.splice(i, 1); renderEvents(); refresh(); });
+      chip.appendChild(x);
+      box.appendChild(chip);
+    });
+  }
+  function addEvent() {
+    var v = $("newEvent").value.trim();
+    if (!v) return;
+    if (state.events.length >= 12) return msg("Up to 12 events.", "err");
+    if (state.events.some(function (e) { return e.toLowerCase() === v.toLowerCase(); })) return msg("“" + v + "” is already there.", "err");
+    state.events.push(v); $("newEvent").value = ""; renderEvents(); refresh(); $("newEvent").focus();
+  }
+  $("addEvent").addEventListener("click", addEvent);
+  $("newEvent").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); addEvent(); } });
+
+  function renderFrames() {
+    Array.prototype.forEach.call(document.querySelectorAll(".frame"), function (b) {
+      b.setAttribute("aria-checked", String(b.dataset.frame === state.frame));
+      b.tabIndex = b.dataset.frame === state.frame ? 0 : -1;
+    });
+    $("customRow").hidden = state.frame !== "custom";
+    var pv = $("customPv"); pv.innerHTML = "";
+    if (state.custom) { var img = document.createElement("img"); img.alt = ""; img.src = "/frame.png?v=" + Date.now(); pv.appendChild(img); }
+    else { var s = document.createElement("span"); s.className = "none"; s.textContent = "Upload a PNG with a see-through middle"; pv.appendChild(s); }
+    $("customNote").textContent = state.custom ? "Uploaded" : "Your designer’s frame";
+    $("removeFrame").hidden = !state.custom;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".frame"), function (b) {
+    b.addEventListener("click", function () { state.frame = b.dataset.frame; renderFrames(); refresh(); });
+    b.addEventListener("keydown", function (e) {
+      var all = Array.prototype.slice.call(document.querySelectorAll(".frame")), i = all.indexOf(b);
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); all[(i + 1) % all.length].click(); all[(i + 1) % all.length].focus(); }
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); all[(i + all.length - 1) % all.length].click(); all[(i + all.length - 1) % all.length].focus(); }
+    });
+  });
+  $("framePng").addEventListener("change", function () {
+    var f = $("framePng").files[0]; if (!f) return;
+    msg("Uploading frame…");
+    fetch("/api/frame", { method: "POST", headers: { "Content-Type": "image/png" }, body: f })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); }); })
+      .then(function () { state.custom = true; renderFrames(); msg(dirty() ? "Frame uploaded. Save to use it on the wall." : "Frame uploaded", "ok"); })
+      .catch(function (e) { msg(e.message || "Upload failed", "err"); })
+      .then(function () { $("framePng").value = ""; });
+  });
+  $("removeFrame").addEventListener("click", function () {
+    fetch("/api/frame/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then(function () { state.custom = false; renderFrames(); msg("Frame removed. The wall shows no frame until you upload another.", "ok"); });
+  });
+
+  $("showPass").addEventListener("click", function () {
+    var show = $("wifiPass").type === "password";
+    $("wifiPass").type = show ? "text" : "password";
+    $("showPass").textContent = show ? "Hide" : "Show"; $("showPass").setAttribute("aria-pressed", String(show));
+  });
+  $("hotspot").addEventListener("click", function () { fetch("/api/open-hotspot-settings", { method: "POST" }); });
+
+  function fill(cfg) {
+    $("couple").value = cfg.couple || ""; $("wifiName").value = cfg.wifi_name || ""; $("wifiPass").value = cfg.wifi_password || "";
+    state.events = (cfg.events || []).slice(); state.frame = cfg.wall_frame || "none";
+    NUMS.forEach(function (k) { $(k).value = cfg[k]; });
+    renderEvents(); renderFrames();
+    state.saved = current();
+  }
+
+  function validateLocal(c) {
+    var bad = [];
+    function mark(id, wrong) { $(id).setAttribute("aria-invalid", String(!!wrong)); if (wrong) bad.push(wrong); }
+    mark("couple", !c.couple && "Add your names.");
+    mark("wifiName", !c.wifi_name && "Add the Wi-Fi name.");
+    mark("wifiPass", c.wifi_password && (c.wifi_password.length < 8 || c.wifi_password.length > 63) && "The Wi-Fi password needs 8 to 63 characters (or leave it empty).");
+    NUMS.forEach(function (k) {
+      var r = state.ranges[k] || [0, 1e9], v = c[k];
+      mark(k, (v === null || v !== Math.floor(v) || v < r[0] || v > r[1]) && ($(k).parentNode.firstChild.textContent.trim() + ": " + r[0] + " to " + r[1] + "."));
+    });
+    return bad;
+  }
+
+  $("save").addEventListener("click", function () {
+    var c = current(), bad = validateLocal(c);
+    if (bad.length) return msg(bad.join(" "), "err");
+    $("save").disabled = true; msg("Saving…");
+    fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Couldn’t save"); return j; }); })
+      .then(function (j) {
+        var wasFirst = state.firstRun; state.firstRun = false;
+        fill(j.config);
+        $("next").hidden = !wasFirst; $("nav").hidden = false; $("welcome").hidden = true;
+        $("title").textContent = "Settings"; $("save").textContent = "Save settings";
+        refresh();
+        msg(wasFirst ? "All set! Next, check that phones can reach this laptop." : "Saved. The TV wall and guest pages pick this up within a few seconds.", "ok");
+      })
+      .catch(function (e) { msg(e.message, "err"); $("save").disabled = false; });
+  });
+
+  document.addEventListener("input", refresh);
+  window.addEventListener("beforeunload", function (e) { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+  fetch("/api/config", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    state.firstRun = j.first_run; state.custom = j.custom_frame; state.ranges = j.ranges || {};
+    $("port").textContent = j.port; $("folder").textContent = j.folder;
+    if (j.config_path) $("cfgPath").textContent = j.config_path;
+    fill(j.config);
+    if (state.firstRun) {
+      $("welcome").hidden = false; $("nav").hidden = true; $("title").textContent = "Set up your wall";
+      $("save").textContent = "Save and continue"; msg("Check each step, then save.");
+      $("couple").focus();
+    } else {
+      msg("All changes saved", "ok");
+    }
+    refresh();
+  }).catch(function () { msg("The app isn’t responding. Is it still running?", "err"); });
+})();
+</script>
+</body>
+</html>

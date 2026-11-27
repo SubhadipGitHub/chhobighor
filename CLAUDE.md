@@ -2,13 +2,14 @@
 
 Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. A laptop runs a small web server. Guests' phones join the same Wi-Fi with no internet, scan a QR code on the TV, and upload full-quality photos and videos. The laptop is the hub for collecting, reviewing, displaying and managing everything.
 
-**Current state: stage 4 (`VERSION = "0.4.0"`).** Built:
+**Current state: stage 5 (`VERSION = "0.5.0"`), the last planned stage.** Built:
 - guest uploads (stage 1);
 - review/approve, the event-filed library and the TV wall (stage 2);
 - the Library screen with capture times, moments, favourites, event fixes and album export (stage 3);
-- the guest gallery with browser-made previews and zip download (stage 4).
+- the guest gallery with browser-made previews and zip download (stage 4);
+- first-run setup and Settings, wall frames and wall collages (stage 5).
 
-There is no PRD in the repo. The user approved this staged plan (2026-11-27), one PR per stage. Still to come:
+There is no PRD in the repo. The user approved this staged plan on 2026-11-27, one PR per stage, and all five stages are now built. Next is a real-device rehearsal; bump to 1.0.0 after it. For reference, the plan's final stage was:
 - Stage 5: collages, frames and a first-run setup wizard.
 
 ## Commands
@@ -16,7 +17,7 @@ There is no PRD in the repo. The user approved this staged plan (2026-11-27), on
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (39, about 4 s)
+python -m unittest discover -s tests -v    # all tests (44, about 4 s)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -46,6 +47,12 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 
 - **Paths.** `RES_DIR` holds bundled files (`web/`). `HOME_DIR` holds user files (`config.json`, data folder). They differ only in a PyInstaller build (`sys.frozen`, `_MEIPASS`). Keep that split when adding resources.
 - **Config.** `load_config()` merges `config.json` over `DEFAULT_CONFIG`. Keys: `couple`, `events`, `wifi_name`, `wifi_password`, `port`, `folder`, `max_file_mb`, `wall_photo_seconds`, `wall_video_max_seconds`, `moment_gap_minutes`, `guest_gallery` (the starting mode only), `gallery_zip_max_mb`. A relative `folder` resolves against `HOME_DIR`.
+- **Setup / Settings** (`/setup`, `web/setup.html`):
+  - `GET /api/config` returns the `EDITABLE` keys, `FRAMES`, `INT_RANGES`, port, folder, config path, `first_run` and `custom_frame`.
+  - `POST /api/config` takes a partial update, checked by `validate_config()`. Unknown keys, port and folder are rejected. The Wi-Fi password must be empty or 8–63 characters; the Wi-Fi name ≤ 32 UTF-8 bytes; at most 12 events, with no case-insensitive duplicates; integers within `INT_RANGES`, and bools rejected.
+  - `save_config()` merges the update into the existing `config.json`, keeping hand-added keys; the first save writes every `DEFAULT_CONFIG` key. It then updates the live `app["config"]` dict under `app["lock"]`, so changes apply without a restart, and updates `store.max_bytes`.
+  - `start_server(..., config_path=)`: if that file doesn't exist, `app["first_run"]` is set and the laptop's `/` returns 302 to `/setup` until the first save. Without a `config_path` (the old test style), saving returns 500.
+- **Custom frame.** `POST /api/frame` (an `image/png` of at most 10 MB with the PNG signature) is saved to `<data>/frame.png`; `POST /api/frame/remove` deletes it; laptop-only `GET /frame.png` serves it as `no-store`. `/api/wall` returns `frame` (it falls back to `none` when `custom` has no PNG), `frame_version` (mtime, used to bust the cache) and `collage_every`.
 - **Runtime settings.** `<data>/settings.json` (currently only `guest_gallery`: `off` / `favourites` / `all`, see `GALLERY_MODES`) is written by `Store.set_gallery()` via `POST /api/settings` (laptop, JSON). When present it overrides the config value, so the switch survives restarts. Tests reset the mode to `off` in `tearDown`.
 - **`Store`.** Owns the data folder. On disk the folder is the source of truth; there is no database.
   - Every item is a media file plus a `<file>.json` sidecar. **An item's id is its SHA-256.** Its status (`review` / `approved` / `rejected`, see `STATUSES`) is **the folder it sits in**:
@@ -100,6 +107,11 @@ Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Pr
 - `guest.html` is the phone flow in three steps: name, event and note → pick files (max 50, consent box) → send. It builds a stable upload id from an FNV hash of guest|name|size|lastModified, so a re-send resumes. It retries with backoff and remembers the guest name in `localStorage` (`chg-guest`).
 - `review.html` (laptop `/` and `/review`) has three tabs: To review / On the wall / Rejected. It offers event chips, a guest filter, multi-select bulk actions, per-tile quick actions, a lightbox (keys A/R/U/←/→/Esc) and an Undo toast. It polls every 3 s and renders keyed tiles, so polling never resets scroll or selection. Videos are not embedded in the grid, so browser media connections don't pile up; they play only in the lightbox, which releases the `src` on close.
 - `wall.html` is the TV slideshow: crossfading slides with a blurred backdrop, a guest/event/note caption, and a corner QR. It shows newly approved items next and otherwise loops. It polls every 3 s, and a slide taken off the wall is removed at once. Items the browser can't decode (HEIC, some HEVC) are skipped. With nothing approved it shows an idle screen with both QR codes. Keys: Space, ←/→, F, Q.
+  - **Frames.** Body classes `frame-<name>` and `framed`:
+    - `classic` is a fixed `#fxClassic` overlay (mat, border, four corner ornaments copied from the top-left SVG, couple ribbon);
+    - `custom` is `#fxCustom` holding `/frame.png?v=`;
+    - `polaroid` changes how slides are built: `card()` sizes a white card to the media's aspect, rotates it ±1.8°, and puts the caption inside the card instead of using `.cap`.
+  - **Collages.** `pickNext()` inserts `collage()` after every `collage_every` single slides; fresh approvals still go first. A collage is 3–4 photos from the anchor's event, taken close together; when no event has 3 photos it mixes events. The slide token carries `members`, and `onWall()` drops the slide as soon as any member is taken off. `collageCaption()` shows the event chip and date only when all members share them. Collages stay on screen 1.6× the photo time and are not added to the ←/→ history.
 - `library.html` (`/library`) offers Moments and Guests views, a ★ Favourites filter, event chips, multi-select with a sticky action bar (star, move to event, export, take off wall), "Select moment", a lightbox (S/←/→/Esc), an export `<dialog>` and an albums strip with open-folder buttons. It polls every 5 s and re-renders only when a signature of the data changes; polling pauses while the lightbox or dialog is open.
 - `library.html` also has the **Guest gallery** card: an Off / ★ Favourites only / All approved switch, the gallery URL and its QR, and preview progress fed by the `chg-thumbs` window event from `thumbs.js`.
 - `gallery.html` (`/gallery`) is the guests' phone page, in the light theme like `guest.html`:
@@ -125,7 +137,11 @@ Update those tests if that copy changes. Helpers: `upload()` returns an item's s
 
 For a visual check, run a server on a scratch `--folder`, seed it over HTTP, and screenshot it with headless Edge: `msedge --headless=new --screenshot=... --virtual-time-budget=6000 http://localhost:PORT/review`. Use the GPU (no `--disable-gpu`), or the wall's blur renders wrongly. Headless Edge has a minimum viewport width of 496 px: a 390 px screenshot is a crop, not a phone layout, so check phone pages at about 520 px. Loading `/library` in headless Edge with a long virtual-time budget really runs `thumbs.js` and makes previews.
 
-CSS gotcha: `font: 600 14px/1 inherit` is invalid shorthand and the browser drops the whole declaration. Spell out the font family.
+CSS gotchas:
+- `font: 600 14px/1 inherit` is invalid shorthand and the browser drops the whole declaration. Spell out the font family.
+- Any `display:` rule beats the `hidden` attribute. Laptop pages and the gallery therefore carry `[hidden]{display:none!important}`; keep it in new pages.
+
+`/setup` is the setup screen (`<title>Setup`). `FirstRunTest` starts its own server on port 18865. `Handler.app` is a class attribute, so the server started last wins: that works only because unittest runs classes alphabetically and `ServerTest.setUpClass` runs after it. `ServerTest` writes a real `config.json` into its temp folder (including a `hand_added` key, to check that it is preserved).
 
 ## Gotchas
 
