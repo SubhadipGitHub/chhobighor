@@ -28,9 +28,10 @@ import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+import zipfile
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -52,7 +53,13 @@ DEFAULT_CONFIG = {
     "wall_photo_seconds": 8,
     "wall_video_max_seconds": 60,
     "moment_gap_minutes": 45,
+    "guest_gallery": "off",        # starting value; the Library screen changes it at runtime
+    "gallery_zip_max_mb": 500,
 }
+
+GALLERY_MODES = ("off", "favourites", "all")
+THUMB_MAX = 1536 * 1024
+THUMB_LEASE_SECONDS = 90
 
 ALLOWED_EXT = {
     ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif",
@@ -72,6 +79,9 @@ JSON_MAX = 1024 * 1024
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 MEDIA_RE = re.compile(r"^/media/([0-9a-f]{64})$")
+THUMB_RE = re.compile(r"^/thumb/([0-9a-f]{64})$")
+THUMB_POST_RE = re.compile(r"^/api/thumbs/([0-9a-f]{64})(/failed)?$")
+GALLERY_RE = re.compile(r"^/g/([0-9a-f]{64})(/thumb)?$")
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | {"LPT%d" % i for i in range(1, 10)}
 
@@ -79,9 +89,10 @@ WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)
 STATUSES = ("review", "approved", "rejected")
 
 # Pages a guest's phone may load. Anything else is laptop-only.
-GUEST_FILES = {"/": "guest.html", "/send": "guest.html"}
+GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
-                "/share": "share.html", "/wall": "wall.html", "/library": "library.html"}
+                "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
+                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 
@@ -180,6 +191,20 @@ def write_json(path, data):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, ensure_ascii=False, indent=2)
     replace_retry(tmp, path)
+
+
+def content_disposition(name):
+    """attachment; with an ASCII fallback and the full UTF-8 name (RFC 6266/5987)."""
+    ascii_name = re.sub(r'[^A-Za-z0-9._ -]+', "_", name).strip() or "download"
+    return "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (ascii_name, quote(name, safe=""))
+
+
+def download_name(meta, ext, couple=""):
+    """A friendly file name for a guest download, e.g. Sneha-Subhadip_Haldi_20251214-180509_Riya.jpg."""
+    when = (meta.get("taken_at") or "").replace("-", "").replace(":", "").replace("T", "-")
+    parts = [safe_name(couple, 30).replace(" ", "-") if couple else "", folder_name(meta.get("event"), ""),
+             when, safe_name(meta.get("guest") or "", 24).replace(" ", "-")]
+    return "_".join(p for p in parts if p) + ext
 
 
 def valid_ids(ids):
@@ -540,14 +565,29 @@ class Store:
     is in. `items` is an in-memory index rebuilt from disk at startup.
     """
 
-    def __init__(self, root, max_bytes):
+    def __init__(self, root, max_bytes, defaults=None):
         self.root = os.path.abspath(root)
         self.review = os.path.join(self.root, "_review")
         self.incoming = os.path.join(self.review, ".incoming")
         self.library = os.path.join(self.root, "library")
         self.rejected = os.path.join(self.root, "_rejected")
-        for d in (self.root, self.library, self.review, self.incoming, self.rejected):
+        self.thumbs_dir = os.path.join(self.root, ".thumbs")
+        for d in (self.root, self.library, self.review, self.incoming, self.rejected, self.thumbs_dir):
             os.makedirs(d, exist_ok=True)
+        self.thumbs = {n[:-4] for n in os.listdir(self.thumbs_dir) if n.endswith(".jpg") and SHA_RE.match(n[:-4])}
+        self.thumb_leases = {}         # sha -> lease expiry (a laptop page is making its preview)
+        self.thumb_failed = set()      # the laptop browser couldn't decode these (e.g. HEIC)
+        self.settings_path = os.path.join(self.root, "settings.json")
+        self.settings = {"guest_gallery": (defaults or {}).get("guest_gallery", "off")}
+        if self.settings["guest_gallery"] not in GALLERY_MODES:
+            self.settings["guest_gallery"] = "off"
+        try:
+            with open(self.settings_path, "r", encoding="utf-8") as fh:
+                saved = json.load(fh)
+            if isinstance(saved, dict) and saved.get("guest_gallery") in GALLERY_MODES:
+                self.settings["guest_gallery"] = saved["guest_gallery"]
+        except (OSError, ValueError):
+            pass
         self.max_bytes = max_bytes
         self.lock = threading.Lock()   # guards items, pending and file moves
         self.locks = {}
@@ -598,8 +638,7 @@ class Store:
                 out[it["meta"]["status"]] += 1
         return out
 
-    @staticmethod
-    def public(sha, it):
+    def public(self, sha, it):
         m = it["meta"]
         ext = os.path.splitext(it["path"])[1].lower()
         return {
@@ -611,6 +650,7 @@ class Store:
             "received_at": m.get("received_at", ""), "approved_at": m.get("approved_at", ""),
             "taken_at": m.get("taken_at") or m.get("received_at", ""),
             "favourite": bool(m.get("favourite")),
+            "thumb": sha in self.thumbs,
         }
 
     def list(self, status):
@@ -627,6 +667,80 @@ class Store:
             out = [dict(it["meta"]) for it in self.items.values()]
         out.sort(key=lambda m: m.get("received_at", ""), reverse=True)
         return out
+
+    # -- settings
+    def set_gallery(self, mode):
+        with self.lock:
+            self.settings["guest_gallery"] = mode
+            write_json(self.settings_path, self.settings)
+
+    # -- previews: made by a laptop browser (stdlib can't decode JPEG), stored as .thumbs/<sha>.jpg
+    def thumb_path(self, sha):
+        return os.path.join(self.thumbs_dir, sha + ".jpg")
+
+    def thumbs_wanted(self, limit=4):
+        """Items still needing a preview, approved first, each leased to one page for a while."""
+        now = time.time()
+        with self.lock:
+            todo = [(it["meta"]["status"] != "approved", it["meta"].get("received_at", ""), sha)
+                    for sha, it in self.items.items()
+                    if sha not in self.thumbs and sha not in self.thumb_failed
+                    and self.thumb_leases.get(sha, 0) < now and it["meta"]["status"] != "rejected"]
+            todo.sort()
+            out = []
+            for _, _, sha in todo[:limit]:
+                self.thumb_leases[sha] = now + THUMB_LEASE_SECONDS
+                it = self.items[sha]
+                out.append({"id": sha, "url": "/media/" + sha,
+                            "kind": "video" if os.path.splitext(it["path"])[1].lower() in VIDEO_EXT else "photo"})
+            left = sum(1 for sha, it in self.items.items() if sha not in self.thumbs
+                       and sha not in self.thumb_failed and it["meta"]["status"] != "rejected")
+        return out, left
+
+    def save_thumb(self, sha, data):
+        with self.lock:
+            if sha not in self.items:
+                return False
+        tmp = self.thumb_path(sha) + ".tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        replace_retry(tmp, self.thumb_path(sha))
+        with self.lock:
+            self.thumbs.add(sha)
+            self.thumb_leases.pop(sha, None)
+        return True
+
+    def thumb_failed_for(self, sha):
+        with self.lock:
+            if sha in self.items:
+                self.thumb_failed.add(sha)
+            self.thumb_leases.pop(sha, None)
+
+    # -- guest gallery
+    def gallery_visible(self, it):
+        mode = self.settings["guest_gallery"]
+        m = it["meta"]
+        return mode != "off" and m["status"] == "approved" and (mode == "all" or bool(m.get("favourite")))
+
+    def gallery(self):
+        """What guests may see: approved (or favourite) items, oldest first, without
+        the private bits (notes to the couple, phone model, file paths)."""
+        with self.lock:
+            rows = [(sha, it) for sha, it in self.items.items() if self.gallery_visible(it)]
+            out = []
+            for sha, it in rows:
+                p = self.public(sha, it)
+                out.append({k: p[k] for k in ("id", "kind", "ext", "guest", "event", "taken_at", "size", "thumb")})
+        out.sort(key=lambda p: (p["taken_at"], p["id"]))
+        return out
+
+    def gallery_item(self, sha):
+        """(path, meta) if guests may load this item right now, else None."""
+        with self.lock:
+            it = self.items.get(sha)
+            if it and self.gallery_visible(it):
+                return it["path"], dict(it["meta"])
+        return None
 
     def albums(self):
         """Exported album folder names, newest first."""
@@ -855,6 +969,19 @@ class Store:
 
 # ---------------------------------------------------------------- web server
 
+class _StreamSink:
+    """Write-only, unseekable wrapper so zipfile streams with data descriptors."""
+
+    def __init__(self, out):
+        self.out = out
+
+    def write(self, data):
+        self.out.write(data)
+        return len(data)
+
+    def flush(self):
+        pass
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Chhobighor/" + VERSION
     app = None  # set in main()
@@ -883,7 +1010,10 @@ class Handler(BaseHTTPRequestHandler):
                 data = fh.read()
         except OSError:
             return self.send_json(404, {"error": "Not found"})
-        ctype = ("image/svg+xml" if path.endswith(".svg") else mimetypes.guess_type(path)[0]) or "application/octet-stream"
+        # Fixed types for our own files: Windows' registry can map .js to text/plain,
+        # which browsers refuse to run under nosniff.
+        ctype = {".svg": "image/svg+xml", ".js": "text/javascript", ".html": "text/html"}.get(
+            os.path.splitext(path)[1].lower()) or mimetypes.guess_type(path)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype.endswith("javascript"):
             ctype += "; charset=utf-8"
         self.send_response(200)
@@ -894,7 +1024,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def send_media(self, path):
+    def send_media(self, path, download_name=None, cache=True):
         """Stream a photo or video with HTTP Range support (video seeking needs it).
 
         The file is reopened for each block, so while the socket is blocked on a
@@ -926,8 +1056,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(end - start + 1))
         if status == 206:
             self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
-        # The URL is the file's SHA-256, so its bytes never change.
-        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        # The URL is the file's SHA-256, so its bytes never change. Guest copies are not
+        # cached, so switching the gallery off takes effect on phones straight away.
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable" if cache else "no-store")
+        if download_name:
+            self.send_header("Content-Disposition", content_disposition(download_name))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         pos, remaining = start, end - start + 1
@@ -962,6 +1095,75 @@ class Handler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, ValueError):
             return None
 
+    def handle_thumb(self, sha, failed):
+        """A laptop page posts a JPEG preview it drew on a canvas, or reports it couldn't."""
+        store = self.app["store"]
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        if failed:
+            if 0 < length <= JSON_MAX:
+                self.rfile.read(length)
+            store.thumb_failed_for(sha)
+            return self.send_json(200, {"ok": True})
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if ctype != "image/jpeg" or length <= 0 or length > THUMB_MAX:
+            if 0 < length <= THUMB_MAX:
+                self.rfile.read(length)
+            return self.send_json(400, {"error": "Send a JPEG preview up to 1.5 MB."})
+        data = self.rfile.read(length)
+        if len(data) != length or not data.startswith(b"\xff\xd8"):
+            return self.send_json(400, {"error": "Not a JPEG."})
+        if not store.save_thumb(sha, data):
+            return self.send_json(404, {"error": "Unknown item."})
+        return self.send_json(200, {"ok": True})
+
+    def send_gallery_zip(self, event):
+        """Stream the gallery's photos (one event, or all) as a zip, built on the fly.
+
+        Photos only: videos are too big to bundle for phones over hotspot Wi-Fi.
+        Stored, not deflated (JPEGs don't shrink). No Content-Length, so the
+        response ends when the connection closes (HTTP/1.0).
+        """
+        store, cfg = self.app["store"], self.app["config"]
+        if store.settings["guest_gallery"] == "off":
+            return self.send_json(404, {"error": "The gallery is closed."})
+        items = [i for i in store.gallery() if i["kind"] == "photo" and (event is None or (i["event"] or "") == event)]
+        if not items:
+            return self.send_json(404, {"error": "No photos here."})
+        limit = int(cfg["gallery_zip_max_mb"]) * 1048576
+        if sum(i["size"] for i in items) > limit:
+            return self.send_json(413, {"error": "Too big to download at once. Save photos one by one."})
+        title = "%s - %s.zip" % (cfg["couple"] or "Wedding", event or "All photos") if event != "" else \
+                "%s - Unsorted.zip" % (cfg["couple"] or "Wedding")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", content_disposition(title))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.close_connection = True
+        used = set()
+        try:
+            with zipfile.ZipFile(_StreamSink(self.wfile), "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+                for i in items:
+                    found = store.gallery_item(i["id"])
+                    if not found:
+                        continue
+                    path, meta = found
+                    stem = download_name(meta, "", "") or i["id"][:12]
+                    ext, arc, n = os.path.splitext(path)[1].lower(), None, 1
+                    while arc is None or arc in used:
+                        arc = stem + ("" if n == 1 else "-%d" % n) + ext
+                        n += 1
+                    used.add(arc)
+                    try:
+                        zf.write(path, arc)
+                    except FileNotFoundError:  # moved by a review action mid-zip
+                        continue
+        except OSError:  # the phone gave up
+            pass
+
     def header_text(self, name, default=""):
         raw = self.headers.get(name)
         return unquote(raw)[:300] if raw else default
@@ -977,7 +1179,32 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             return self.send_json(200, {"couple": cfg["couple"], "events": cfg["events"],
                                         "wifi_name": cfg["wifi_name"],
-                                        "max_file_mb": cfg["max_file_mb"]})
+                                        "max_file_mb": cfg["max_file_mb"],
+                                        "gallery": store.settings["guest_gallery"] != "off"})
+        # -- guest gallery (phones and laptop alike; only what the gallery setting allows)
+        if path == "/api/gallery":
+            mode = store.settings["guest_gallery"]
+            if mode == "off":
+                return self.send_json(200, {"enabled": False, "couple": cfg["couple"]})
+            return self.send_json(200, {"enabled": True, "mode": mode, "couple": cfg["couple"],
+                                        "events": cfg["events"], "items": store.gallery(),
+                                        "zip_max_mb": cfg["gallery_zip_max_mb"]})
+        if path == "/g/zip":
+            return self.send_gallery_zip((parse_qs(url.query, keep_blank_values=True).get("event") or [None])[0])
+        m = GALLERY_RE.match(path)
+        if m:
+            sha = m.group(1)
+            found = store.gallery_item(sha)
+            if not found:
+                return self.send_json(404, {"error": "Not found"})
+            media, meta = found
+            if m.group(2):
+                if sha not in store.thumbs:
+                    return self.send_json(404, {"error": "No preview yet"})
+                return self.send_media(store.thumb_path(sha), cache=False)
+            want_file = parse_qs(url.query).get("dl") == ["1"]
+            name = download_name(meta, os.path.splitext(media)[1].lower(), cfg["couple"]) if want_file else None
+            return self.send_media(media, download_name=name, cache=False)
         if path == "/api/upload/status":
             uid = (parse_qs(url.query).get("id") or [""])[0]
             if not ID_RE.match(uid):
@@ -1013,7 +1240,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {
                     "items": items, "counts": store.counts(), "events": cfg["events"],
                     "moments": group_moments(items, int(cfg["moment_gap_minutes"])),
-                    "albums": store.albums(),
+                    "albums": store.albums(), "settings": dict(store.settings),
                 })
             if path == "/api/wall":
                 items = store.list("approved")
@@ -1029,6 +1256,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not media:
                     return self.send_json(404, {"error": "Not found"})
                 return self.send_media(media)
+            m = THUMB_RE.match(path)
+            if m:
+                if m.group(1) not in store.thumbs:
+                    return self.send_json(404, {"error": "No preview yet"})
+                return self.send_media(store.thumb_path(m.group(1)))
+            if path == "/api/thumbs/missing":
+                todo, left = store.thumbs_wanted()
+                return self.send_json(200, {"items": todo, "left": left})
             if path in LAPTOP_FILES:
                 return self.send_file(LAPTOP_FILES[path])
             if path == "/send":
@@ -1053,6 +1288,16 @@ class Handler(BaseHTTPRequestHandler):
             moved, missing, failed = self.app["store"].move(ids, to)
             return self.send_json(200, {"moved": moved, "missing": missing, "failed": failed,
                                         "counts": self.app["store"].counts()})
+        if path == "/api/settings" and self.is_laptop():
+            body = self.read_json()
+            mode = body.get("guest_gallery") if isinstance(body, dict) else None
+            if mode not in GALLERY_MODES:
+                return self.send_json(400, {"error": "guest_gallery must be off, favourites or all."})
+            self.app["store"].set_gallery(mode)
+            return self.send_json(200, {"settings": dict(self.app["store"].settings)})
+        m = THUMB_POST_RE.match(path)
+        if m and self.is_laptop():
+            return self.handle_thumb(m.group(1), bool(m.group(2)))
         if path == "/api/items/update" and self.is_laptop():
             body = self.read_json()
             ids = body.get("ids") if isinstance(body, dict) else None
@@ -1147,7 +1392,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def start_server(cfg, port, folder, verbose=False):
     """Bind the first free port from `port` upward. Returns (server, app)."""
-    store = Store(folder, int(cfg["max_file_mb"]) * 1048576)
+    store = Store(folder, int(cfg["max_file_mb"]) * 1048576, cfg)
     app = {"config": cfg, "store": store, "verbose": verbose}
     Handler.app = app
     last_err = None

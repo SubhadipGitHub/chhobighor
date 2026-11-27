@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121730">
+<title>Gallery · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#C4402B;--shell:#F7F1E6;--text:#141A33;--muted:#4A4F66;--line:#D9CFBE;--ok:#2F8F57}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--shell);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;-webkit-text-size-adjust:100%}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{background:var(--ink);color:var(--shell);padding:18px 16px 16px}
+  .brand{display:flex;align-items:center;gap:8px}
+  .brand b{font-family:Georgia,serif;font-size:18px;font-weight:600}
+  .send{margin-left:auto;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.35);color:var(--shell);font-weight:600;font-size:14px;text-decoration:none;display:inline-flex;align-items:center}
+  h1{margin:10px 0 0;font-size:26px;line-height:1.15;font-weight:600}
+  .sub{margin:4px 0 0;font-size:14px;color:#E9E2D4}
+  main{max-width:900px;margin:0 auto;padding:14px 12px 40px;display:flex;flex-direction:column;gap:12px}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:none;min-height:44px;padding:0 16px;border-radius:999px;border:2px solid var(--line);background:#fff;color:var(--text);font-size:15px}
+  .chip[aria-pressed=true]{background:var(--sindoor);border-color:var(--sindoor);color:#fff;font-weight:700}
+  .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--muted)}
+  .tools a{min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border-radius:12px;background:var(--ink);color:var(--shell);font-weight:700;text-decoration:none}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+  @media (min-width:600px){.grid{grid-template-columns:repeat(4,1fr);gap:6px}}
+  .tile{position:relative;aspect-ratio:1/1;border:none;padding:0;background:#E3D9C7;border-radius:6px;overflow:hidden;cursor:pointer}
+  .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .tile .v{position:absolute;right:6px;bottom:6px;width:26px;height:26px}
+  .tile .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--muted)}
+  .notice{padding:18px;border-radius:16px;background:#fff;text-align:center;color:var(--muted)}
+  .notice b{display:block;color:var(--text);font-size:18px;margin-bottom:4px}
+  .viewer{position:fixed;inset:0;background:#0B0E1F;color:var(--shell);display:none;flex-direction:column;z-index:10}
+  .viewer.show{display:flex}
+  .vtop{display:flex;align-items:center;gap:8px;padding:10px 10px 6px;padding-top:max(10px,env(safe-area-inset-top))}
+  .vtop .who{flex:1;min-width:0;font-size:15px;line-height:1.3}
+  .vtop .who span{display:block;color:#B9BCD6;font-size:13px}
+  .icon{min-width:44px;height:44px;border-radius:12px;border:none;background:rgba(247,241,230,.1);color:var(--shell);font-size:22px}
+  .stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;touch-action:pan-y}
+  .stage img,.stage video{max-width:100%;max-height:100%;object-fit:contain;display:block}
+  .stage .nope{padding:20px;text-align:center;color:#B9BCD6}
+  .vbot{display:flex;gap:8px;align-items:center;padding:10px 12px;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+  .save{flex:1;min-height:52px;border-radius:14px;background:var(--marigold);color:var(--ink);font-weight:700;font-size:17px;text-decoration:none;display:flex;align-items:center;justify-content:center}
+  .hint{font-size:12.5px;color:#B9BCD6;text-align:center;padding:0 12px 4px}
+  button:focus-visible,a:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+    <a class="send" href="/">Send photos</a>
+  </div>
+  <h1 class="serif" id="title">Wedding gallery</h1>
+  <p class="sub" id="sub">Loading…</p>
+</header>
+
+<main>
+  <div class="chips" id="events" role="group" aria-label="Choose an event"></div>
+  <div class="tools" id="tools"></div>
+  <div class="grid" id="grid"></div>
+  <div class="notice" id="notice" hidden></div>
+</main>
+
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-labelledby="vWho">
+  <div class="vtop">
+    <button class="icon" type="button" id="vClose" aria-label="Back to gallery">‹</button>
+    <div class="who" id="vWho"></div>
+    <span id="vPos" style="font-size:13px;color:#B9BCD6"></span>
+  </div>
+  <div class="stage" id="stage"></div>
+  <div class="hint" id="vHint"></div>
+  <div class="vbot">
+    <button class="icon" type="button" id="vPrev" aria-label="Previous">←</button>
+    <a class="save" id="vSave" href="#" download>Save to phone</a>
+    <button class="icon" type="button" id="vNext" aria-label="Next">→</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var state = { items: [], event: null, shown: [], open: -1, sig: "", zipMax: 500, couple: "" };
+
+  function fmtWhen(iso) {
+    var d = new Date(iso); if (isNaN(d)) return "";
+    return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) + ", " + iso.slice(11, 16);
+  }
+  function fmtMb(b) { return b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  function showable(it) { return it.thumb || it.kind === "video" || IOS || !/^\.(heic|heif)$/.test(it.ext); }
+
+  function load() {
+    fetch("/api/gallery", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      state.couple = j.couple || "";
+      if (state.couple) { $("title").textContent = state.couple + "’s gallery"; document.title = "Gallery · " + state.couple; }
+      if (!j.enabled) {
+        state.items = []; state.sig = "off"; closeViewer();
+        $("sub").textContent = "Photos the couple shares will appear here.";
+        $("events").innerHTML = ""; $("tools").innerHTML = ""; $("grid").innerHTML = "";
+        notice("The gallery isn’t open yet", "The couple will open it during or after the celebrations. Keep this page and check back later.");
+        return;
+      }
+      var sig = JSON.stringify(j.items.map(function (i) { return [i.id, i.thumb]; }));
+      state.zipMax = j.zip_max_mb || 500;
+      if (sig === state.sig) return;
+      state.sig = sig; state.items = j.items;
+      render();
+    }).catch(function () {
+      if (!state.items.length) notice("Can’t reach the gallery", "Check you’re still on the wedding Wi-Fi, then reload this page.");
+    });
+  }
+
+  function notice(title, text) {
+    var n = $("notice"); n.hidden = false; n.innerHTML = "";
+    var b = document.createElement("b"); b.textContent = title; n.appendChild(b); n.appendChild(document.createTextNode(text));
+  }
+
+  function render() {
+    var evs = [], seen = {};
+    state.items.forEach(function (i) { var e = i.event || ""; if (!seen[e]) { seen[e] = 1; evs.push(e); } });
+    if (state.event !== null && !seen[state.event]) state.event = null;
+    var box = $("events"); box.innerHTML = "";
+    if (evs.length > 1) {
+      [null].concat(evs).forEach(function (e) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "chip";
+        b.textContent = e === null ? "All" : (e || "Other");
+        b.setAttribute("aria-pressed", String(state.event === e));
+        b.addEventListener("click", function () { state.event = e; render(); window.scrollTo(0, 0); });
+        box.appendChild(b);
+      });
+    }
+    state.shown = state.items.filter(function (i) { return state.event === null || (i.event || "") === state.event; });
+    var photos = state.shown.filter(function (i) { return i.kind === "photo"; });
+    var bytes = photos.reduce(function (n, i) { return n + (i.size || 0); }, 0);
+    var n = state.items.length;
+    $("sub").textContent = n + (n === 1 ? " photo or video" : " photos and videos") + " shared by the couple";
+    var tools = $("tools"); tools.innerHTML = "";
+    if (photos.length > 1 && bytes <= state.zipMax * 1048576) {
+      var a = document.createElement("a");
+      a.href = "/g/zip" + (state.event === null ? "" : "?event=" + encodeURIComponent(state.event));
+      a.textContent = "Save all " + photos.length + " photos (" + fmtMb(bytes) + ")";
+      tools.appendChild(a);
+      if (IOS) tools.appendChild(document.createTextNode(" Opens in Files. Or save photos one by one."));
+    } else if (photos.length > 1) {
+      tools.appendChild(document.createTextNode("Tap a photo to see it full size and save it."));
+    }
+    var grid = $("grid"); grid.innerHTML = "";
+    state.shown.forEach(function (it, i) {
+      var t = document.createElement("button"); t.type = "button"; t.className = "tile";
+      t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + " by " + (it.guest || "a guest") + (it.event ? ", " + it.event : ""));
+      if (it.thumb || (it.kind === "photo" && showable(it))) {
+        var img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.alt = "";
+        img.src = it.thumb ? "/g/" + it.id + "/thumb" : "/g/" + it.id;
+        img.onerror = function () { img.remove(); ph(t, "PHOTO"); };
+        t.appendChild(img);
+      } else {
+        ph(t, it.kind === "video" ? "VIDEO" : "PHOTO");
+      }
+      if (it.kind === "video") t.insertAdjacentHTML("beforeend", '<svg class="v" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="rgba(18,23,48,.75)"/><path d="M10 8l6 4-6 4z" fill="#F7F1E6"/></svg>');
+      t.addEventListener("click", function () { openAt(i); });
+      grid.appendChild(t);
+    });
+    $("notice").hidden = state.shown.length > 0;
+    if (!state.shown.length) notice("Nothing here yet", "The couple hasn’t shared photos from this part yet.");
+    if (state.open >= 0) openAt(Math.min(state.open, state.shown.length - 1), true);
+  }
+  function ph(t, label) { var s = document.createElement("span"); s.className = "ph"; s.textContent = label; t.appendChild(s); }
+
+  // ---- viewer
+  function clearStage() {
+    var st = $("stage");
+    Array.prototype.slice.call(st.children).forEach(function (el) {
+      if (el.tagName === "VIDEO") { el.pause(); el.removeAttribute("src"); el.load(); }
+      st.removeChild(el);
+    });
+  }
+  function openAt(i, keep) {
+    if (i < 0 || i >= state.shown.length) return closeViewer();
+    var it = state.shown[i], v = $("viewer");
+    if (keep && v.dataset.id === it.id) { state.open = i; pos(); return; }
+    state.open = i; v.dataset.id = it.id; clearStage();
+    var el;
+    if (it.kind === "video") { el = document.createElement("video"); el.controls = true; el.playsInline = true; el.preload = "metadata"; el.src = "/g/" + it.id; }
+    else if (!showable(it)) { el = document.createElement("div"); el.className = "nope"; el.textContent = "This photo can’t be shown in this browser, but you can still save it."; }
+    else { el = document.createElement("img"); el.alt = "Photo by " + (it.guest || "a guest"); el.src = "/g/" + it.id; }
+    $("stage").appendChild(el);
+    $("vWho").innerHTML = "";
+    var b = document.createElement("b"); b.textContent = it.guest || "A guest";
+    var s = document.createElement("span"); s.textContent = [it.event, fmtWhen(it.taken_at)].filter(Boolean).join(" · ");
+    $("vWho").appendChild(b); $("vWho").appendChild(s);
+    $("vSave").href = "/g/" + it.id + "?dl=1";
+    $("vSave").textContent = it.kind === "video" ? "Save video" + (it.size ? " (" + fmtMb(it.size) + ")" : "") : "Save to phone";
+    $("vHint").textContent = IOS && it.kind === "photo" ? "Tip: press and hold the photo, then tap Save to Photos." : "";
+    pos();
+    if (!v.classList.contains("show")) { v.classList.add("show"); document.body.style.overflow = "hidden"; history.pushState({ viewer: 1 }, ""); }
+  }
+  function pos() { $("vPos").textContent = (state.open + 1) + " / " + state.shown.length; }
+  function closeViewer(fromHistory) {
+    var v = $("viewer"); if (!v.classList.contains("show")) return;
+    clearStage(); v.classList.remove("show"); v.dataset.id = ""; document.body.style.overflow = "";
+    state.open = -1;
+    if (!fromHistory && history.state && history.state.viewer) history.back();
+  }
+  $("vClose").addEventListener("click", function () { closeViewer(); });
+  $("vPrev").addEventListener("click", function () { openAt(Math.max(0, state.open - 1)); });
+  $("vNext").addEventListener("click", function () { openAt(Math.min(state.shown.length - 1, state.open + 1)); });
+  window.addEventListener("popstate", function () { closeViewer(true); });  // phone back button closes the viewer
+  document.addEventListener("keydown", function (e) {
+    if (!$("viewer").classList.contains("show")) return;
+    if (e.key === "Escape") closeViewer();
+    else if (e.key === "ArrowLeft") $("vPrev").click();
+    else if (e.key === "ArrowRight") $("vNext").click();
+  });
+  // Swipe left / right between photos.
+  var sx = null, sy = null;
+  $("stage").addEventListener("touchstart", function (e) { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
+  $("stage").addEventListener("touchend", function (e) {
+    if (sx === null) return;
+    var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? $("vNext") : $("vPrev")).click();
+  });
+
+  load();
+  setInterval(function () { if (!document.hidden && !$("viewer").classList.contains("show")) load(); }, 20000);
+})();
+</script>
+</body>
+</html>

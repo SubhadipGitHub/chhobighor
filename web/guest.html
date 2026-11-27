@@ -14,7 +14,7 @@
   header{background:var(--ink);color:var(--shell);padding:18px 20px 16px}
   .brand{display:flex;align-items:center;gap:8px}
   .brand b{font-family:Georgia,serif;font-size:18px;font-weight:600}
-  .help-btn{margin-left:auto;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.35);background:transparent;color:var(--shell);font:600 14px/1 inherit}
+  .help-btn{margin-left:auto;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.35);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   h1.couple{margin:10px 0 0;font-size:26px;line-height:1.15;font-weight:600}
   .conn{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:#E9E2D4}
   .dot{width:8px;height:8px;border-radius:50%;background:#7FD69B}
@@ -94,7 +94,7 @@
       <span>Opens your gallery · works on any phone</span>
       <input class="sr" type="file" id="files" accept="image/*,video/*" multiple>
     </label>
-    <label class="consent"><input type="checkbox" id="consent" checked> Okay to show on the TV and keep in the couple’s album</label>
+    <label class="consent"><input type="checkbox" id="consent" checked> Okay to show on the TV, keep in the couple’s album and share with guests in the wedding gallery</label>
     <button class="ghost" type="button" id="back2">Back</button>
   </section>
 
@@ -104,6 +104,7 @@
     <div id="list" style="display:flex;flex-direction:column;gap:10px"></div>
     <div id="result"></div>
     <button class="primary" type="button" id="more" hidden>Send more</button>
+    <a class="ghost" id="galleryLink" href="/gallery" hidden style="align-items:center;justify-content:center;text-decoration:none">See the wedding gallery</a>
     <button class="ghost" type="button" id="retry" hidden>Try again</button>
   </section>
 </main>
@@ -139,6 +140,8 @@
     if (info.couple) { $("couple").textContent = info.couple + "’s wall"; document.title = "Send photos · " + info.couple; }
     if (info.wifi_name) $("ssid").textContent = info.wifi_name;
     if (info.max_file_mb) state.maxMb = info.max_file_mb;
+    state.gallery = !!info.gallery;
+    if (state.gallery) { var g = document.createElement("a"); g.href = "/gallery"; g.className = "help-btn"; g.style.cssText = "display:inline-flex;align-items:center;text-decoration:none;margin-left:8px"; g.textContent = "Gallery"; $("helpBtn").parentNode.insertBefore(g, $("helpBtn")); $("helpBtn").style.marginLeft = "8px"; }
     (info.events || []).forEach(function (ev) {
       var b = document.createElement("button");
       b.type = "button"; b.className = "chip"; b.textContent = ev; b.setAttribute("aria-pressed", "false");
@@ -271,6 +274,7 @@
 
   function run() {
     $("retry").hidden = true; $("more").hidden = true; $("result").innerHTML = "";
+    $("galleryLink").hidden = true; $("galleryLink").style.display = "";
     $("h3").textContent = "Sending…";
     $("sendHint").textContent = "Keep this page open. It only takes a few seconds.";
     var pending = state.queue.filter(function (q) { return !q.done; });
@@ -292,6 +296,7 @@
         $("result").appendChild(w);
       }
       $("more").hidden = false;
+      if (state.gallery) { $("galleryLink").hidden = false; $("galleryLink").style.display = "flex"; }
     }).catch(function (err) {
       $("h3").textContent = "Paused";
       $("sendHint").textContent = "";

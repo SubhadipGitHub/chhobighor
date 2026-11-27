@@ -2,13 +2,13 @@
 
 Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. A laptop runs a small web server. Guests' phones join the same Wi-Fi with no internet, scan a QR code on the TV, and upload full-quality photos and videos. The laptop is the hub for collecting, reviewing, displaying and managing everything.
 
-**Current state: stage 3 (`VERSION = "0.3.0"`).** Built:
+**Current state: stage 4 (`VERSION = "0.4.0"`).** Built:
 - guest uploads (stage 1);
 - review/approve, the event-filed library and the TV wall (stage 2);
-- the Library screen with capture times, moments, favourites, event fixes and album export (stage 3).
+- the Library screen with capture times, moments, favourites, event fixes and album export (stage 3);
+- the guest gallery with browser-made previews and zip download (stage 4).
 
 There is no PRD in the repo. The user approved this staged plan (2026-11-27), one PR per stage. Still to come:
-- Stage 4: share back to guests (browse and download approved photos by QR).
 - Stage 5: collages, frames and a first-run setup wizard.
 
 ## Commands
@@ -16,7 +16,7 @@ There is no PRD in the repo. The user approved this staged plan (2026-11-27), on
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (32, about 4 s)
+python -m unittest discover -s tests -v    # all tests (39, about 4 s)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -35,13 +35,18 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 
 - **Python standard library only.** Nothing to pip install, so the app runs on a borrowed laptop with no internet. Do not add third-party dependencies to `chhobighor.py`. PyInstaller is used only by the optional build script.
 - **Fully offline.** Web pages must not load anything from a CDN or Google Fonts. Vendor code is copied into `web/vendor/` (currently `qrcode.js`, MIT, Kazuhiko Arase).
-- **Phones are untrusted.** A guest may reach only the send page, `/api/info`, `/api/upload`, `/api/upload/status` and the vendor and favicon files. Everything else is laptop-only.
+- **Phones are untrusted.** A guest may reach only:
+  - the send page, `/api/info`, `/api/upload`, `/api/upload/status`, and the vendor and favicon files;
+  - the gallery: `/gallery`, `/api/gallery`, `/g/<sha>[/thumb]` and `/g/zip`. Every gallery route re-checks `Store.gallery_visible()` against the current mode.
+
+  Everything else is laptop-only. Guests never get notes, devices, user agents, paths or non-approved items.
 - **Python 3.10+** (README requirement). The dev machine has 3.12.
 
 ## Architecture (all in `chhobighor.py`)
 
 - **Paths.** `RES_DIR` holds bundled files (`web/`). `HOME_DIR` holds user files (`config.json`, data folder). They differ only in a PyInstaller build (`sys.frozen`, `_MEIPASS`). Keep that split when adding resources.
-- **Config.** `load_config()` merges `config.json` over `DEFAULT_CONFIG`. Keys: `couple`, `events`, `wifi_name`, `wifi_password`, `port`, `folder`, `max_file_mb`, `wall_photo_seconds`, `wall_video_max_seconds`, `moment_gap_minutes`. A relative `folder` resolves against `HOME_DIR`.
+- **Config.** `load_config()` merges `config.json` over `DEFAULT_CONFIG`. Keys: `couple`, `events`, `wifi_name`, `wifi_password`, `port`, `folder`, `max_file_mb`, `wall_photo_seconds`, `wall_video_max_seconds`, `moment_gap_minutes`, `guest_gallery` (the starting mode only), `gallery_zip_max_mb`. A relative `folder` resolves against `HOME_DIR`.
+- **Runtime settings.** `<data>/settings.json` (currently only `guest_gallery`: `off` / `favourites` / `all`, see `GALLERY_MODES`) is written by `Store.set_gallery()` via `POST /api/settings` (laptop, JSON). When present it overrides the config value, so the switch survives restarts. Tests reset the mode to `off` in `tearDown`.
 - **`Store`.** Owns the data folder. On disk the folder is the source of truth; there is no database.
   - Every item is a media file plus a `<file>.json` sidecar. **An item's id is its SHA-256.** Its status (`review` / `approved` / `rejected`, see `STATUSES`) is **the folder it sits in**:
     - `_review/` (top level only) holds new uploads, named `YYYYMMDD-HHMMSS_<guest>_<safe original name>`.
@@ -62,6 +67,13 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - `Store.items` (sha → `{"meta", "path"}`) is an in-memory index built by `scan()` at startup. The folder overrides the sidecar's `status`. Everything that touches `items` or moves files holds `Store.lock`.
   - `move(ids, to)` writes the new sidecar, then `os.replace`s the media, then deletes the old sidecar, so a crash never loses an item. `reserve_path()` claims names with `O_EXCL`, so concurrent saves never overwrite each other. `replace_retry()` retries renames, because Windows briefly locks files that are being read.
   - `_review/.incoming/<uploadId>.part` holds in-progress uploads. De-duplication is by SHA-256 across every folder: `finish()` checks and claims the hash (`pending`) under the global lock.
+- **Previews.** The stdlib can't decode images, so `web/thumbs.js`, loaded by `review.html` and `library.html`, does the work in the laptop browser:
+  - `GET /api/thumbs/missing` returns up to 4 items, approved first. Each is leased to the caller for `THUMB_LEASE_SECONDS`, so several open pages split the work. Note that this GET has a side effect.
+  - The page draws each item on a canvas (short edge 480 px, JPEG 0.8; a video frame about 1 s in).
+  - It posts the result to `POST /api/thumbs/<sha>` (`Content-Type: image/jpeg`, ≤ 1.5 MB, must start with FFD8), or reports `/api/thumbs/<sha>/failed`. Failures are kept in memory and never retried (for example HEIC on Windows).
+  - Previews are stored in `<data>/.thumbs/<sha>.jpg`; `Store.thumbs` is the set of shas that have one, and `public()` exposes `thumb`.
+  - Laptop pages use `/thumb/<sha>`, guests `/g/<sha>/thumb`.
+- **Guest gallery.** `Store.gallery()` returns only `id, kind, ext, guest, event, taken_at, size, thumb`. `/g/<sha>` streams with `cache=False` (`no-store`), so closing the gallery takes effect at once; `?dl=1` adds `Content-Disposition` via `download_name()` and `content_disposition()` (RFC 5987). `send_gallery_zip()` streams photos only (no videos), with `ZIP_STORED`, through `_StreamSink`. The sink is unseekable, so zipfile writes data descriptors; with no Content-Length the response ends when the connection closes. It returns 413 above `gallery_zip_max_mb`.
 - **Media.** `GET /media/<sha>` (laptop only) streams with HTTP Range support (`send_media`). It reopens the file for each 1 MB block, so a paused video in the browser doesn't hold a Windows file lock that would block a move. Responses are cacheable as immutable, because the URL is the content hash.
 - **Review/wall APIs** (laptop only):
   - `GET /api/items?status=` returns items plus `counts`.
@@ -89,6 +101,12 @@ Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Pr
 - `review.html` (laptop `/` and `/review`) has three tabs: To review / On the wall / Rejected. It offers event chips, a guest filter, multi-select bulk actions, per-tile quick actions, a lightbox (keys A/R/U/←/→/Esc) and an Undo toast. It polls every 3 s and renders keyed tiles, so polling never resets scroll or selection. Videos are not embedded in the grid, so browser media connections don't pile up; they play only in the lightbox, which releases the `src` on close.
 - `wall.html` is the TV slideshow: crossfading slides with a blurred backdrop, a guest/event/note caption, and a corner QR. It shows newly approved items next and otherwise loops. It polls every 3 s, and a slide taken off the wall is removed at once. Items the browser can't decode (HEIC, some HEVC) are skipped. With nothing approved it shows an idle screen with both QR codes. Keys: Space, ←/→, F, Q.
 - `library.html` (`/library`) offers Moments and Guests views, a ★ Favourites filter, event chips, multi-select with a sticky action bar (star, move to event, export, take off wall), "Select moment", a lightbox (S/←/→/Esc), an export `<dialog>` and an albums strip with open-folder buttons. It polls every 5 s and re-renders only when a signature of the data changes; polling pauses while the lightbox or dialog is open.
+- `library.html` also has the **Guest gallery** card: an Off / ★ Favourites only / All approved switch, the gallery URL and its QR, and preview progress fed by the `chg-thumbs` window event from `thumbs.js`.
+- `gallery.html` (`/gallery`) is the guests' phone page, in the light theme like `guest.html`:
+  - event chips, a 3/4-column grid (previews first, then full photos), and a "Save all N photos (MB)" zip link;
+  - a full-screen viewer with swipe, prev/next, **Save to phone** (`?dl=1`) and an iOS long-press tip. The phone's back button closes the viewer (via `history.pushState`).
+  - It polls `/api/gallery` every 20 s.
+- `guest.html` shows a Gallery button and a "See the wedding gallery" link after sending when `/api/info` says `gallery: true`.
 - `share.html` is the join screen with two QR codes: one for joining the Wi-Fi (from `wifi_name`/`wifi_password`) and one for the guest URL.
 - `check.html` is the network check / phone test page. It shows network mode and IPs, an arrivals table from `/api/review`, and buttons to open the hotspot settings and the folder.
 - Palette tokens are defined on `:root`: `--ink #121730`, `--dusk #242C52`, `--marigold #F2A93B`, `--sindoor #C4402B`, `--shell #F7F1E6`. Headings use a Georgia serif. Touch targets are at least 44 px. Keep this look when adding pages.
@@ -99,13 +117,15 @@ Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Pr
 The tests start a real server on port 18765 or higher with a temp data folder and drive it with `http.client`. To simulate a phone they monkeypatch `app.Handler.is_laptop` (via `as_guest()`), and `tearDown` restores it. Some tests assert exact page copy:
 - the guest page contains `Who’s sending?` (curly apostrophe);
 - `/check` contains `Phone test`;
-- `/` and `/review` contain `<title>Review`, `/wall` contains `<title>TV wall`, and `/library` contains `<title>Library`.
+- `/` and `/review` contain `<title>Review`, `/wall` contains `<title>TV wall`, `/library` contains `<title>Library`, and `/gallery` contains `<title>Gallery`.
 
 Module-level builders `jpeg_with_exif()` and `mp4_with_creation()` make tiny media with known capture times. `chunk()`/`upload()` accept `event=` and `modified=`, and `post()` sends JSON.
 
 Update those tests if that copy changes. Helpers: `upload()` returns an item's sha, and `move()` posts to `/api/items/move`. New server behaviour should come with a test in the same style.
 
-For a visual check, run a server on a scratch `--folder`, seed it over HTTP, and screenshot it with headless Edge: `msedge --headless=new --screenshot=... --virtual-time-budget=6000 http://localhost:PORT/review`. Use the GPU (no `--disable-gpu`), or the wall's blur renders wrongly.
+For a visual check, run a server on a scratch `--folder`, seed it over HTTP, and screenshot it with headless Edge: `msedge --headless=new --screenshot=... --virtual-time-budget=6000 http://localhost:PORT/review`. Use the GPU (no `--disable-gpu`), or the wall's blur renders wrongly. Headless Edge has a minimum viewport width of 496 px: a 390 px screenshot is a crop, not a phone layout, so check phone pages at about 520 px. Loading `/library` in headless Edge with a long virtual-time budget really runs `thumbs.js` and makes previews.
+
+CSS gotcha: `font: 600 14px/1 inherit` is invalid shorthand and the browser drops the whole declaration. Spell out the font family.
 
 ## Gotchas
 
@@ -113,5 +133,6 @@ For a visual check, run a server on a scratch `--folder`, seed it over HTTP, and
 - `Handler.app` is a class attribute set by `start_server()`, so there is one app per process.
 - Abandoned uploads leave `.part` files in `_review/.incoming/` and entries in `Store.locks` and `Store.started`. Nothing cleans them up yet.
 - Files moved by hand in Explorer are picked up on the next start, because the folder decides the status. A file without its `.json` sidecar is ignored, and there is no import yet.
-- The review grid loads full-size images lazily; there are no server-side thumbnails, because the stdlib can't decode JPEG. Watch performance with thousands of photos.
+- Previews exist only after a Review or Library page has been open for a while. Until then, grids fall back to full-size images (laptop) or full photos (gallery), and videos show a placeholder.
+- `send_file()` forces the types for `.js`, `.svg` and `.html`, because the Windows registry can map `.js` to `text/plain`, which breaks scripts under `nosniff`.
 - Windows Firewall must allow inbound TCP on the port. README gives the `netsh` rule.

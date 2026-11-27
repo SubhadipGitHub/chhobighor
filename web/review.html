@@ -14,7 +14,7 @@
   .brand{display:flex;align-items:center;gap:10px}
   .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
   nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
-  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 inherit;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
   .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
   .btn.ok{background:var(--ok);color:var(--ink);border-color:var(--ok);font-weight:700}
   .btn.bad{border-color:var(--sindoor);color:#FFB3A6}
@@ -25,15 +25,15 @@
   h1{margin:0;font-size:32px;font-weight:600;line-height:1.15}
   .sub{margin:4px 0 0;color:var(--muted)}
   .tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid rgba(247,241,230,.08)}
-  .tab{min-height:44px;padding:0 16px;border:none;border-bottom:3px solid transparent;background:transparent;color:var(--muted);font:600 15px/1 inherit;cursor:pointer}
+  .tab{min-height:44px;padding:0 16px;border:none;border-bottom:3px solid transparent;background:transparent;color:var(--muted);font:600 15px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .tab[aria-selected=true]{color:var(--shell);border-bottom-color:var(--marigold)}
   .tab .n{display:inline-block;min-width:24px;padding:2px 7px;margin-left:6px;border-radius:999px;background:var(--dusk);font-size:12px;color:var(--soft)}
   .tab[aria-selected=true] .n{background:var(--marigold);color:var(--ink)}
   .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
-  .chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(247,241,230,.2);background:transparent;color:var(--soft);font:600 13px/1 inherit;cursor:pointer}
+  .chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(247,241,230,.2);background:transparent;color:var(--soft);font:600 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .chip[aria-pressed=true]{background:var(--shell);color:var(--ink);border-color:var(--shell)}
-  select{min-height:36px;border-radius:10px;border:1px solid rgba(247,241,230,.2);background:var(--card);color:var(--shell);padding:0 10px;font:inherit}
+  select{min-height:36px;border-radius:10px;border:1px solid rgba(247,241,230,.2);background:var(--card);color:var(--shell);padding:0 10px;font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .spacer{flex:1}
   .sel{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
   .sel input{width:20px;height:20px;accent-color:var(--marigold)}
@@ -57,7 +57,7 @@
   .quick .u{background:var(--shell);color:var(--ink)}
   .empty{padding:48px 20px;text-align:center;color:var(--muted);border:2px dashed rgba(242,169,59,.35);border-radius:16px}
   .keys{color:var(--muted);font-size:13px}
-  kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;background:var(--dusk);color:var(--soft);font:700 12px/1.4 inherit;text-align:center}
+  kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;background:var(--dusk);color:var(--soft);font:700 12px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
   /* lightbox */
   .lb{position:fixed;inset:0;background:rgba(10,13,28,.96);display:none;flex-direction:column;z-index:10}
   .lb.show{display:flex}
@@ -73,7 +73,7 @@
   .lb-bot .note{flex:1;min-width:200px;color:var(--soft);font-style:italic}
   .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:none;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-radius:14px;background:var(--shell);color:var(--ink);font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:20;max-width:calc(100vw - 32px)}
   .toast.show{display:flex}
-  .toast button{min-height:36px;padding:0 14px;border-radius:10px;border:none;background:var(--ink);color:var(--shell);font:700 14px/1 inherit;cursor:pointer}
+  .toast button{min-height:36px;padding:0 14px;border-radius:10px;border:none;background:var(--ink);color:var(--shell);font:700 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .err{color:#FFB3A6}
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
@@ -215,7 +215,11 @@
     var grid = $("grid"), keep = {};
     state.shown.forEach(function (it, i) {
       keep[it.id] = 1;
-      var t = state.tiles[it.id] || (state.tiles[it.id] = tile(it));
+      var t = state.tiles[it.id];
+      if (t && t.dataset.thumb !== String(it.thumb)) {  // a preview just arrived: swap the tile
+        var fresh = tile(it); t.parentNode && t.parentNode.replaceChild(fresh, t); t = fresh; state.tiles[it.id] = t;
+      }
+      t = t || (state.tiles[it.id] = tile(it));
       t.classList.toggle("picked", !!state.picked[it.id]);
       if (grid.children[i] !== t) grid.insertBefore(t, grid.children[i] || null);
     });
@@ -232,11 +236,15 @@
   }
 
   function tile(it) {
-    var t = document.createElement("div"); t.className = "tile"; t.tabIndex = 0; t.dataset.id = it.id;
+    var t = document.createElement("div"); t.className = "tile"; t.tabIndex = 0; t.dataset.id = it.id; t.dataset.thumb = String(it.thumb);
     t.setAttribute("role", "button");
     t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + " from " + (it.guest || "a guest") + (it.event ? ", " + it.event : ""));
     var th = document.createElement("div"); th.className = "thumb";
-    if (it.kind === "video") {
+    if (it.thumb) {
+      var pv = document.createElement("img"); pv.loading = "lazy"; pv.decoding = "async"; pv.alt = ""; pv.src = "/thumb/" + it.id;
+      th.appendChild(pv);
+      if (it.kind === "video") { var vb = document.createElement("span"); vb.className = "badge"; vb.textContent = "VIDEO"; th.appendChild(vb); }
+    } else if (it.kind === "video") {
       th.innerHTML = '<div class="vid"><svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#F2A93B"/><path d="M10 8l6 4-6 4z" fill="#121730"/></svg><span></span></div>';
       th.querySelector("span").textContent = fmtSize(it.size);
       var bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "VIDEO"; th.appendChild(bd);
@@ -393,5 +401,6 @@
   setInterval(function () { if (!state.busy && !document.hidden) load(); }, 3000);
 })();
 </script>
+<script src="/thumbs.js"></script>
 </body>
 </html>

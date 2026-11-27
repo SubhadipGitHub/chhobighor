@@ -19,6 +19,20 @@ Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR,
 - **Fix the event:** a guest picked the wrong one? Select the photos and use **Move to event…**. The files are refiled into that event's folder.
 - **Export an album:** select photos (or **Select moment**), then **Export album…**. The originals stay put. Copies go to `ChhobighorData\albums\<name>\`, numbered in the order they were taken, with an `index.html` that opens them as a gallery in any browser. Copy that folder to a USB stick or share it as it is.
 
+## Sharing with guests: the gallery
+
+The **Guest gallery** card at the top of the Library opens a gallery that guests reach on their phones at `http://<laptop>:8080/gallery`. The card shows that address and a QR code. Once it's open, the upload page also shows a **Gallery** button.
+
+- **Off** (default): guests see "The gallery isn't open yet".
+- **★ Favourites only**: guests see just the photos you starred.
+- **All approved**: everything on the wall.
+
+Guests can filter by event, open photos full size, swipe between them and **Save to phone**. They can also **Save all** photos of an event as one zip, up to `gallery_zip_max_mb` (default 500). Videos are saved one at a time. On iPhones, pressing and holding a photo, then tapping **Save to Photos**, works best. Guests never see the note they left for the couple, phone models, items waiting for review, or rejected items. Switching to Off closes it immediately.
+
+Phones load small previews, not full-size photos, so many guests can browse without flooding the Wi-Fi. The laptop's browser makes these previews while the **Review** or **Library** screen is open; the gallery card shows how many are left. Until a preview is ready, the full photo is used.
+
+The upload page's consent line now reads "Okay to show on the TV, keep in the couple's album and share with guests in the wedding gallery".
+
 "When it was taken" comes from the photo itself (camera EXIF for JPEG, recording time for MP4/MOV). If that's missing, it comes from a dated file name such as `IMG_20251214_180509.jpg`, then the date the phone gives the file, then WhatsApp's `IMG-20251214-WA0007` day stamp, and finally the time it arrived. WhatsApp removes the camera time, so forwarded photos get the time they were saved on the phone.
 
 Where files go:
@@ -83,7 +97,7 @@ Plus: which network mode you used, and whether Windows Mobile hotspot started wi
 - File names are cleaned so nothing can be written outside the data folder. Two uploads with the same name never overwrite each other.
 - Each file gets a `.json` note beside it: guest, event, message, phone, time taken, SHA-256, and when it was approved or rejected.
 - Review, approve, reject and undo; approved items filed by event; a full-screen TV slideshow that picks up new approvals within a few seconds.
-- Phones can only reach the send page. The review screen, TV wall, network check, photos and file lists answer only on the laptop itself.
+- Phones can only reach the send page, plus the gallery once you open it. The review screen, library, TV wall, network check and file lists answer only on the laptop itself.
 
 ## Files
 
@@ -92,7 +106,9 @@ chhobighor.py        the app
 config.json          names, events, Wi-Fi details, port, folder, wall timing (copy from config.example.json)
 web/guest.html       the page guests see
 web/review.html      review and approve screen (laptop only)
-web/library.html     library: moments, guests, favourites, album export (laptop only)
+web/library.html     library: moments, guests, favourites, album export, gallery switch (laptop only)
+web/gallery.html     the guests' gallery (phones, when opened)
+web/thumbs.js        makes small previews in the laptop's browser
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)
 web/check.html       the network check / phone test page (laptop only)
@@ -107,5 +123,4 @@ build_windows.bat    optional: makes a single Chhobighor.exe with PyInstaller
 
 ## Coming next
 
-- **Stage 4, share back to guests:** guests browse and download approved photos by QR.
 - **Stage 5, collages, frames and a setup wizard.**

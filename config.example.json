@@ -8,5 +8,7 @@
   "max_file_mb": 1024,
   "wall_photo_seconds": 8,
   "wall_video_max_seconds": 60,
-  "moment_gap_minutes": 45
+  "moment_gap_minutes": 45,
+  "guest_gallery": "off",
+  "gallery_zip_max_mb": 500
 }

@@ -71,6 +71,7 @@ class ServerTest(unittest.TestCase):
 
     def tearDown(self):
         app.Handler.is_laptop = REAL_IS_LAPTOP
+        self.store.settings["guest_gallery"] = "off"
 
     # -- helpers
     def as_guest(self):
@@ -114,6 +115,19 @@ class ServerTest(unittest.TestCase):
     def move(self, ids, to, ctype="application/json"):
         body = json.dumps({"ids": ids, "to": to}).encode()
         return self.req("POST", "/api/items/move", body=body, headers={"Content-Type": ctype})
+
+    def raw(self, method, path, body=None, headers=None):
+        """(status, headers dict, body bytes) without any JSON decoding."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request(method, path, body=body, headers=headers or {})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, data
+
+    def gallery_mode(self, mode):
+        st, body = self.post("/api/settings", {"guest_gallery": mode})
+        self.assertEqual(st, 200, body)
 
     def post(self, path, payload):
         return self.req("POST", path, body=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
@@ -197,7 +211,8 @@ class ServerTest(unittest.TestCase):
         sha = self.upload()
         self.as_guest()
         for path in ("/api/review", "/api/net", "/share", "/check", "/review", "/wall",
-                     "/api/items", "/api/items?status=approved", "/api/wall", "/media/" + sha):
+                     "/api/items", "/api/items?status=approved", "/api/wall", "/media/" + sha,
+                     "/api/thumbs/missing", "/thumb/" + sha, "/thumbs.js"):
             st, _ = self.req("GET", path)
             self.assertEqual(st, 404, path)
         st, body = self.req("POST", "/api/open-folder")
@@ -440,6 +455,133 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/items/update", {"ids": [sha], "favourite": True})[0], 404)
         self.assertEqual(self.post("/api/export", {"ids": [sha], "name": "x"})[0], 404)
         self.assertFalse(self.store.items[sha]["meta"].get("favourite"))
+
+    # -- stage 4: guest gallery, previews
+    def test_gallery_is_off_by_default(self):
+        sha = self.upload()
+        self.move([sha], "approved")
+        self.as_guest()
+        st, body = self.req("GET", "/api/gallery")
+        self.assertEqual((st, body["enabled"]), (200, False))
+        self.assertNotIn("items", body)
+        for path in ("/g/" + sha, "/g/%s/thumb" % sha, "/g/zip"):
+            self.assertEqual(self.req("GET", path)[0], 404, path)
+        self.assertFalse(self.req("GET", "/api/info")[1]["gallery"])
+        st, page = self.req("GET", "/gallery")
+        self.assertEqual(st, 200)
+        self.assertIn(b"<title>Gallery", page)
+
+    def test_gallery_settings_validate_and_persist(self):
+        self.assertEqual(self.post("/api/settings", {"guest_gallery": "everyone"})[0], 400)
+        self.assertEqual(self.req("POST", "/api/settings", body=b'{"guest_gallery":"all"}',
+                                  headers={"Content-Type": "text/plain"})[0], 400)
+        self.gallery_mode("all")
+        with open(os.path.join(self.tmp, "settings.json"), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["guest_gallery"], "all")
+        self.assertEqual(app.Store(self.tmp, 1024).settings["guest_gallery"], "all")
+        st, lib = self.req("GET", "/api/library")
+        self.assertEqual(lib["settings"]["guest_gallery"], "all")
+        self.as_guest()
+        self.assertEqual(self.post("/api/settings", {"guest_gallery": "off"})[0], 404)
+        self.assertTrue(self.req("GET", "/api/info")[1]["gallery"])
+        app.Handler.is_laptop = REAL_IS_LAPTOP
+        self.gallery_mode("off")
+
+    def test_gallery_shows_only_approved_and_hides_private_fields(self):
+        blob = os.urandom(6000)
+        shown = self.upload(blob, name="IMG_20251214_180509.jpg")
+        waiting, binned = self.upload(), self.upload()
+        self.move([shown], "approved")
+        self.move([binned], "rejected")
+        self.gallery_mode("all")
+        self.as_guest()
+        st, g = self.req("GET", "/api/gallery")
+        ids = [i["id"] for i in g["items"]]
+        self.assertIn(shown, ids)
+        self.assertNotIn(waiting, ids)
+        self.assertNotIn(binned, ids)
+        item = [i for i in g["items"] if i["id"] == shown][0]
+        for private in ("note", "device", "url", "status", "name", "received_at"):
+            self.assertNotIn(private, item)
+        st, hdrs, data = self.raw("GET", "/g/" + shown)
+        self.assertEqual((st, data), (200, blob))
+        self.assertEqual(hdrs["cache-control"], "no-store")
+        st, hdrs, data = self.raw("GET", "/g/%s?dl=1" % shown)
+        self.assertTrue(hdrs["content-disposition"].startswith("attachment;"))
+        self.assertIn("Haldi_20251214-180509_Riya.jpg", hdrs["content-disposition"])
+        for sha in (waiting, binned):
+            self.assertEqual(self.req("GET", "/g/" + sha)[0], 404)
+
+    def test_gallery_favourites_mode(self):
+        fav, plain = self.upload(), self.upload()
+        self.move([fav, plain], "approved")
+        self.post("/api/items/update", {"ids": [fav], "favourite": True})
+        self.gallery_mode("favourites")
+        self.as_guest()
+        ids = [i["id"] for i in self.req("GET", "/api/gallery")[1]["items"]]
+        self.assertIn(fav, ids)
+        self.assertNotIn(plain, ids)
+        self.assertEqual(self.req("GET", "/g/" + plain)[0], 404)
+        self.assertEqual(self.req("GET", "/g/" + fav)[0], 200)
+
+    def test_previews_upload_serve_and_fail(self):
+        sha = self.upload()
+        self.move([sha], "approved")
+        first = self.req("GET", "/api/thumbs/missing")[1]
+        second = self.req("GET", "/api/thumbs/missing")[1]
+        self.assertFalse({i["id"] for i in first["items"]} & {i["id"] for i in second["items"]})  # leased
+        jpeg = b"\xff\xd8" + os.urandom(3000) + b"\xff\xd9"
+        bad = [("image/png", jpeg), ("image/jpeg", b"GIF89a" + os.urandom(100)), ("application/json", b"{}")]
+        for ctype, body in bad:
+            st, _ = self.req("POST", "/api/thumbs/" + sha, body=body, headers={"Content-Type": ctype})
+            self.assertEqual(st, 400, ctype)
+        st, _ = self.req("POST", "/api/thumbs/" + "e" * 64, body=jpeg, headers={"Content-Type": "image/jpeg"})
+        self.assertEqual(st, 404)
+        st, _ = self.req("POST", "/api/thumbs/" + sha, body=jpeg, headers={"Content-Type": "image/jpeg"})
+        self.assertEqual(st, 200)
+        self.assertTrue(self.store.public(sha, self.store.items[sha])["thumb"])
+        self.assertEqual(self.raw("GET", "/thumb/" + sha)[2], jpeg)
+        self.assertIn(sha, app.Store(self.tmp, 1024).thumbs)  # survives a restart
+        self.gallery_mode("all")
+        self.as_guest()
+        self.assertEqual(self.raw("GET", "/g/%s/thumb" % sha)[2], jpeg)
+        self.assertEqual(self.req("POST", "/api/thumbs/" + sha, body=jpeg, headers={"Content-Type": "image/jpeg"})[0], 404)
+        app.Handler.is_laptop = REAL_IS_LAPTOP
+        heic = self.upload(name="IMG_1.heic")
+        self.assertEqual(self.post("/api/thumbs/%s/failed" % heic, {})[0], 200)
+        todo, _ = self.store.thumbs_wanted(limit=100000)
+        self.assertNotIn(heic, [i["id"] for i in todo])
+        self.assertNotIn(sha, [i["id"] for i in todo])
+
+    def test_gallery_zip_has_only_that_events_photos(self):
+        photos = [os.urandom(4000), os.urandom(4100)]
+        ids = [self.upload(b, name="IMG_2025121%d_120000.jpg" % i, event="Zip Night") for i, b in enumerate(photos)]
+        ids.append(self.upload(os.urandom(5000), name="clip.mp4", event="Zip Night"))
+        self.move(ids, "approved")
+        self.gallery_mode("all")
+        self.as_guest()
+        st, hdrs, data = self.raw("GET", "/g/zip?event=Zip%20Night")
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs["content-type"], "application/zip")
+        self.assertIn("Zip Night.zip", app.unquote(hdrs["content-disposition"]))
+        import io
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = zf.namelist()
+            self.assertEqual(len(names), 2)  # the video is left out
+            self.assertEqual(sorted(zf.read(n) for n in names), sorted(photos))
+            self.assertTrue(all(n.endswith(".jpg") and "Zip-Night" not in n and "Zip Night" in n for n in names))
+        self.assertEqual(self.req("GET", "/g/zip?event=Nobody")[0], 404)
+        self.app["config"]["gallery_zip_max_mb"] = 0
+        try:
+            self.assertEqual(self.req("GET", "/g/zip?event=Zip%20Night")[0], 413)
+        finally:
+            self.app["config"]["gallery_zip_max_mb"] = 500
+
+    def test_scripts_are_served_as_javascript(self):
+        for path in ("/vendor/qrcode.js", "/thumbs.js"):
+            st, hdrs, _ = self.raw("GET", path)
+            self.assertEqual((st, hdrs["content-type"]), (200, "text/javascript; charset=utf-8"), path)
 
     def test_index_rebuilds_from_disk(self):
         sha = self.upload()
