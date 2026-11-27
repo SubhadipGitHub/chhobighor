@@ -103,7 +103,7 @@
         document.getElementById("url").classList.add("warn");
       }
     }).catch(function () {});
-    fetch("/api/review", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    fetch("/api/review", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
       document.getElementById("count").textContent = j.count + (j.count === 1 ? " photo" : " photos") + " received so far";
     }).catch(function () {});
   }

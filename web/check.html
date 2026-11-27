@@ -226,8 +226,15 @@
 
   function fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
 
+  var arrivalsTag = null;
   function arrivals() {
-    fetch("/api/review", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    fetch("/api/review", { cache: "no-cache" }).then(function (r) {
+      var tag = r.headers.get("ETag");
+      if (tag && tag === arrivalsTag) return null;  // unchanged since the last poll
+      arrivalsTag = tag;
+      return r.json();
+    }).then(function (j) {
+      if (!j) return;
       $("count").textContent = j.count ? "· " + j.count + " received" + (j.counts && j.counts.review ? ", " + j.counts.review + " waiting for review" : "") : "";
       $("empty").hidden = j.count > 0;
       var tb = $("rows"); tb.innerHTML = "";

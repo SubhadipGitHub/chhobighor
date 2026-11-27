@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -60,6 +60,8 @@ DEFAULT_CONFIG = {
     "wall_captions": True,         # guest name and message on the TV (never shown when empty)
 }
 
+INDEX_FORMAT = 1
+WALL_FIELDS = ("id", "url", "kind", "ext", "guest", "event", "note", "taken_at", "thumb")
 FRAMES = ("none", "classic", "polaroid", "custom")
 FRAME_MAX = 10 * 1024 * 1024
 
@@ -259,12 +261,24 @@ def replace_retry(src, dst, tries=6):
             time.sleep(0.1)
 
 
-def write_json(path, data):
+def write_json(path, data, compact=False):
     """Write a sidecar atomically so a crash never leaves half a .json file."""
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=2)
+        if compact:
+            json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
+        else:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
     replace_retry(tmp, path)
+
+
+def file_sig(path):
+    """[mtime_ns, size] of a file, as the startup index records it (None if it's gone)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_mtime_ns, st.st_size]
 
 
 def content_disposition(name):
@@ -665,8 +679,21 @@ def sha256_of(path):
     return h.hexdigest()
 
 
-def local_ipv4s():
-    """Every IPv4 address this laptop has, best guess for guests first."""
+_IPS_CACHE = {"at": 0.0, "value": None}
+
+
+def local_ipv4s(max_age=5.0):
+    """Every IPv4 address this laptop has, best guess for guests first. Runs
+    `ipconfig` (~70 ms), so results are reused for a few seconds; pass 0 to force."""
+    now = time.time()
+    if _IPS_CACHE["value"] is not None and now - _IPS_CACHE["at"] < max_age:
+        return list(_IPS_CACHE["value"])
+    ips = _local_ipv4s()
+    _IPS_CACHE.update(at=now, value=ips)
+    return list(ips)
+
+
+def _local_ipv4s():
     found = set()
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
@@ -793,7 +820,7 @@ class Store:
     is in. `items` is an in-memory index rebuilt from disk at startup.
     """
 
-    def __init__(self, root, max_bytes, defaults=None):
+    def __init__(self, root, max_bytes, defaults=None, autosave=True):
         self.root = os.path.abspath(root)
         self.review = os.path.join(self.root, "_review")
         self.incoming = os.path.join(self.review, ".incoming")
@@ -820,39 +847,107 @@ class Store:
         self.lock = threading.Lock()   # guards items, pending and file moves
         self.locks = {}
         self.started = {}
-        self.items = {}                # sha256 -> {"meta": dict, "path": absolute media path}
+        self.items = {}                # sha256 -> {"meta": dict, "path": media path, "sig": sidecar [mtime_ns, size]}
         self.pending = set()           # sha256 of uploads being saved right now
+        # Bumped on every change pages can see; the list APIs use it as their ETag, so
+        # a page polling every few seconds gets "304 Not Modified" until something changes.
+        self.version = int(time.time() * 1000)
+        self.index_path = os.path.join(self.root, ".index.json")
+        self.index_lock = threading.Lock()
+        self.dirty = False
         self.scan()
+        if autosave:
+            threading.Thread(target=self._autosave, daemon=True).start()
+
+    def changed(self):
+        """Call with self.lock held whenever something pages can see has changed."""
+        self.version += 1
+        self.dirty = True
 
     # -- index
+    def _load_index(self):
+        try:
+            with open(self.index_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            return {}
+        entries = data.get("entries") if isinstance(data, dict) and data.get("v") == INDEX_FORMAT else None
+        return entries if isinstance(entries, dict) else {}
+
     def scan(self):
-        items = {}
-        for status, top, recursive in (("review", self.review, False),
-                                       ("approved", self.library, True),
-                                       ("rejected", self.rejected, True)):
-            for dirpath, dirnames, filenames in os.walk(top):
-                dirnames[:] = [d for d in dirnames if recursive and not d.startswith(".")]
-                for name in filenames:
-                    if not name.endswith(".json"):
-                        continue
-                    media = os.path.join(dirpath, name[:-5])
-                    if not os.path.isfile(media):
-                        continue
+        """Build the index from the folders. Opening each sidecar costs ~2 ms on Windows
+        (antivirus), so sidecars whose size and modified time match the saved index
+        (.index.json) are taken from it; only new or changed ones are read."""
+        cached, items, read = self._load_index(), {}, [0]
+
+        def walk(folder, status, recursive):
+            try:
+                entries = list(os.scandir(folder))
+            except OSError:
+                return
+            files = {e.name for e in entries if e.is_file(follow_symlinks=False)}
+            subdirs = []
+            for e in entries:
+                if e.name not in files:
+                    if recursive and not e.name.startswith(".") and e.is_dir(follow_symlinks=False):
+                        subdirs.append(e.path)
+                    continue
+                if not e.name.endswith(".json") or e.name[:-5] not in files:
+                    continue
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                sig = [st.st_mtime_ns, st.st_size]
+                hit = cached.get(os.path.relpath(e.path, self.root))
+                if isinstance(hit, list) and len(hit) == 3 and hit[:2] == sig and isinstance(hit[2], dict):
+                    meta = dict(hit[2])
+                else:
                     try:
-                        with open(os.path.join(dirpath, name), "r", encoding="utf-8") as fh:
+                        with open(e.path, "r", encoding="utf-8") as fh:
                             meta = json.load(fh)
                     except (OSError, ValueError):
                         continue
-                    sha = meta.get("sha256") if isinstance(meta, dict) else None
-                    if not isinstance(sha, str) or not SHA_RE.match(sha) or sha in items:
-                        continue
-                    meta["status"] = status  # the folder wins over what the sidecar says
-                    if not meta.get("taken_at"):  # sidecars from before stage 3
-                        meta["taken_at"], meta["taken_source"] = best_taken_at(
-                            media, meta.get("original_name"), None, meta.get("received_at"))
-                    items[sha] = {"meta": meta, "path": media}
+                    read[0] += 1
+                sha = meta.get("sha256") if isinstance(meta, dict) else None
+                if not isinstance(sha, str) or not SHA_RE.match(sha) or sha in items:
+                    continue
+                media = os.path.join(folder, e.name[:-5])
+                meta["status"] = status  # the folder wins over what the sidecar says
+                if not meta.get("taken_at"):  # sidecars from before stage 3
+                    meta["taken_at"], meta["taken_source"] = best_taken_at(
+                        media, meta.get("original_name"), None, meta.get("received_at"))
+                items[sha] = {"meta": meta, "path": media, "sig": sig}
+            for d in subdirs:
+                walk(d, status, recursive)
+
+        walk(self.review, "review", False)
+        walk(self.library, "approved", True)
+        walk(self.rejected, "rejected", True)
         with self.lock:
             self.items = items
+            self.changed()
+            self.dirty = bool(read[0]) or len(items) != len(cached)
+        if self.dirty:
+            self.save_index()
+
+    def save_index(self):
+        """Write .index.json (all sidecars with their size and modified time)."""
+        with self.index_lock:
+            with self.lock:
+                entries = {os.path.relpath(it["path"] + ".json", self.root): it["sig"] + [it["meta"]]
+                           for it in self.items.values() if it.get("sig")}
+                self.dirty = False
+            try:
+                write_json(self.index_path, {"v": INDEX_FORMAT, "entries": entries}, compact=True)
+            except OSError:
+                self.dirty = True
+
+    def _autosave(self):
+        while True:
+            time.sleep(30)
+            if self.dirty:
+                self.save_index()
 
     def path_of(self, sha):
         with self.lock:
@@ -912,6 +1007,7 @@ class Store:
         with self.lock:
             self.settings["guest_gallery"] = mode
             write_json(self.settings_path, self.settings)
+            self.changed()
 
     # -- previews: made by a laptop browser (stdlib can't decode JPEG), stored as .thumbs/<sha>.jpg
     def thumb_path(self, sha):
@@ -947,6 +1043,7 @@ class Store:
         with self.lock:
             self.thumbs.add(sha)
             self.thumb_leases.pop(sha, None)
+            self.changed()
         return True
 
     def thumb_failed_for(self, sha):
@@ -1024,8 +1121,10 @@ class Store:
         write the new sidecar, move the media, then delete the old sidecar.
         """
         moved, missing, failed = [], [], []
-        with self.lock:
-            for sha in ids:
+        for sha in ids:
+            # Lock per item, not for the whole batch: approving 500 photos is ~500 small
+            # file moves (seconds on Windows), and uploads and pages must not wait for all of them.
+            with self.lock:
                 it = self.items.get(sha)
                 if not it:
                     missing.append(sha)
@@ -1039,6 +1138,7 @@ class Store:
                     moved.append(sha)
                 else:
                     failed.append(sha)
+            time.sleep(0)  # Python's lock isn't fair: let a waiting request in before re-taking it
         return moved, missing, failed
 
     def _relocate(self, it, folder, new):
@@ -1064,15 +1164,16 @@ class Store:
             os.remove(it["path"] + ".json")
         except OSError:
             pass
-        it["meta"], it["path"] = new, target
+        it["meta"], it["path"], it["sig"] = new, target, file_sig(new_sidecar)
+        self.changed()
         return True
 
     def update(self, ids, favourite=None, event=None):
         """Mark favourites and/or change the event. An approved item whose event
         changes is refiled into library/<new event>/. Returns (changed, missing, failed)."""
         changed, missing, failed = [], [], []
-        with self.lock:
-            for sha in ids:
+        for sha in ids:
+            with self.lock:  # per item, like move()
                 it = self.items.get(sha)
                 if not it:
                     missing.append(sha)
@@ -1088,11 +1189,13 @@ class Store:
                 else:
                     try:
                         write_json(it["path"] + ".json", new)
-                        it["meta"] = new
+                        it["meta"], it["sig"] = new, file_sig(it["path"] + ".json")
+                        self.changed()
                         ok = True
                     except OSError:
                         ok = False
                 (changed if ok else failed).append(sha)
+            time.sleep(0)  # see move()
         return changed, missing, failed
 
     def export(self, ids, name, couple=""):
@@ -1131,6 +1234,8 @@ class Store:
                 entries.append((fname, meta))
                 break
         write_album_index(folder, os.path.basename(folder), couple, entries)
+        with self.lock:
+            self.changed()  # the Library lists albums
         return {"name": os.path.basename(folder), "folder": folder, "count": len(entries), "bytes": total}
 
     def upload_lock(self, uid):
@@ -1199,8 +1304,10 @@ class Store:
                 "status": "review",
             }
             write_json(target + ".json", meta)
+            sig = file_sig(target + ".json")
             with self.lock:
-                self.items[digest] = {"meta": meta, "path": target}
+                self.items[digest] = {"meta": meta, "path": target, "sig": sig}
+                self.changed()
         finally:
             with self.lock:
                 self.pending.discard(digest)
@@ -1226,6 +1333,20 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "Chhobighor/" + VERSION
     app = None  # set in main()
 
+    # HTTP/1.1: browsers only revalidate with ETags on 1.1 responses (Chromium ignores
+    # them on 1.0), and keep-alive saves phones a connection setup per gallery preview.
+    # Every response must therefore carry a Content-Length or close the connection.
+    protocol_version = "HTTP/1.1"
+    timeout = 30            # idle keep-alive connections give their thread back after 30 s
+    _close_after = False
+
+    def end_headers(self):
+        # POSTs always close: error paths don't always read the whole body, and leftover
+        # bytes would be parsed as the next request on a kept-alive connection.
+        if self.command not in ("GET", "HEAD") or self._close_after:
+            self.send_header("Connection", "close")  # also sets self.close_connection
+        super().end_headers()
+
     def log_message(self, fmt, *args):  # keep the console readable
         if self.app.get("verbose"):
             sys.stderr.write("%s %s\n" % (self.client_address[0], fmt % args))
@@ -1234,14 +1355,32 @@ class Handler(BaseHTTPRequestHandler):
     def is_laptop(self):
         return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
-    def send_json(self, status, body):
+    def send_json(self, status, body, etag=None):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
+        if etag:  # cacheable but always revalidated: see fresh_etag()
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("ETag", etag)
+        else:
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def fresh_etag(self):
+        """For the list APIs pages poll every few seconds. Returns (etag, unchanged).
+        The tag is the data version plus the settings version, so a poll made with
+        `fetch(..., {cache: "no-cache"})` gets a body-less 304 until something changes.
+        When unchanged, the 304 has already been sent."""
+        tag = '"%d-%d"' % (self.app["store"].version, self.app.get("config_version", 0))
+        if self.headers.get("If-None-Match") == tag:
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return tag, True
+        return tag, False
 
     def send_file(self, rel):
         path = os.path.join(WEB_DIR, rel)
@@ -1377,6 +1516,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(path + ".tmp", "wb") as fh:
             fh.write(data)
         replace_retry(path + ".tmp", path)
+        self.app["config_version"] = self.app.get("config_version", 0) + 1
         return self.send_json(200, {"ok": True})
 
     def send_gallery_zip(self, event):
@@ -1384,7 +1524,7 @@ class Handler(BaseHTTPRequestHandler):
 
         Photos only: videos are too big to bundle for phones over hotspot Wi-Fi.
         Stored, not deflated (JPEGs don't shrink). No Content-Length, so the
-        response ends when the connection closes (HTTP/1.0).
+        response says "Connection: close" and ends when the connection closes.
         """
         store, cfg = self.app["store"], self.app["config"]
         if store.settings["guest_gallery"] == "off":
@@ -1401,8 +1541,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/zip")
         self.send_header("Content-Disposition", content_disposition(title))
         self.send_header("Cache-Control", "no-store")
+        self._close_after = True  # no Content-Length: the zip ends when the connection closes
         self.end_headers()
-        self.close_connection = True
         used = set()
         try:
             with zipfile.ZipFile(_StreamSink(self.wfile), "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
@@ -1515,12 +1655,15 @@ class Handler(BaseHTTPRequestHandler):
                                         "gallery": store.settings["guest_gallery"] != "off"})
         # -- guest gallery (phones and laptop alike; only what the gallery setting allows)
         if path == "/api/gallery":
+            tag, unchanged = self.fresh_etag()
+            if unchanged:
+                return
             mode = store.settings["guest_gallery"]
             if mode == "off":
-                return self.send_json(200, {"enabled": False, "couple": cfg["couple"]})
+                return self.send_json(200, {"enabled": False, "couple": cfg["couple"]}, etag=tag)
             return self.send_json(200, {"enabled": True, "mode": mode, "couple": cfg["couple"],
                                         "events": cfg["events"], "items": store.gallery(),
-                                        "zip_max_mb": cfg["gallery_zip_max_mb"]})
+                                        "zip_max_mb": cfg["gallery_zip_max_mb"]}, etag=tag)
         if path == "/g/zip":
             return self.send_gallery_zip((parse_qs(url.query, keep_blank_values=True).get("event") or [None])[0])
         m = GALLERY_RE.match(path)
@@ -1564,7 +1707,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(404, {"error": "No custom frame"})
                 return self.send_media(store.frame_path, cache=False)
             if path == "/api/net":
-                ips = local_ipv4s()
+                # The Network check ("?full=1", and its Check again button) always looks fresh.
+                ips = local_ipv4s(0 if parse_qs(url.query).get("full") == ["1"] else 5.0)
                 port = self.app["port"]
                 return self.send_json(200, {
                     "ips": ips, "mode": network_mode(ips), "port": port,
@@ -1576,27 +1720,31 @@ class Handler(BaseHTTPRequestHandler):
                     "internet": internet_status() if parse_qs(url.query).get("full") == ["1"] else None,
                     "auto_open": self.autoopen_status(ips),
                 })
+            if path in ("/api/review", "/api/items", "/api/library", "/api/wall"):
+                if path == "/api/items" and (parse_qs(url.query).get("status") or ["review"])[0] not in STATUSES:
+                    return self.send_json(400, {"error": "Unknown status."})
+                tag, unchanged = self.fresh_etag()
+                if unchanged:
+                    return
             if path == "/api/review":
                 items = store.arrivals()
                 devices = sorted({m.get("device", "") for m in items if m.get("device")})
                 return self.send_json(200, {"items": items[:200], "count": len(items),
-                                            "devices": devices, "counts": store.counts()})
+                                            "devices": devices, "counts": store.counts()}, etag=tag)
             if path == "/api/items":
                 status = (parse_qs(url.query).get("status") or ["review"])[0]
-                if status not in STATUSES:
-                    return self.send_json(400, {"error": "Unknown status."})
                 return self.send_json(200, {"items": store.list(status), "counts": store.counts(),
-                                            "events": cfg["events"]})
+                                            "events": cfg["events"]}, etag=tag)
             if path == "/api/library":
                 items = store.list("approved")
                 return self.send_json(200, {
                     "items": items, "counts": store.counts(), "events": cfg["events"],
                     "moments": group_moments(items, int(cfg["moment_gap_minutes"])),
                     "albums": store.albums(), "settings": dict(store.settings),
-                })
+                }, etag=tag)
             if path == "/api/wall":
-                items = store.list("approved")
-                items.reverse()  # oldest approval first; the wall shows new ones next
+                items = [{k: p[k] for k in WALL_FIELDS} for p in reversed(store.list("approved"))]
+                # (oldest approval first; the wall shows new ones next)
                 frame = cfg["wall_frame"]
                 if frame == "custom" and not os.path.exists(store.frame_path):
                     frame = "none"
@@ -1607,7 +1755,7 @@ class Handler(BaseHTTPRequestHandler):
                     "frame": frame, "frame_version": store.frame_version(),
                     "collage_every": cfg["wall_collage_every"],
                     "captions": cfg["wall_captions"] is not False,
-                })
+                }, etag=tag)
             m = MEDIA_RE.match(path)
             if m:
                 media = store.path_of(m.group(1))
@@ -1650,7 +1798,7 @@ class Handler(BaseHTTPRequestHandler):
             if os.name != "nt":
                 return self.send_json(400, {"error": "Auto-open is set up through the Windows hotspot only. "
                                                      "On a travel router, point these names at the laptop in its DNS settings."})
-            ips = local_ipv4s()
+            ips = local_ipv4s(0)
             if on and network_mode(ips) != "laptop-hotspot":
                 # Only phones on this laptop's own hotspot look names up through the laptop.
                 return self.send_json(400, {"error": "Turn on this laptop’s Mobile hotspot first: auto-open works through it."})
@@ -1686,6 +1834,7 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(self.app["store"].frame_path)
             except FileNotFoundError:
                 pass
+            self.app["config_version"] = self.app.get("config_version", 0) + 1
             return self.send_json(200, {"ok": True})
         if path == "/api/settings" and self.is_laptop():
             body = self.read_json()
@@ -1817,6 +1966,7 @@ def save_config(app, clean):
     write_json(path, on_disk)
     with app["lock"]:
         cfg.update(clean)
+        app["config_version"] = app.get("config_version", 0) + 1  # pages re-fetch (ETag changes)
         app["first_run"] = False
         if "max_file_mb" in clean:
             app["store"].max_bytes = clean["max_file_mb"] * 1048576
@@ -1834,6 +1984,7 @@ def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=
     store = Store(folder, int(cfg["max_file_mb"]) * 1048576, cfg)
     app = {"config": cfg, "store": store, "verbose": verbose, "lock": threading.Lock(),
            "config_path": config_path, "welcomed": {}, "elevate": elevate_hosts, "port80": "off",
+           "config_version": 0,
            "first_run": bool(config_path) and not os.path.exists(config_path)}
     Handler.app = app
     last_err = None
@@ -1897,6 +2048,10 @@ def main(argv=None):
     print("  TV wall:         http://localhost:%d/wall" % p)
     if app["port80"] != "ok" and not args.no_port80:
         print("  Auto-open:       off (%s)" % app["port80"])
+    left_on = hosts_block_ip(read_hosts()) if os.name == "nt" else None
+    if left_on and left_on not in ips:
+        print("  Reminder:        auto-open is still set up on this laptop (for %s)." % left_on)
+        print("                   After the wedding, turn it off in Network check.")
     if ips:
         for ip in ips:
             print("  Guests open:     http://%s:%d/" % (ip, p))
@@ -1911,6 +2066,7 @@ def main(argv=None):
         print("\n  Stopped.")
     finally:
         srv.server_close()
+        app["store"].save_index()  # next start reads this instead of every sidecar
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. A laptop runs a small web server. Guests' phones join the same Wi-Fi with no internet, scan a QR code on the TV, and upload full-quality photos and videos. The laptop is the hub for collecting, reviewing, displaying and managing everything.
 
-**Current state: `VERSION = "0.7.0"`.** All five planned stages are built, plus laptop import (`/import`) and the offline/auto-open network card. Built:
+**Current state: `VERSION = "0.8.0"`.** All five planned stages are built, plus laptop import (`/import`) and the offline/auto-open network card. Built:
 - guest uploads (stage 1);
 - review/approve, the event-filed library and the TV wall (stage 2);
 - the Library screen with capture times, moments, favourites, event fixes and album export (stage 3);
@@ -17,7 +17,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (57, about 6 s)
+python -m unittest discover -s tests -v    # all tests (64, about 7 s)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -100,6 +100,21 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - `done` and `duplicate` responses include `id` (the SHA-256).
   - **Laptop import.** `X-Import: 1` counts only when `is_laptop()` is true. It raises the size cap from `max_file_mb` to `IMPORT_MAX` (64 GB) and records `source: "import"` and `device: "Imported on the laptop"` in the sidecar. Guest uploads record `source: "guest"`.
 - **Access control.** `Handler.is_laptop()` treats loopback (`127.0.0.1`, `::1`) as the laptop and everything else as a guest. The same path can serve different pages: `/` is `guest.html` for phones and `review.html` on the laptop. Route tables: `GUEST_FILES`, `LAPTOP_FILES`, `VENDOR_FILES`. Everything except the guest routes is laptop-only, including `/media/*`. The TV wall is a laptop browser window on the HDMI screen, so it counts as the laptop.
+- **Performance rules.** These were measured with 3,000 items on Windows, so keep them.
+  - **Polling and ETags.**
+    - `Store.version` goes up through `Store.changed()`, which callers invoke with `Store.lock` held. Call it on every change a page can see: new upload, move, update, preview saved, gallery mode, album export.
+    - Settings and frame changes bump `app["config_version"]`.
+    - `/api/items`, `/api/library`, `/api/wall`, `/api/review` and `/api/gallery` call `fresh_etag()` before building their lists. They answer `304` to `If-None-Match` and send `Cache-Control: no-cache` plus `ETag`.
+    - Pages poll with `fetch(..., {cache: "no-cache"})` and skip parsing and rendering when the `ETag` header equals the last one. A new polled list needs the same treatment.
+  - **HTTP/1.1.** `Handler.protocol_version` is `"HTTP/1.1"`, because Chromium ignores ETags on HTTP/1.0 responses. That was verified: under 1.0, browsers never sent `If-None-Match`. It also means:
+    - every response needs a `Content-Length`, or `_close_after = True` (as in the gallery zip);
+    - every non-GET/HEAD response gets `Connection: close` in `end_headers()`, so an unread body can't poison a kept-alive connection;
+    - `Handler.timeout = 30` frees idle connections.
+  - **Startup index.** Opening a sidecar costs about 2 ms on Windows (antivirus): 3,000 items took 32 s cold. `<data>/.index.json` (`INDEX_FORMAT`) stores each sidecar's `[mtime_ns, size, meta]`, and `scan()` re-reads only sidecars whose size or mtime differ (0.2 s for 3,000). Every item carries `"sig"`, so any code that writes a sidecar must set `it["sig"] = file_sig(...)`. The index is saved after a scan that read anything, every 30 s when `dirty` (the `_autosave` thread; pass `autosave=False` for throwaway Stores in tests), and on shutdown. A stale or broken index is safe: sigs are re-checked.
+  - **Locking.** `move()` and `update()` take `Store.lock` per item and `time.sleep(0)` between items, because Python's lock isn't fair. Approving 500 photos used to stall every request for about 3 s; now requests wait at most around 150 ms. Never hold `Store.lock` across a whole batch of file operations.
+  - **Payloads.** `/api/wall` sends only `WALL_FIELDS`. The wall's blurred backdrop uses `/thumb/<id>` when a preview exists (`backdrop()`), never the full photo.
+  - **Library rendering.** `library.html` keeps one element per item (`state.tileEls`/`tileSig`, `cachedTile()`). When the layout signature is unchanged, `patch()` replaces only the changed tiles. Starring one of 2,600 photos went from a 160 ms freeze to none.
+  - **Network address.** `local_ipv4s()` caches for 5 s; pass `0` to force a fresh lookup (`/api/net?full=1`, `/api/autoopen`).
 - **No internet / auto-open (captive portal).**
   - **Internet check.** `internet_status()` runs PowerShell `Get-NetConnectionProfile` (Windows only; `None` elsewhere). This is a local NCSI read with no traffic. The result is cached 20 s and returned by `/api/net` only with `?full=1` (the Network check page).
   - **The DNS trick.** Phones on the Windows Mobile Hotspot resolve names through ICS, which follows the laptop's `hosts` file. `CAPTIVE_HOSTS` (Android, Apple, Samsung, Xiaomi, Huawei, Firefox and GNOME check domains; deliberately not Windows' `msftconnecttest`) are pointed at the hotspot IP.
