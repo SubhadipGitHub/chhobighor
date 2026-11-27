@@ -57,15 +57,17 @@
     <b>chhobighor</b><span class="ver" id="ver"></span>
   </div>
   <div class="right">
+    <a class="btn" href="/review">Review</a>
     <button class="btn" type="button" id="openFolder">Open review folder</button>
-    <a class="btn primary" href="/share" target="_blank" rel="noopener">Open TV screen</a>
+    <a class="btn" href="/share" target="_blank" rel="noopener">Join screen</a>
+    <a class="btn primary" href="/wall" target="_blank" rel="noopener">Open TV wall</a>
   </div>
 </header>
 
 <main>
   <div>
     <h1 class="serif">Phone test</h1>
-    <p class="sub">Stage 1: can guests’ phones reach this laptop and send photos fast, with no internet? Work down the cards.</p>
+    <p class="sub">Can guests’ phones reach this laptop and send photos fast, with no internet? Work down the cards before the event.</p>
   </div>
 
   <div class="grid">
@@ -151,7 +153,7 @@
 
   function arrivals() {
     fetch("/api/review", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-      $("count").textContent = j.count ? "· " + j.count + " in review" : "";
+      $("count").textContent = j.count ? "· " + j.count + " received" + (j.counts && j.counts.review ? ", " + j.counts.review + " waiting for review" : "") : "";
       $("empty").hidden = j.count > 0;
       var tb = $("rows"); tb.innerHTML = "";
       j.items.forEach(function (it) {
