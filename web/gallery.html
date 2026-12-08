@@ -53,14 +53,15 @@
   <div class="brand">
     <svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>
     <b>chhobighor</b>
-    <a class="send" href="/">Send photos</a>
+    <a class="send" href="/" data-i18n="send_photos">Send photos</a>
   </div>
   <h1 class="serif" id="title">Wedding gallery</h1>
-  <p class="sub" id="sub">Loading…</p>
+  <p class="sub" id="sub" data-i18n="loading">Loading…</p>
+  <div class="chg-langs" id="langs"></div>
 </header>
 
 <main>
-  <div class="chips" id="events" role="group" aria-label="Choose an event"></div>
+  <div class="chips" id="events" role="group" aria-label="Choose an event" data-i18n-aria="choose_event"></div>
   <div class="tools" id="tools"></div>
   <div class="grid" id="grid"></div>
   <div class="notice" id="notice" hidden></div>
@@ -68,53 +69,67 @@
 
 <div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-labelledby="vWho">
   <div class="vtop">
-    <button class="icon" type="button" id="vClose" aria-label="Back to gallery">‹</button>
+    <button class="icon" type="button" id="vClose" aria-label="Back to gallery" data-i18n-aria="back_to_gallery">‹</button>
     <div class="who" id="vWho"></div>
     <span id="vPos" style="font-size:13px;color:#B9BCD6"></span>
   </div>
   <div class="stage" id="stage"></div>
   <div class="hint" id="vHint"></div>
   <div class="vbot">
-    <button class="icon" type="button" id="vPrev" aria-label="Previous">←</button>
+    <button class="icon" type="button" id="vPrev" aria-label="Previous" data-i18n-aria="previous">←</button>
     <a class="save" id="vSave" href="#" download>Save to phone</a>
-    <button class="icon" type="button" id="vNext" aria-label="Next">→</button>
+    <button class="icon" type="button" id="vNext" aria-label="Next" data-i18n-aria="next_item">→</button>
   </div>
 </div>
 
+<script src="/i18n.js"></script>
 <script>
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
+  var t = I18N.t;
   var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  var state = { items: [], event: null, shown: [], open: -1, sig: "", zipMax: 500, couple: "" };
+  var state = { items: [], event: null, shown: [], open: -1, sig: "", zipMax: 500, couple: "", off: false, unreachable: false };
 
   function fmtWhen(iso) {
     var d = new Date(iso); if (isNaN(d)) return "";
-    return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) + ", " + iso.slice(11, 16);
+    return d.toLocaleDateString(I18N.locale(), { weekday: "short", day: "numeric", month: "short" }) + ", " + iso.slice(11, 16);
   }
   function fmtMb(b) { return b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
   function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
   function showable(it) { return it.thumb || it.kind === "video" || IOS || !/^\.(heic|heif)$/.test(it.ext); }
 
   function load() {
-    fetch("/api/gallery", { cache: "no-cache" })  // 304 when unchanged: saves phones' Wi-Fi.then(function (r) { return r.json(); }).then(function (j) {
-      state.couple = j.couple || "";
-      if (state.couple) { $("title").textContent = state.couple + "’s gallery"; document.title = "Gallery · " + state.couple; }
+    // no-cache: the server answers 304 when nothing changed, which saves the phones' Wi-Fi
+    fetch("/api/gallery", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
+      state.couple = j.couple || ""; state.unreachable = false;
       if (!j.enabled) {
-        state.items = []; state.sig = "off"; closeViewer();
-        $("sub").textContent = "Photos the couple shares will appear here.";
-        $("events").innerHTML = ""; $("tools").innerHTML = ""; $("grid").innerHTML = "";
-        notice("The gallery isn’t open yet", "The couple will open it during or after the celebrations. Keep this page and check back later.");
+        state.items = []; state.sig = "off"; state.off = true; closeViewer();
+        paint();
         return;
       }
+      state.off = false;
       var sig = JSON.stringify(j.items.map(function (i) { return [i.id, i.thumb]; }));
       state.zipMax = j.zip_max_mb || 500;
       if (sig === state.sig) return;
       state.sig = sig; state.items = j.items;
-      render();
+      paint();
     }).catch(function () {
-      if (!state.items.length) notice("Can’t reach the gallery", "Check you’re still on the wedding Wi-Fi, then reload this page.");
+      if (!state.items.length) { state.unreachable = true; paint(); }
     });
+  }
+
+  // Everything with words in it, in the current language. Runs again on a language switch.
+  function paint() {
+    $("title").textContent = state.couple ? t("gallery_of", { couple: state.couple }) : t("gallery_default");
+    document.title = t("gallery_title") + " · " + (state.couple || "Chhobighor");
+    if (state.unreachable) return notice(t("g_unreachable_title"), t("g_unreachable_text"));
+    if (state.off) {
+      $("sub").textContent = t("g_off_sub");
+      $("events").innerHTML = ""; $("tools").innerHTML = ""; $("grid").innerHTML = "";
+      return notice(t("g_off_title"), t("g_off_text"));
+    }
+    if (state.sig) render();
   }
 
   function notice(title, text) {
@@ -130,7 +145,7 @@
     if (evs.length > 1) {
       [null].concat(evs).forEach(function (e) {
         var b = document.createElement("button"); b.type = "button"; b.className = "chip";
-        b.textContent = e === null ? "All" : (e || "Other");
+        b.textContent = e === null ? t("g_all") : (e || t("g_other"));
         b.setAttribute("aria-pressed", String(state.event === e));
         b.addEventListener("click", function () { state.event = e; render(); window.scrollTo(0, 0); });
         box.appendChild(b);
@@ -140,35 +155,35 @@
     var photos = state.shown.filter(function (i) { return i.kind === "photo"; });
     var bytes = photos.reduce(function (n, i) { return n + (i.size || 0); }, 0);
     var n = state.items.length;
-    $("sub").textContent = n + (n === 1 ? " photo or video" : " photos and videos") + " shared by the couple";
+    $("sub").textContent = I18N.n("g_count", n);
     var tools = $("tools"); tools.innerHTML = "";
     if (photos.length > 1 && bytes <= state.zipMax * 1048576) {
       var a = document.createElement("a");
       a.href = "/g/zip" + (state.event === null ? "" : "?event=" + encodeURIComponent(state.event));
-      a.textContent = "Save all " + photos.length + " photos (" + fmtMb(bytes) + ")";
+      a.textContent = t("g_save_all", { n: photos.length, size: fmtMb(bytes) });
       tools.appendChild(a);
-      if (IOS) tools.appendChild(document.createTextNode(" Opens in Files. Or save photos one by one."));
+      if (IOS) tools.appendChild(document.createTextNode(" " + t("g_ios_zip")));
     } else if (photos.length > 1) {
-      tools.appendChild(document.createTextNode("Tap a photo to see it full size and save it."));
+      tools.appendChild(document.createTextNode(t("g_tap")));
     }
     var grid = $("grid"); grid.innerHTML = "";
     state.shown.forEach(function (it, i) {
       var t = document.createElement("button"); t.type = "button"; t.className = "tile";
-      t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + " by " + (it.guest || "a guest") + (it.event ? ", " + it.event : ""));
+      t.setAttribute("aria-label", I18N.t(it.kind === "video" ? "g_video_by" : "g_photo_by", { who: it.guest || I18N.t("g_a_guest") }) + (it.event ? ", " + it.event : ""));
       if (it.thumb || (it.kind === "photo" && showable(it))) {
         var img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.alt = "";
         img.src = it.thumb ? "/g/" + it.id + "/thumb" : "/g/" + it.id;
-        img.onerror = function () { img.remove(); ph(t, "PHOTO"); };
+        img.onerror = function () { img.remove(); ph(t, I18N.t("thumb_photo")); };
         t.appendChild(img);
       } else {
-        ph(t, it.kind === "video" ? "VIDEO" : "PHOTO");
+        ph(t, I18N.t(it.kind === "video" ? "thumb_video" : "thumb_photo"));
       }
       if (it.kind === "video") t.insertAdjacentHTML("beforeend", '<svg class="v" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="rgba(18,23,48,.75)"/><path d="M10 8l6 4-6 4z" fill="#F7F1E6"/></svg>');
       t.addEventListener("click", function () { openAt(i); });
       grid.appendChild(t);
     });
     $("notice").hidden = state.shown.length > 0;
-    if (!state.shown.length) notice("Nothing here yet", "The couple hasn’t shared photos from this part yet.");
+    if (!state.shown.length) notice(I18N.t("g_empty_title"), I18N.t("g_empty_text"));
     if (state.open >= 0) openAt(Math.min(state.open, state.shown.length - 1), true);
   }
   function ph(t, label) { var s = document.createElement("span"); s.className = "ph"; s.textContent = label; t.appendChild(s); }
@@ -188,16 +203,16 @@
     state.open = i; v.dataset.id = it.id; clearStage();
     var el;
     if (it.kind === "video") { el = document.createElement("video"); el.controls = true; el.playsInline = true; el.preload = "metadata"; el.src = "/g/" + it.id; }
-    else if (!showable(it)) { el = document.createElement("div"); el.className = "nope"; el.textContent = "This photo can’t be shown in this browser, but you can still save it."; }
-    else { el = document.createElement("img"); el.alt = "Photo by " + (it.guest || "a guest"); el.src = "/g/" + it.id; }
+    else if (!showable(it)) { el = document.createElement("div"); el.className = "nope"; el.textContent = t("g_cant_show"); }
+    else { el = document.createElement("img"); el.alt = t("g_photo_by", { who: it.guest || t("g_a_guest") }); el.src = "/g/" + it.id; }
     $("stage").appendChild(el);
     $("vWho").innerHTML = "";
     var b = document.createElement("b"); b.textContent = it.guest || it.event || "";
     var s = document.createElement("span"); s.textContent = [it.guest ? it.event : "", fmtWhen(it.taken_at)].filter(Boolean).join(" · ");
     $("vWho").appendChild(b); $("vWho").appendChild(s);
     $("vSave").href = "/g/" + it.id + "?dl=1";
-    $("vSave").textContent = it.kind === "video" ? "Save video" + (it.size ? " (" + fmtMb(it.size) + ")" : "") : "Save to phone";
-    $("vHint").textContent = IOS && it.kind === "photo" ? "Tip: press and hold the photo, then tap Save to Photos." : "";
+    $("vSave").textContent = it.kind === "video" ? (it.size ? t("g_save_video_size", { size: fmtMb(it.size) }) : t("g_save_video")) : t("g_save_photo");
+    $("vHint").textContent = IOS && it.kind === "photo" ? t("g_ios_tip") : "";
     pos();
     if (!v.classList.contains("show")) { v.classList.add("show"); document.body.style.overflow = "hidden"; history.pushState({ viewer: 1 }, ""); }
   }
@@ -227,6 +242,9 @@
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? $("vNext") : $("vPrev")).click();
   });
 
+  I18N.mount($("langs"));
+  I18N.onChange(function () { if (state.open >= 0) $("viewer").dataset.id = ""; paint(); });
+  fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) { I18N.setDefault(info.language); }).catch(function () {});
   load();
   setInterval(function () { if (!document.hidden && !$("viewer").classList.contains("show")) load(); }, 20000);
 })();

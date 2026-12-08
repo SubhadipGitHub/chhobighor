@@ -671,6 +671,37 @@ class ServerTest(unittest.TestCase):
         finally:
             self.app["config"]["wall_captions"] = True
 
+    def test_guest_language_setting_reaches_phones(self):
+        self.assertEqual(self.req("GET", "/api/info")[1]["language"], "en")  # English by default
+        try:
+            for bad in ("fr", "", "BN", None, 1):
+                st, body = self.post("/api/config", {"guest_language": bad})
+                self.assertEqual(st, 400, bad)
+                self.assertTrue(body["errors"], bad)
+            st, body = self.post("/api/config", {"guest_language": "bn"})
+            self.assertEqual((st, body["config"]["guest_language"]), (200, "bn"))
+            with open(self.cfg_path, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["guest_language"], "bn")
+            self.as_guest()
+            self.assertEqual(self.req("GET", "/api/info")[1]["language"], "bn")  # live, no restart
+            self.assertEqual(self.post("/api/config", {"guest_language": "hi"})[0], 404)  # guests can't change it
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.app["config"]["guest_language"] = "en"
+
+    def test_guest_pages_load_the_language_script(self):
+        self.as_guest()
+        st, hdrs, js = self.raw("GET", "/i18n.js")
+        self.assertEqual((st, hdrs["content-type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertIn("বাংলা".encode("utf-8"), js)
+        self.assertIn("हिन्दी".encode("utf-8"), js)
+        for page in ("/", "/gallery", "/welcome"):
+            st, body = self.req("GET", page)
+            self.assertEqual(st, 200, page)
+            self.assertIn(b'<script src="/i18n.js"></script>', body, page)
+            self.assertIn(b'id="langs"', body, page)
+        self.assertIn(b"Who\xe2\x80\x99s sending?", self.req("GET", "/")[1])  # English stays in the HTML
+
     def test_album_never_invents_a_guest_name(self):
         sha = self.upload(os.urandom(3000), name="nameless.jpg", guest="")
         st, res = self.post("/api/export", {"ids": [sha], "name": "Nameless"})
@@ -1577,6 +1608,120 @@ class HelperTest(unittest.TestCase):
         self.assertIsInstance(ips, list)
         for ip in ips:
             self.assertFalse(ip.startswith("127."))
+
+
+NODE = shutil.which("node")
+
+# Loads web/i18n.js with a tiny fake DOM, runs a few checks and prints its strings as JSON.
+I18N_HARNESS = r"""
+const fs = require("fs");
+const store = {};
+global.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+const el = () => ({ setAttribute() {}, appendChild() {}, addEventListener() {}, dataset: {}, children: [] });
+global.document = { createElement: el, head: { appendChild() {} }, documentElement: {}, querySelectorAll: () => [] };
+global.window = {};
+eval(fs.readFileSync(process.argv[2], "utf8"));
+const I = window.I18N, out = { checks: {} };
+out.checks.start = I.lang();                                   // English until told otherwise
+I.setDefault("bn"); out.checks.couple_default = I.lang();      // the couple's choice
+I.setDefault("xx"); out.checks.unknown_default = I.lang();     // unknown: back to English
+I.setDefault("bn"); I.set("hi"); I.setDefault("en");
+out.checks.guest_wins = I.lang();                              // a guest's own choice beats the default
+out.checks.stored = store["chg-lang"];
+const p = { innerHTML: "" };
+I.html(p, "thanks_named", { name: "<img src=x>" });
+out.checks.escaped = p.innerHTML;
+out.checks.count_one = I.n("sent_count", 1);
+out.checks.count_many = I.n("sent_count", 3);
+out.strings = I._strings;
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(NODE, "needs Node.js to check the page scripts")
+class PageScriptTest(unittest.TestCase):
+    """The pages' JavaScript parses, and every language has every string."""
+
+    PAGES = ("guest.html", "welcome.html", "gallery.html")
+
+    @staticmethod
+    def page(name):
+        with open(os.path.join(app.WEB_DIR, name), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_every_page_script_parses(self):
+        # A stray "//" once commented out half a line of gallery.html and the whole page stopped working.
+        import re
+        import subprocess
+        tmp = tempfile.mkdtemp(prefix="chg-js-")
+        try:
+            files = []
+            for name in sorted(os.listdir(app.WEB_DIR)):
+                path = os.path.join(app.WEB_DIR, name)
+                if name.endswith(".js"):
+                    files.append(path)
+                elif name.endswith(".html"):
+                    code = "\n".join(re.findall(r"<script>(.*?)</script>", self.page(name), re.S))
+                    path = os.path.join(tmp, name + ".js")
+                    with open(path, "w", encoding="utf-8") as fh:
+                        fh.write(code)
+                    files.append(path)
+            for path in files:
+                res = subprocess.run([NODE, "--check", path], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(res.returncode, 0, "%s:\n%s" % (os.path.basename(path), res.stderr))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def run_harness(self):
+        import subprocess
+        tmp = tempfile.mkdtemp(prefix="chg-i18n-")
+        try:
+            script = os.path.join(tmp, "harness.js")
+            with open(script, "w", encoding="utf-8") as fh:
+                fh.write(I18N_HARNESS)
+            res = subprocess.run([NODE, script, os.path.join(app.WEB_DIR, "i18n.js")],
+                                 capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return json.loads(res.stdout)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_language_choice_and_escaping(self):
+        c = self.run_harness()["checks"]
+        self.assertEqual((c["start"], c["couple_default"], c["unknown_default"]), ("en", "bn", "en"))
+        self.assertEqual((c["guest_wins"], c["stored"]), ("hi", "hi"))
+        self.assertIn("&lt;img src=x&gt;", c["escaped"])
+        self.assertNotIn("<img", c["escaped"])
+        self.assertEqual(c["count_one"], "1 फ़ाइल लैपटॉप तक पहुँच गई।")
+        self.assertIn("3 फ़ाइलें", c["count_many"])
+
+    def test_every_language_has_every_string(self):
+        import re
+        S = self.run_harness()["strings"]
+        self.assertEqual(sorted(S), ["bn", "en", "hi"])
+        # Static text in the pages (its English is the HTML itself) ...
+        static = set()
+        for name in self.PAGES:
+            static |= set(re.findall(r'data-i18n(?:-ph|-aria)?="(\w+)"', self.page(name)))
+        self.assertTrue(static)
+        # ... and text the scripts build (English in i18n.js).
+        needed = static | set(S["en"])
+        for lang in ("bn", "hi"):
+            self.assertEqual(sorted(needed - set(S[lang])), [], "missing in " + lang)
+            self.assertEqual(sorted(set(S[lang]) - needed), [], "unused in " + lang)
+            for key in S["en"]:  # same {placeholders}, or a value would go missing
+                self.assertEqual(sorted(re.findall(r"\{\w+\}", S[lang][key])),
+                                 sorted(re.findall(r"\{\w+\}", S["en"][key])), "%s.%s" % (lang, key))
+        # Every key a page asks for exists.
+        for name in self.PAGES:
+            page = self.page(name)
+            used = re.findall(r'(?:\bt|I18N\.t)\(\s*"(\w+)"', page) + re.findall(r'I18N\.html\([^,]+,\s*"(\w+)"', page)
+            self.assertTrue(used, name)
+            for key in used:
+                self.assertIn(key, S["en"], "%s uses %s" % (name, key))
+            for key in re.findall(r'I18N\.n\("(\w+)"', self.page(name)):
+                self.assertIn(key + "_one", S["en"], name)
+                self.assertIn(key + "_other", S["en"], name)
 
 
 if __name__ == "__main__":

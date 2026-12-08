@@ -18,7 +18,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (83, about 9 s)
+python -m unittest discover -s tests -v    # all tests (88, about 15 s; PageScriptTest needs Node.js, else skipped)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -38,7 +38,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 - **Python standard library only.** Nothing to pip install, so the app runs on a borrowed laptop with no internet. Do not add third-party dependencies to `chhobighor.py`. PyInstaller is used only by the optional build script.
 - **Fully offline.** Web pages must not load anything from a CDN or Google Fonts. Vendor code is copied into `web/vendor/` (currently `qrcode.js`, MIT, Kazuhiko Arase).
 - **Phones are untrusted.** A guest may reach only:
-  - the send page, `/welcome`, `/api/info`, `/api/upload`, `/api/upload/status`, `POST /api/welcome`, and the vendor and favicon files;
+  - the send page, `/welcome`, `/api/info`, `/api/upload`, `/api/upload/status`, `POST /api/welcome`, `/i18n.js`, and the vendor and favicon files;
   - the gallery: `/gallery`, `/api/gallery`, `/g/<sha>[/thumb]` and `/g/zip`. Every gallery route re-checks `Store.gallery_visible()` against the current mode.
 
   Everything else is laptop-only. Guests never get notes, devices, user agents, paths or non-approved items.
@@ -47,7 +47,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 ## Architecture (all in `chhobighor.py`)
 
 - **Paths.** `RES_DIR` holds bundled files (`web/`). `HOME_DIR` holds user files (`config.json`, data folder). They differ only in a PyInstaller build (`sys.frozen`, `_MEIPASS`). Keep that split when adding resources.
-- **Config.** `load_config()` merges `config.json` over `DEFAULT_CONFIG`. Keys: `couple`, `events`, `wifi_name`, `wifi_password`, `port`, `folder`, `max_file_mb`, `wall_photo_seconds`, `wall_video_max_seconds`, `moment_gap_minutes`, `guest_gallery` (the starting mode only), `gallery_zip_max_mb`, `wall_frame`, `wall_collage_every`, `wall_captions`, `backup_folder`, and the sound keys `music_folder`, `wall_sound`, `music_volume`, `video_volume` (0–100), `music_shuffle`. A relative `folder` resolves against `HOME_DIR`. `FOLDER_KEYS` (`backup_folder`, `music_folder`) are resolved and checked on save: the backup folder with `folder_problem()` (created, writable, not the data folder), the music folder with `music_folder_problem()` (any existing folder, even read-only or a drive root; created if missing).
+- **Config.** `load_config()` merges `config.json` over `DEFAULT_CONFIG`. Keys: `couple`, `events`, `wifi_name`, `wifi_password`, `port`, `folder`, `max_file_mb`, `wall_photo_seconds`, `wall_video_max_seconds`, `moment_gap_minutes`, `guest_gallery` (the starting mode only), `gallery_zip_max_mb`, `wall_frame`, `wall_collage_every`, `wall_captions`, `backup_folder`, and the sound keys `music_folder`, `wall_sound`, `music_volume`, `video_volume` (0–100), `music_shuffle`, and `guest_language` (`LANGUAGES`: `en`/`bn`/`hi`, sent to phones as `language` in `/api/info`). A relative `folder` resolves against `HOME_DIR`. `FOLDER_KEYS` (`backup_folder`, `music_folder`) are resolved and checked on save: the backup folder with `folder_problem()` (created, writable, not the data folder), the music folder with `music_folder_problem()` (any existing folder, even read-only or a drive root; created if missing).
 - **Music** (laptop only). `list_music(folder)` walks the music folder for `MUSIC_EXT` files (skipping dot and `$` folders) and returns `(id, title, path)`, the id being a SHA-1 of the relative path (16 hex), so it's stable. `music_tracks(app)` caches it for 20 s (`?fresh=1` re-lists). `GET /api/music` → `{folder, tracks:[{id,title,url}]}`; `GET /music/<id>` (`MUSIC_RE`) streams via `send_media(cache=False)`. Songs are looked up by id from the cache, never by a path from the page. `/api/wall` also sends `sound`, `music_volume`, `video_volume`, `music_shuffle` and `music_folder` (a bool).
 - **Per-video sound.** The sidecar key `audio` is `"music"` (stay muted, the playlist carries on) or absent (= `"own"`, the default: the wall ducks the music and plays the video's sound). `Store.update(..., audio=)` and `POST /api/items/update {audio: own|music}`; `public()` and `WALL_FIELDS` carry `audio`.
 - **Folder picker.** `POST /api/pick-folder {title, start}` calls `app["pick_folder"]` = `pick_folder()`, which opens the laptop's own dialog (PowerShell WinForms `FolderBrowserDialog` with `-STA`, or `osascript` on a Mac) and returns `{folder}` (`""` if cancelled), 501 elsewhere. It blocks that request thread until the person chooses. Tests replace `app["pick_folder"]`; never call the real one in tests.
@@ -195,6 +195,10 @@ Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Pr
 - `check.html` is the network check / phone test page. It shows network mode and IPs, an arrivals table from `/api/review`, and buttons to open the hotspot settings and the folder.
 - Palette tokens are defined on `:root`: `--ink #121730`, `--dusk #242C52`, `--marigold #F2A93B`, `--sindoor #C4402B`, `--shell #F7F1E6`. Headings use a Georgia serif. Touch targets are at least 44 px. Keep this look when adding pages.
 - Guest-facing copy is short and plain for non-technical guests (for example the "no internet" tips in the help sheet).
+- **Guest page language** (`web/i18n.js`, served at `/i18n.js` to guests and laptop via `VENDOR_FILES`; loaded by `guest.html`, `welcome.html` and `gallery.html` before their own script). English, Bengali and Hindi; laptop pages stay English.
+  - Static text: `data-i18n="key"` (innerHTML), `data-i18n-ph` (placeholder), `data-i18n-aria` (aria-label). **The English is the HTML itself** (captured on first apply), so `S.en` holds only text the scripts build: `I18N.t(key, vars)`, `I18N.n(key, count)` (`key_one`/`key_other`), `I18N.html(el, key, vars)` (vars escaped). Translations may contain markup; never put a guest's text in a string, pass it as a var.
+  - Precedence: the guest's own choice (`localStorage` `chg-lang`, set by the `I18N.mount()` buttons) beats the couple's `guest_language` (`I18N.setDefault(info.language)`), which beats English. Each page has a `paint()` that redraws its scripted text and runs on `I18N.onChange`.
+  - Adding text to a guest page: tag it or use `I18N.t`, and add the key to **both** `bn` and `hi` with the same `{placeholders}`. `PageScriptTest` fails otherwise, and also fails if any page's inline script doesn't parse (`node --check`).
 
 ## Tests (`tests/test_server.py`)
 

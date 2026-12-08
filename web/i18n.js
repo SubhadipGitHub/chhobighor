@@ -1,0 +1,373 @@
+/* Chhobighor guest page language: English, Bengali (বাংলা) and Hindi (हिन्दी).
+ *
+ * Loaded by the guest pages (send, welcome, gallery) before their own script.
+ * The couple picks the default in Settings (config "guest_language", sent by
+ * /api/info); a guest can switch on their own phone, which is remembered in
+ * localStorage "chg-lang" and wins over the default.
+ *
+ * Static text: an element with data-i18n="key" keeps its English in the HTML;
+ * the other languages replace its innerHTML (data-i18n-ph does the same for a
+ * placeholder, data-i18n-aria for an aria-label). Text a page builds in script
+ * comes from I18N.t(key, {vars}), with English in S.en below. Strings here are
+ * ours, never a guest's, so they may hold simple markup; values passed in vars
+ * are escaped by I18N.html().
+ *
+ * Translations: please have a native speaker check them before the wedding.
+ */
+(function () {
+  "use strict";
+  var LANGS = [["en", "English"], ["bn", "বাংলা"], ["hi", "हिन्दी"]];
+  var LOCALE = { en: undefined, bn: "bn-IN", hi: "hi-IN" };
+  var STORE_KEY = "chg-lang";
+
+  var S = {
+    en: {
+      wall_default: "Wedding wall",
+      wall_of: "{couple}’s wall",
+      send_title: "Send photos",
+      gallery_btn: "Gallery",
+      wv_note: "This window may not be able to open your photos. If the button below does nothing, open <b>Chrome</b> and go to <b>{addr}</b>, or scan code 2 on the TV.",
+      tip_stuck: "<strong>Stuck or stopped?</strong> Your phone may have switched to mobile data. Rejoin {ssid}, reopen this page and tap Try again. Finished photos are not sent twice.",
+      wedding_wifi: "the wedding Wi-Fi",
+      consent_needed: "Please tick the box to say it’s okay to show these.",
+      thumb_video: "VIDEO",
+      thumb_file: "FILE",
+      thumb_photo: "PHOTO",
+      f_empty: "Empty, skipped",
+      f_big: "Too big",
+      f_retry: "Reconnecting…",
+      f_sent: "Sent",
+      f_not_sent: "Not sent",
+      sending: "Sending…",
+      sending_hint: "Keep this page open. It only takes a few seconds.",
+      sent_title: "Sent!",
+      sent_count_one: "1 item reached the laptop.",
+      sent_count_other: "{n} items reached the laptop.",
+      thanks: "Thank you! The couple’s team will check these, then they’ll appear on the big screen.",
+      thanks_named: "Thank you, {name}! The couple’s team will check these, then they’ll appear on the big screen.",
+      not_sent: "{n} not sent: {reason}.",
+      not_sent_reason: "too big or not a photo/video",
+      paused: "Paused",
+      refused: "The laptop refused this file.",
+      lost: "Lost the connection to the laptop. Check you’re still on the wedding Wi-Fi, then tap Try again. Nothing already sent will be sent twice.",
+      welcome: "Welcome!",
+      welcome_title: "Welcome",
+      gallery_title: "Gallery",
+      gallery_default: "Wedding gallery",
+      gallery_of: "{couple}’s gallery",
+      g_off_sub: "Photos the couple shares will appear here.",
+      g_off_title: "The gallery isn’t open yet",
+      g_off_text: "The couple will open it during or after the celebrations. Keep this page and check back later.",
+      g_unreachable_title: "Can’t reach the gallery",
+      g_unreachable_text: "Check you’re still on the wedding Wi-Fi, then reload this page.",
+      g_all: "All",
+      g_other: "Other",
+      g_count_one: "1 photo or video shared by the couple",
+      g_count_other: "{n} photos and videos shared by the couple",
+      g_save_all: "Save all {n} photos ({size})",
+      g_ios_zip: "Opens in Files. Or save photos one by one.",
+      g_tap: "Tap a photo to see it full size and save it.",
+      g_photo_by: "Photo by {who}",
+      g_video_by: "Video by {who}",
+      g_a_guest: "a guest",
+      g_empty_title: "Nothing here yet",
+      g_empty_text: "The couple hasn’t shared photos from this part yet.",
+      g_cant_show: "This photo can’t be shown in this browser, but you can still save it.",
+      g_save_video: "Save video",
+      g_save_video_size: "Save video ({size})",
+      g_save_photo: "Save to phone",
+      g_ios_tip: "Tip: press and hold the photo, then tap Save to Photos."
+    },
+
+    bn: {
+      // send page: static
+      trouble: "সমস্যা?",
+      connected: "সংযুক্ত · ইন্টারনেট লাগবে না",
+      who: "কে পাঠাচ্ছেন?",
+      who_lead: "যাতে বর-কনে জানতে পারেন ছবিটা কে তুলেছেন।",
+      your_name: "আপনার নাম",
+      name_ph: "যেমন: রিয়া",
+      which_event: "কোন অনুষ্ঠান? (না দিলেও চলবে)",
+      note_label: "বর-কনের জন্য দু-কথা (না দিলেও চলবে)",
+      note_ph: "যেমন: গায়ে হলুদের লড়াইয়ে কেউ জেতেনি",
+      next: "এগিয়ে যান",
+      pick_title: "ছবি বেছে নিন",
+      pick_lead: "ছবি আর ভিডিও, একবারে 50টা পর্যন্ত। পুরো কোয়ালিটিতে যাবে।",
+      pick_btn: "ছবি ও ভিডিও বাছুন",
+      pick_sub: "ফোনের গ্যালারি খুলবে · যে কোনো ফোনে চলে",
+      consent: "টিভিতে দেখানো, বর-কনের অ্যালবামে রাখা আর বিয়ের গ্যালারিতে অতিথিদের সঙ্গে শেয়ার করায় আমার আপত্তি নেই",
+      back: "পিছনে",
+      send_more: "আরও পাঠান",
+      see_gallery: "বিয়ের গ্যালারি দেখুন",
+      try_again: "আবার চেষ্টা করুন",
+      help_title: "সাহায্য",
+      close_help: "সাহায্য বন্ধ করুন",
+      tip_no_internet: "<strong>ফোন বলছে “ইন্টারনেট নেই”?</strong> এখানে সেটাই স্বাভাবিক। Android: <em>Keep Wi-Fi connection</em> চাপুন। iPhone: <em>Use without internet</em> চাপুন।",
+      tip_still: "<strong>তবুও হচ্ছে না?</strong> বর-কনের বাড়ির কাউকে বলুন। ওঁরা নিজের ফোন থেকে পাঠিয়ে দিতে পারবেন।",
+      // send page: from script
+      wall_default: "বিয়ের ছবির দেয়াল",
+      wall_of: "{couple} · ছবির দেয়াল",
+      send_title: "ছবি পাঠান",
+      gallery_btn: "গ্যালারি",
+      wv_note: "এই জানালা থেকে হয়তো ছবি খোলা যাবে না। নিচের বোতাম চাপলে কিছু না হলে <b>Chrome</b> খুলে <b>{addr}</b> ঠিকানায় যান, বা টিভির 2 নম্বর কোডটা স্ক্যান করুন।",
+      tip_stuck: "<strong>আটকে গেছে বা থেমে গেছে?</strong> ফোন হয়তো মোবাইল ডেটায় চলে গেছে। আবার {ssid}-এ যুক্ত হন, এই পেজটা খুলে “আবার চেষ্টা করুন” চাপুন। যে ছবি চলে গেছে তা দু’বার যাবে না।",
+      wedding_wifi: "বিয়ের Wi-Fi",
+      consent_needed: "এগুলো দেখানো যাবে বোঝাতে বাক্সে টিক দিন।",
+      thumb_video: "ভিডিও",
+      thumb_file: "ফাইল",
+      thumb_photo: "ছবি",
+      f_empty: "খালি, বাদ দেওয়া হল",
+      f_big: "খুব বড়",
+      f_retry: "আবার যুক্ত হচ্ছে…",
+      f_sent: "পাঠানো হয়েছে",
+      f_not_sent: "পাঠানো যায়নি",
+      sending: "পাঠানো হচ্ছে…",
+      sending_hint: "পেজটা খোলা রাখুন। কয়েক সেকেন্ড লাগবে।",
+      sent_title: "পাঠানো হয়ে গেছে!",
+      sent_count_one: "1টি ল্যাপটপে পৌঁছে গেছে।",
+      sent_count_other: "{n}টি ল্যাপটপে পৌঁছে গেছে।",
+      thanks: "ধন্যবাদ! বর-কনের লোকজন দেখে নেওয়ার পর এগুলো বড় পর্দায় আসবে।",
+      thanks_named: "ধন্যবাদ, {name}! বর-কনের লোকজন দেখে নেওয়ার পর এগুলো বড় পর্দায় আসবে।",
+      not_sent: "{n}টি যায়নি: {reason}।",
+      not_sent_reason: "খুব বড়, বা ছবি/ভিডিও নয়",
+      paused: "থেমে আছে",
+      refused: "ল্যাপটপ এই ফাইলটা নেয়নি।",
+      lost: "ল্যাপটপের সঙ্গে যোগাযোগ কেটে গেছে। দেখুন এখনও বিয়ের Wi-Fi-তে আছেন কিনা, তারপর “আবার চেষ্টা করুন” চাপুন। যা চলে গেছে তা আবার যাবে না।",
+      // welcome page
+      welcome: "স্বাগতম!",
+      welcome_title: "স্বাগতম",
+      welcome_lead: "আপনি বিয়ের Wi-Fi-তে আছেন। এখানে ইন্টারনেট নেই: এটা শুধু ছবি শেয়ার করার জন্য।",
+      send_yours: "আপনার ছবি পাঠান",
+      wv_steps: "<b>এই ছোট জানালা থেকে ছবি খোলা যাবে না।</b><ol><li>নিচের <b>এগিয়ে যান</b> চাপুন।</li><li><b>Chrome</b> খুলে নিচের ঠিকানায় যান, বা টিভির 2 নম্বর কোডটা স্ক্যান করুন।</li></ol>",
+      continue: "এগিয়ে যান",
+      wv_done: "সব ঠিক আছে। এই জানালা নিজেই বন্ধ হয়ে যাবে; তারপর Chrome খুলুন।",
+      addr_lead: "বিয়ের পেজের ঠিকানা",
+      addr_any: "এই Wi-Fi-তে যে কোনো ব্রাউজারে খুলবে",
+      welcome_tip: "এখানে ছবি বাছতে গিয়ে গ্যালারি না খুললে, এই জানালা বন্ধ করে উপরের ঠিকানাটা ব্রাউজারে খুলুন।",
+      // gallery page
+      send_photos: "ছবি পাঠান",
+      loading: "লোড হচ্ছে…",
+      choose_event: "অনুষ্ঠান বাছুন",
+      back_to_gallery: "গ্যালারিতে ফিরুন",
+      previous: "আগেরটা",
+      next_item: "পরেরটা",
+      gallery_title: "গ্যালারি",
+      gallery_default: "বিয়ের গ্যালারি",
+      gallery_of: "{couple} · গ্যালারি",
+      g_off_sub: "বর-কনে যে ছবি শেয়ার করবেন, সেগুলো এখানে দেখা যাবে।",
+      g_off_title: "গ্যালারি এখনও খোলেনি",
+      g_off_text: "অনুষ্ঠানের মধ্যে বা পরে বর-কনে এটা খুলে দেবেন। পেজটা রেখে দিন, পরে আবার দেখুন।",
+      g_unreachable_title: "গ্যালারিতে পৌঁছনো যাচ্ছে না",
+      g_unreachable_text: "দেখুন এখনও বিয়ের Wi-Fi-তে আছেন কিনা, তারপর পেজটা আবার লোড করুন।",
+      g_all: "সব",
+      g_other: "অন্যান্য",
+      g_count_one: "বর-কনের শেয়ার করা 1টি ছবি বা ভিডিও",
+      g_count_other: "বর-কনের শেয়ার করা {n}টি ছবি ও ভিডিও",
+      g_save_all: "সব {n}টি ছবি সেভ করুন ({size})",
+      g_ios_zip: "Files অ্যাপে খুলবে। নয়তো একটা একটা করে সেভ করুন।",
+      g_tap: "ছবিতে ছুঁয়ে বড় করে দেখুন আর সেভ করুন।",
+      g_photo_by: "ছবি: {who}",
+      g_video_by: "ভিডিও: {who}",
+      g_a_guest: "একজন অতিথি",
+      g_empty_title: "এখানে এখনও কিছু নেই",
+      g_empty_text: "এই অংশের ছবি বর-কনে এখনও শেয়ার করেননি।",
+      g_cant_show: "এই ব্রাউজারে ছবিটা দেখানো যাচ্ছে না, তবে সেভ করতে পারবেন।",
+      g_save_video: "ভিডিও সেভ করুন",
+      g_save_video_size: "ভিডিও সেভ করুন ({size})",
+      g_save_photo: "ফোনে সেভ করুন",
+      g_ios_tip: "টিপ: ছবিটা চেপে ধরে রাখুন, তারপর Save to Photos চাপুন।"
+    },
+
+    hi: {
+      // send page: static
+      trouble: "दिक़्क़त?",
+      connected: "जुड़ गए · इंटरनेट की ज़रूरत नहीं",
+      who: "कौन भेज रहा है?",
+      who_lead: "ताकि दूल्हा-दुल्हन जान सकें कि फ़ोटो किसने ली।",
+      your_name: "आपका नाम",
+      name_ph: "जैसे: रिया",
+      which_event: "कौन-सा कार्यक्रम? (चाहें तो)",
+      note_label: "दूल्हा-दुल्हन के लिए दो शब्द (चाहें तो)",
+      note_ph: "जैसे: हल्दी की लड़ाई, जिसमें कोई नहीं जीता",
+      next: "आगे",
+      pick_title: "अपनी फ़ोटो चुनें",
+      pick_lead: "फ़ोटो और वीडियो, एक बार में 50 तक। पूरी क्वालिटी में भेजे जाएँगे।",
+      pick_btn: "फ़ोटो और वीडियो चुनें",
+      pick_sub: "आपकी गैलरी खुलेगी · हर फ़ोन पर चलता है",
+      consent: "टीवी पर दिखाने, दूल्हा-दुल्हन के एल्बम में रखने और शादी की गैलरी में मेहमानों के साथ शेयर करने की अनुमति है",
+      back: "वापस",
+      send_more: "और भेजें",
+      see_gallery: "शादी की गैलरी देखें",
+      try_again: "फिर से कोशिश करें",
+      help_title: "मदद",
+      close_help: "मदद बंद करें",
+      tip_no_internet: "<strong>फ़ोन “इंटरनेट नहीं” दिखा रहा है?</strong> यहाँ यह सामान्य है। Android: <em>Keep Wi-Fi connection</em> दबाएँ। iPhone: <em>Use without internet</em> दबाएँ।",
+      tip_still: "<strong>फिर भी नहीं हो रहा?</strong> दूल्हा-दुल्हन के परिवार में किसी से कहें। वे अपने फ़ोन से भेज सकते हैं।",
+      // send page: from script
+      wall_default: "शादी की फ़ोटो वॉल",
+      wall_of: "{couple} · फ़ोटो वॉल",
+      send_title: "फ़ोटो भेजें",
+      gallery_btn: "गैलरी",
+      wv_note: "हो सकता है यह विंडो आपकी फ़ोटो न खोल पाए। अगर नीचे का बटन कुछ न करे, तो <b>Chrome</b> खोलें और <b>{addr}</b> पर जाएँ, या टीवी पर कोड 2 स्कैन करें।",
+      tip_stuck: "<strong>अटक गया या रुक गया?</strong> हो सकता है फ़ोन मोबाइल डेटा पर चला गया हो। {ssid} से दोबारा जुड़ें, यह पेज फिर खोलें और “फिर से कोशिश करें” दबाएँ। जो फ़ोटो जा चुकी हैं, वे दोबारा नहीं जाएँगी।",
+      wedding_wifi: "शादी का Wi-Fi",
+      consent_needed: "इन्हें दिखाने की अनुमति के लिए बॉक्स पर टिक करें।",
+      thumb_video: "वीडियो",
+      thumb_file: "फ़ाइल",
+      thumb_photo: "फ़ोटो",
+      f_empty: "ख़ाली, छोड़ दिया",
+      f_big: "बहुत बड़ी",
+      f_retry: "फिर से जुड़ रहा है…",
+      f_sent: "भेज दी",
+      f_not_sent: "नहीं भेजी गई",
+      sending: "भेजा जा रहा है…",
+      sending_hint: "यह पेज खुला रखें। बस कुछ सेकंड लगेंगे।",
+      sent_title: "भेज दिया!",
+      sent_count_one: "1 फ़ाइल लैपटॉप तक पहुँच गई।",
+      sent_count_other: "{n} फ़ाइलें लैपटॉप तक पहुँच गईं।",
+      thanks: "धन्यवाद! दूल्हा-दुल्हन की टीम इन्हें देखेगी, फिर ये बड़ी स्क्रीन पर आएँगी।",
+      thanks_named: "धन्यवाद, {name}! दूल्हा-दुल्हन की टीम इन्हें देखेगी, फिर ये बड़ी स्क्रीन पर आएँगी।",
+      not_sent: "{n} नहीं गईं: {reason}।",
+      not_sent_reason: "बहुत बड़ी है या फ़ोटो/वीडियो नहीं है",
+      paused: "रुका हुआ",
+      refused: "लैपटॉप ने यह फ़ाइल नहीं ली।",
+      lost: "लैपटॉप से कनेक्शन टूट गया। देखें कि आप अब भी शादी के Wi-Fi पर हैं, फिर “फिर से कोशिश करें” दबाएँ। जो भेजा जा चुका है, वह दोबारा नहीं जाएगा।",
+      // welcome page
+      welcome: "स्वागत है!",
+      welcome_title: "स्वागत",
+      welcome_lead: "आप शादी के Wi-Fi पर हैं। यहाँ इंटरनेट नहीं है: यह सिर्फ़ फ़ोटो शेयर करने के लिए है।",
+      send_yours: "अपनी फ़ोटो भेजें",
+      wv_steps: "<b>यह छोटी विंडो आपकी फ़ोटो नहीं खोल सकती।</b><ol><li>नीचे <b>आगे बढ़ें</b> दबाएँ।</li><li><b>Chrome</b> खोलें और नीचे दिए पते पर जाएँ, या टीवी पर कोड 2 स्कैन करें।</li></ol>",
+      continue: "आगे बढ़ें",
+      wv_done: "हो गया। यह विंडो अपने-आप बंद हो जाएगी; फिर Chrome खोलें।",
+      addr_lead: "शादी का पेज यहाँ है",
+      addr_any: "इस Wi-Fi पर किसी भी ब्राउज़र में खुलता है",
+      welcome_tip: "अगर यहाँ फ़ोटो चुनते समय गैलरी न खुले, तो यह विंडो बंद करके ऊपर वाला पता अपने ब्राउज़र में खोलें।",
+      // gallery page
+      send_photos: "फ़ोटो भेजें",
+      loading: "लोड हो रहा है…",
+      choose_event: "कार्यक्रम चुनें",
+      back_to_gallery: "गैलरी पर वापस",
+      previous: "पिछली",
+      next_item: "अगली",
+      gallery_title: "गैलरी",
+      gallery_default: "शादी की गैलरी",
+      gallery_of: "{couple} · गैलरी",
+      g_off_sub: "दूल्हा-दुल्हन जो फ़ोटो शेयर करेंगे, वे यहाँ दिखेंगी।",
+      g_off_title: "गैलरी अभी खुली नहीं है",
+      g_off_text: "दूल्हा-दुल्हन इसे समारोह के दौरान या बाद में खोलेंगे। यह पेज रखें और बाद में फिर देखें।",
+      g_unreachable_title: "गैलरी तक नहीं पहुँच पा रहे",
+      g_unreachable_text: "देखें कि आप अब भी शादी के Wi-Fi पर हैं, फिर यह पेज दोबारा लोड करें।",
+      g_all: "सभी",
+      g_other: "अन्य",
+      g_count_one: "दूल्हा-दुल्हन की शेयर की हुई 1 फ़ोटो या वीडियो",
+      g_count_other: "दूल्हा-दुल्हन की शेयर की हुई {n} फ़ोटो और वीडियो",
+      g_save_all: "सभी {n} फ़ोटो सेव करें ({size})",
+      g_ios_zip: "Files में खुलेगा। या एक-एक करके फ़ोटो सेव करें।",
+      g_tap: "फ़ोटो पर टैप करके उसे पूरा देखें और सेव करें।",
+      g_photo_by: "फ़ोटो: {who}",
+      g_video_by: "वीडियो: {who}",
+      g_a_guest: "एक मेहमान",
+      g_empty_title: "यहाँ अभी कुछ नहीं है",
+      g_empty_text: "दूल्हा-दुल्हन ने इस हिस्से की फ़ोटो अभी शेयर नहीं कीं।",
+      g_cant_show: "यह फ़ोटो इस ब्राउज़र में नहीं दिख सकती, पर आप इसे सेव कर सकते हैं।",
+      g_save_video: "वीडियो सेव करें",
+      g_save_video_size: "वीडियो सेव करें ({size})",
+      g_save_photo: "फ़ोन में सेव करें",
+      g_ios_tip: "सुझाव: फ़ोटो को दबाकर रखें, फिर Save to Photos दबाएँ।"
+    }
+  };
+
+  var fallback = "en";      // the couple's choice, from /api/info
+  var listeners = [];
+  var switchers = [];
+
+  function valid(l) { return Object.prototype.hasOwnProperty.call(S, l) ? l : ""; }
+  function stored() { try { return valid(localStorage.getItem(STORE_KEY) || ""); } catch (e) { return ""; } }
+  function lang() { return stored() || fallback; }
+  function esc(v) {
+    return String(v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]; });
+  }
+  function raw(key) {
+    var s = S[lang()][key];
+    return s == null ? (S.en[key] == null ? key : S.en[key]) : s;
+  }
+  function fill(str, vars, html) {
+    return str.replace(/\{(\w+)\}/g, function (m, k) {
+      if (!vars || vars[k] == null) return m;
+      return html ? esc(vars[k]) : String(vars[k]);
+    });
+  }
+  // Plain text: use with textContent.
+  function t(key, vars) { return fill(raw(key), vars, false); }
+  // Counted text: key_one for 1, key_other otherwise; {n} is the count.
+  function n(key, count, vars) {
+    var v = {}; for (var k in vars || {}) v[k] = vars[k];
+    v.n = count;
+    return t(key + (count === 1 ? "_one" : "_other"), v);
+  }
+  // Markup from our strings, with the vars escaped.
+  function html(el, key, vars) { el.innerHTML = fill(raw(key), vars, true); }
+
+  // Swap static text. The English is whatever the HTML had the first time.
+  function swap(el, attr, key) {
+    var keep = "_chgEn" + (attr || "");
+    if (el[keep] === undefined) el[keep] = attr ? el.getAttribute(attr) : el.innerHTML;
+    var L = lang(), s = L === "en" ? null : S[L][key];
+    var v = s == null ? el[keep] : s;
+    if (attr) el.setAttribute(attr, v); else el.innerHTML = v;
+  }
+  function apply() {
+    document.documentElement.lang = lang();
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n]"), function (el) { swap(el, "", el.getAttribute("data-i18n")); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-ph]"), function (el) { swap(el, "placeholder", el.getAttribute("data-i18n-ph")); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-aria]"), function (el) { swap(el, "aria-label", el.getAttribute("data-i18n-aria")); });
+    switchers.forEach(function (box) {
+      Array.prototype.forEach.call(box.children, function (b) { b.setAttribute("aria-pressed", String(b.dataset.lang === lang())); });
+    });
+  }
+  function changed() { apply(); listeners.forEach(function (fn) { try { fn(lang()); } catch (e) {} }); }
+
+  // The guest's own choice on this phone.
+  function set(l) {
+    if (!valid(l) || l === lang()) return;
+    try { localStorage.setItem(STORE_KEY, l); } catch (e) {}
+    changed();
+  }
+  // The couple's default from Settings; a guest's own choice still wins.
+  function setDefault(l) {
+    var before = lang();
+    fallback = valid(l) || "en";
+    if (lang() !== before) changed();
+  }
+
+  // A row of three buttons, each in its own script, so anyone can find theirs.
+  function mount(box) {
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "Language · ভাষা · भाषा");
+    box.innerHTML = "";
+    LANGS.forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button"; b.dataset.lang = p[0]; b.lang = p[0]; b.textContent = p[1];
+      b.addEventListener("click", function () { set(p[0]); });
+      box.appendChild(b);
+    });
+    switchers.push(box);
+    apply();
+  }
+
+  var css = document.createElement("style");
+  css.textContent = ".chg-langs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}" +
+    ".chg-langs button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid rgba(247,241,230,.35);background:transparent;color:#F7F1E6;" +
+    "font:600 15px system-ui,-apple-system,\"Segoe UI\",Roboto,\"Noto Sans\",\"Noto Sans Bengali\",\"Noto Sans Devanagari\",sans-serif;cursor:pointer}" +
+    ".chg-langs button[aria-pressed=true]{background:#F2A93B;border-color:#F2A93B;color:#121730}" +
+    ".chg-langs button:focus-visible{outline:2px dashed #F2A93B;outline-offset:3px}";
+  document.head.appendChild(css);
+
+  window.I18N = {
+    t: t, n: n, html: html, lang: lang, set: set, setDefault: setDefault, apply: apply, mount: mount,
+    locale: function () { return LOCALE[lang()]; },
+    onChange: function (fn) { listeners.push(fn); },
+    _strings: S  // for the tests
+  };
+})();

@@ -34,6 +34,7 @@
   label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
   input[type=text],input[type=password],input[type=number]{height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.22);background:var(--ink);color:var(--shell);font:16px var(--font);width:100%}
   input[type=number]{width:120px}
+  select{height:46px;padding:0 12px;border-radius:12px;border:1px solid rgba(247,241,230,.22);background:var(--ink);color:var(--shell);font:16px var(--font);max-width:320px}
   input[aria-invalid=true]{border-color:var(--sindoor)}
   .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
   .row > label.f{flex:1;min-width:200px}
@@ -136,8 +137,20 @@
     <div><button class="btn small" type="button" id="hotspot">Open Windows hotspot settings</button></div>
   </section>
 
+  <section class="card" aria-labelledby="hLang">
+    <h2 id="hLang"><span class="num">4</span>Guests’ phones</h2>
+    <label class="f">Language of the guest pages
+      <select id="guest_language">
+        <option value="en">English</option>
+        <option value="bn" lang="bn">বাংলা (Bengali)</option>
+        <option value="hi" lang="hi">हिन्दी (Hindi)</option>
+      </select>
+    </label>
+    <p class="help">The send page, the welcome page and the gallery open in this language. Each guest can still switch to English, বাংলা or हिन्दी at the top of the page, and their phone remembers it.</p>
+  </section>
+
   <section class="card" aria-labelledby="h4">
-    <h2 id="h4"><span class="num">4</span>TV wall</h2>
+    <h2 id="h4"><span class="num">5</span>TV wall</h2>
     <p class="help">Frame around every photo on the TV.</p>
     <div class="frames" role="radiogroup" aria-label="Wall frame" id="frames">
       <button type="button" class="frame" role="radio" data-frame="none"><div class="pv"><div class="ph"></div></div>None<small>Just the photos</small></button>
@@ -161,7 +174,7 @@
   </section>
 
   <section class="card" aria-labelledby="h5">
-    <h2 id="h5"><span class="num">5</span>Music and sound on the TV</h2>
+    <h2 id="h5"><span class="num">6</span>Music and sound on the TV</h2>
     <label class="tick"><input type="checkbox" id="wall_sound">
       <span><b>Play sound on the TV wall</b><br><span class="help">Songs under the photos, and videos with their own sound. Untick for a silent wall. Press <b>M</b> on the TV (or its sound button) to mute it for a moment.</span></span></label>
     <div id="soundOpts">
@@ -181,7 +194,7 @@
   </section>
 
   <section class="card" aria-labelledby="h6l">
-    <h2 id="h6l"><span class="num">6</span>Limits and library</h2>
+    <h2 id="h6l"><span class="num">7</span>Limits and library</h2>
     <div class="row">
       <label class="f">Largest file a guest can send, MB <input type="number" id="max_file_mb" min="10" max="4096"></label>
       <label class="f">New moment after a gap of, minutes <input type="number" id="moment_gap_minutes" min="5" max="480"></label>
@@ -194,7 +207,7 @@
   </section>
 
   <section class="card" aria-labelledby="h6">
-    <h2 id="h6"><span class="num">7</span>Folders</h2>
+    <h2 id="h6"><span class="num">8</span>Folders</h2>
     <p class="warn" id="folderWarn" hidden></p>
     <label class="f">Where photos are kept (data folder)
       <span class="pw"><input type="text" id="dataFolder" spellcheck="false" autocomplete="off">
@@ -236,7 +249,8 @@
     var out = { couple: $("couple").value.trim(), events: state.events.slice(), wifi_name: $("wifiName").value,
                 wifi_password: $("wifiPass").value, wall_frame: state.frame, wall_captions: $("wall_captions").checked,
                 backup_folder: $("backupFolder").value.trim(), music_folder: $("musicFolder").value.trim(),
-                wall_sound: $("wall_sound").checked, music_shuffle: $("music_shuffle").checked };
+                wall_sound: $("wall_sound").checked, music_shuffle: $("music_shuffle").checked,
+                guest_language: $("guest_language").value };
     NUMS.forEach(function (k) { out[k] = $(k).value === "" ? null : Number($(k).value); });
     return out;
   }
@@ -328,6 +342,7 @@
     $("musicFolder").value = cfg.music_folder || "";
     $("wall_sound").checked = cfg.wall_sound !== false;
     $("music_shuffle").checked = cfg.music_shuffle !== false;
+    $("guest_language").value = cfg.guest_language || "en";
     NUMS.forEach(function (k) { $(k).value = cfg[k]; });
     renderEvents(); renderFrames(); backupWarn(); songs();
     state.saved = current();

@@ -32,35 +32,44 @@
 <header>
   <span class="brand"><svg width="24" height="24" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>chhobighor</span>
   <h1 id="title">Welcome!</h1>
-  <p>You’re on the wedding Wi-Fi. There’s no internet here: it’s just for sharing photos.</p>
+  <p data-i18n="welcome_lead">You’re on the wedding Wi-Fi. There’s no internet here: it’s just for sharing photos.</p>
+  <div class="chg-langs" id="langs" style="justify-content:center"></div>
 </header>
 
 <main>
   <div id="normal">
-    <a class="primary" href="/" id="send">Send your photos</a>
+    <a class="primary" href="/" id="send" data-i18n="send_yours">Send your photos</a>
   </div>
 
   <!-- Android's built-in sign-in window can't open the photo gallery. -->
   <div id="android" hidden>
-    <div class="note"><b>This small window can’t open your photos.</b>
+    <div class="note" data-i18n="wv_steps"><b>This small window can’t open your photos.</b>
       <ol><li>Tap <b>Continue</b> below.</li><li>Open <b>Chrome</b> and go to the address below, or scan code 2 on the TV.</li></ol>
     </div>
-    <button class="primary" type="button" id="continue" style="margin-top:12px">Continue</button>
-    <div class="ok" id="done" hidden>All set. This window will close by itself; then open Chrome.</div>
+    <button class="primary" type="button" id="continue" style="margin-top:12px" data-i18n="continue">Continue</button>
+    <div class="ok" id="done" hidden data-i18n="wv_done">All set. This window will close by itself; then open Chrome.</div>
   </div>
 
-  <a class="ghost" href="/gallery" id="gallery" hidden>See the wedding gallery</a>
+  <a class="ghost" href="/gallery" id="gallery" hidden data-i18n="see_gallery">See the wedding gallery</a>
 
-  <div class="addr"><span>The wedding page lives at</span><b id="addr"></b><span>Works in any browser on this Wi-Fi</span></div>
-  <p class="tip" id="tip">If choosing photos doesn’t open your gallery here, close this window and open the address above in your browser.</p>
+  <div class="addr"><span data-i18n="addr_lead">The wedding page lives at</span><b id="addr"></b><span data-i18n="addr_any">Works in any browser on this Wi-Fi</span></div>
+  <p class="tip" id="tip" data-i18n="welcome_tip">If choosing photos doesn’t open your gallery here, close this window and open the address above in your browser.</p>
 </main>
 
+<script src="/i18n.js"></script>
 <script>
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var ua = navigator.userAgent;
+  var ua = navigator.userAgent, couple = "";
   $("addr").textContent = location.host;
+  function paint() {
+    $("title").textContent = couple || I18N.t("welcome");
+    document.title = I18N.t("welcome_title") + " · " + (couple || "Chhobighor");
+  }
+  I18N.mount($("langs"));
+  I18N.onChange(paint);
+  paint();
   if (/Android/.test(ua) && /; wv\)/.test(ua)) {  // Android WebView = the system sign-in window
     $("normal").hidden = true; $("android").hidden = false; $("tip").hidden = true;
   }
@@ -69,8 +78,10 @@
       .then(function () { $("continue").hidden = true; $("done").hidden = false; });
   });
   fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) {
-    if (info.couple) { $("title").textContent = info.couple; document.title = "Welcome · " + info.couple; }
+    couple = info.couple || "";
+    paint();
     $("gallery").hidden = !info.gallery;
+    I18N.setDefault(info.language);
   }).catch(function () {});
 })();
 </script>

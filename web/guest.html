@@ -65,38 +65,39 @@
   <div class="brand">
     <svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>
     <b>chhobighor</b>
-    <button class="help-btn" type="button" id="helpBtn">Trouble?</button>
+    <button class="help-btn" type="button" id="helpBtn" data-i18n="trouble">Trouble?</button>
   </div>
   <h1 class="couple serif" id="couple">Wedding wall</h1>
-  <div class="conn"><span class="dot"></span>Connected · no internet needed</div>
+  <div class="conn"><span class="dot"></span><span data-i18n="connected">Connected · no internet needed</span></div>
+  <div class="chg-langs" id="langs"></div>
 </header>
 <div class="bar" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
 
 <main>
   <section id="s1" class="show" aria-labelledby="h1">
-    <h2 class="serif" id="h1">Who’s sending?</h2>
-    <p class="lead">So the couple knows who took it.</p>
-    <label class="small" for="guest">Your name</label>
-    <input type="text" id="guest" autocomplete="name" maxlength="40" placeholder="e.g. Riya">
-    <div class="small" id="evLabel">Which event? (optional)</div>
+    <h2 class="serif" id="h1" data-i18n="who">Who’s sending?</h2>
+    <p class="lead" data-i18n="who_lead">So the couple knows who took it.</p>
+    <label class="small" for="guest" data-i18n="your_name">Your name</label>
+    <input type="text" id="guest" autocomplete="name" maxlength="40" placeholder="e.g. Riya" data-i18n-ph="name_ph">
+    <div class="small" id="evLabel" data-i18n="which_event">Which event? (optional)</div>
     <div class="chips" id="events" role="group" aria-labelledby="evLabel"></div>
-    <label class="small" for="note">A line for the couple (optional)</label>
-    <input type="text" id="note" maxlength="80" placeholder="e.g. The turmeric fight nobody won">
-    <button class="primary" type="button" id="next1">Next</button>
+    <label class="small" for="note" data-i18n="note_label">A line for the couple (optional)</label>
+    <input type="text" id="note" maxlength="80" placeholder="e.g. The turmeric fight nobody won" data-i18n-ph="note_ph">
+    <button class="primary" type="button" id="next1" data-i18n="next">Next</button>
   </section>
 
   <section id="s2" aria-labelledby="h2">
-    <h2 class="serif" id="h2">Pick your photos</h2>
-    <p class="lead">Photos and videos, up to 50 at a time. Sent at full quality.</p>
-    <div class="notice err" id="wvNote" hidden>This window may not be able to open your photos. If the button below does nothing, open <b>Chrome</b> and go to <b id="wvAddr"></b>, or scan code 2 on the TV.</div>
+    <h2 class="serif" id="h2" data-i18n="pick_title">Pick your photos</h2>
+    <p class="lead" data-i18n="pick_lead">Photos and videos, up to 50 at a time. Sent at full quality.</p>
+    <div class="notice err" id="wvNote" hidden></div>
     <label class="pick" for="files">
       <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#C4402B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
-      <strong>Choose photos &amp; videos</strong>
-      <span>Opens your gallery · works on any phone</span>
+      <strong data-i18n="pick_btn">Choose photos &amp; videos</strong>
+      <span data-i18n="pick_sub">Opens your gallery · works on any phone</span>
       <input class="sr" type="file" id="files" accept="image/*,video/*" multiple>
     </label>
-    <label class="consent"><input type="checkbox" id="consent" checked> Okay to show on the TV, keep in the couple’s album and share with guests in the wedding gallery</label>
-    <button class="ghost" type="button" id="back2">Back</button>
+    <label class="consent"><input type="checkbox" id="consent" checked> <span data-i18n="consent">Okay to show on the TV, keep in the couple’s album and share with guests in the wedding gallery</span></label>
+    <button class="ghost" type="button" id="back2" data-i18n="back">Back</button>
   </section>
 
   <section id="s3" aria-labelledby="h3" aria-live="polite">
@@ -104,28 +105,31 @@
     <p class="lead" id="sendHint">Keep this page open. It only takes a few seconds.</p>
     <div id="list" style="display:flex;flex-direction:column;gap:10px"></div>
     <div id="result"></div>
-    <button class="primary" type="button" id="more" hidden>Send more</button>
-    <a class="ghost" id="galleryLink" href="/gallery" hidden style="align-items:center;justify-content:center;text-decoration:none">See the wedding gallery</a>
-    <button class="ghost" type="button" id="retry" hidden>Try again</button>
+    <button class="primary" type="button" id="more" hidden data-i18n="send_more">Send more</button>
+    <a class="ghost" id="galleryLink" href="/gallery" hidden style="align-items:center;justify-content:center;text-decoration:none" data-i18n="see_gallery">See the wedding gallery</a>
+    <button class="ghost" type="button" id="retry" hidden data-i18n="try_again">Try again</button>
   </section>
 </main>
 
 <div class="sheet-wrap" id="sheet" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
   <div class="sheet">
-    <div style="display:flex;align-items:center"><b class="serif" id="helpTitle" style="font-size:22px">Quick help</b><button class="close" type="button" id="closeHelp" aria-label="Close help">×</button></div>
-    <div class="tip"><strong>Phone says “no internet”?</strong> That’s normal here. Android: tap <em>Keep Wi-Fi connection</em>. iPhone: tap <em>Use without internet</em>.</div>
-    <div class="tip"><strong>Stuck or stopped?</strong> Your phone may have switched to mobile data. Rejoin <span id="ssid">the wedding Wi-Fi</span>, reopen this page and tap Try again. Finished photos are not sent twice.</div>
-    <div class="tip"><strong>Still stuck?</strong> Ask anyone from the couple’s family. They can send it from their phone.</div>
+    <div style="display:flex;align-items:center"><b class="serif" id="helpTitle" style="font-size:22px" data-i18n="help_title">Quick help</b><button class="close" type="button" id="closeHelp" aria-label="Close help" data-i18n-aria="close_help">×</button></div>
+    <div class="tip" data-i18n="tip_no_internet"><strong>Phone says “no internet”?</strong> That’s normal here. Android: tap <em>Keep Wi-Fi connection</em>. iPhone: tap <em>Use without internet</em>.</div>
+    <div class="tip" id="tipStuck"><strong>Stuck or stopped?</strong> Your phone may have switched to mobile data. Rejoin the wedding Wi-Fi, reopen this page and tap Try again. Finished photos are not sent twice.</div>
+    <div class="tip" data-i18n="tip_still"><strong>Still stuck?</strong> Ask anyone from the couple’s family. They can send it from their phone.</div>
   </div>
 </div>
 
+<script src="/i18n.js"></script>
 <script>
 (function () {
   "use strict";
   var CHUNK = 2 * 1024 * 1024;
   var MAX_FILES = 50;
-  var state = { event: "", queue: [], maxMb: 1024 };
+  var state = { event: "", queue: [], maxMb: 1024, info: {}, phase: null };
   var $ = function (id) { return document.getElementById(id); };
+  var t = I18N.t;
+  var WEBVIEW = /Android/.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent);
 
   function show(n) {
     ["s1", "s2", "s3"].forEach(function (id, i) { $(id).classList.toggle("show", i + 1 === n); });
@@ -135,19 +139,32 @@
   }
 
   // Android's system sign-in window (a WebView) can't open the photo picker.
-  if (/Android/.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent)) {
-    $("wvNote").hidden = false; $("wvAddr").textContent = location.host;
+  $("wvNote").hidden = !WEBVIEW;
+
+  // Text that depends on the language and on /api/info. Runs again on a language switch.
+  function paint() {
+    var info = state.info;
+    $("couple").textContent = info.couple ? t("wall_of", { couple: info.couple }) : t("wall_default");
+    document.title = t("send_title") + " · " + (info.couple || "Chhobighor");
+    I18N.html($("tipStuck"), "tip_stuck", { ssid: info.wifi_name || t("wedding_wifi") });
+    if (WEBVIEW) I18N.html($("wvNote"), "wv_note", { addr: location.host });
+    if (state.galleryBtn) state.galleryBtn.textContent = t("gallery_btn");
+    renderPhase();
   }
+  I18N.mount($("langs"));
+  I18N.onChange(paint);
+  paint();
 
   // Remember the guest between visits on this phone.
   try { $("guest").value = localStorage.getItem("chg-guest") || ""; } catch (e) {}
 
   fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) {
-    if (info.couple) { $("couple").textContent = info.couple + "’s wall"; document.title = "Send photos · " + info.couple; }
-    if (info.wifi_name) $("ssid").textContent = info.wifi_name;
+    state.info = info;
     if (info.max_file_mb) state.maxMb = info.max_file_mb;
     state.gallery = !!info.gallery;
-    if (state.gallery) { var g = document.createElement("a"); g.href = "/gallery"; g.className = "help-btn"; g.style.cssText = "display:inline-flex;align-items:center;text-decoration:none;margin-left:8px"; g.textContent = "Gallery"; $("helpBtn").parentNode.insertBefore(g, $("helpBtn")); $("helpBtn").style.marginLeft = "8px"; }
+    if (state.gallery) { var g = document.createElement("a"); g.href = "/gallery"; g.className = "help-btn"; g.style.cssText = "display:inline-flex;align-items:center;text-decoration:none;margin-left:8px"; $("helpBtn").parentNode.insertBefore(g, $("helpBtn")); $("helpBtn").style.marginLeft = "8px"; state.galleryBtn = g; }
+    paint();
+    I18N.setDefault(info.language);  // the couple's choice, unless this guest picked one
     (info.events || []).forEach(function (ev) {
       var b = document.createElement("button");
       b.type = "button"; b.className = "chip"; b.textContent = ev; b.setAttribute("aria-pressed", "false");
@@ -173,7 +190,7 @@
   $("files").addEventListener("change", function () {
     var picked = Array.prototype.slice.call($("files").files || []);
     if (!picked.length) return;
-    if (!$("consent").checked) { alert("Please tick the box to say it’s okay to show these."); return; }
+    if (!$("consent").checked) { alert(t("consent_needed")); return; }
     picked = picked.slice(0, MAX_FILES);
     state.queue = picked.map(function (f) { return { file: f, done: false, el: null }; });
     buildList();
@@ -191,7 +208,7 @@
       var th = document.createElement("div"); th.className = "thumb";
       if (/^image\//.test(q.file.type) && q.file.size < 15 * 1048576 && window.URL) {
         try { th.style.backgroundImage = "url(" + URL.createObjectURL(q.file) + ")"; } catch (e) {}
-      } else { th.textContent = /^video\//.test(q.file.type) ? "VIDEO" : "FILE"; }
+      } else { th.textContent = /^video\//.test(q.file.type) ? t("thumb_video") : t("thumb_file"); }
       var body = document.createElement("div"); body.style.cssText = "flex:1;min-width:0";
       var nm = document.createElement("div"); nm.className = "fname";
       var a = document.createElement("span"); a.textContent = q.file.name || "photo";
@@ -247,8 +264,8 @@
 
   function sendFile(q) {
     var f = q.file;
-    if (!f.size) { q.label.textContent = "Empty, skipped"; q.done = true; return Promise.resolve(); }
-    if (f.size > state.maxMb * 1048576) { q.label.textContent = "Too big"; q.done = true; q.skipped = true; return Promise.resolve(); }
+    if (!f.size) { q.label.textContent = t("f_empty"); q.done = true; return Promise.resolve(); }
+    if (f.size > state.maxMb * 1048576) { q.label.textContent = t("f_big"); q.done = true; q.skipped = true; return Promise.resolve(); }
     var id = uploadId(f), tries = 0;
     function step(offset) {
       if (offset >= f.size) return Promise.resolve();
@@ -266,49 +283,62 @@
         if (err.fatal) throw err;
         tries += 1;
         if (tries > 8) throw err;
-        q.label.textContent = "Reconnecting…";
+        q.label.textContent = t("f_retry");
         return sleep(Math.min(8000, 800 * tries)).then(function () { return status(id); }).then(step, function () { return step(offset); });
       });
     }
     return status(id).then(step, function () { return step(0); }).then(function () {
-      q.done = true; q.bar.style.width = "100%"; q.bar.classList.add("done"); q.label.textContent = "Sent";
+      q.done = true; q.bar.style.width = "100%"; q.bar.classList.add("done"); q.label.textContent = t("f_sent");
     }, function (err) {
       if (!err.fatal) throw err;
-      q.done = true; q.skipped = true; q.label.textContent = "Not sent"; q.reason = err.message;
+      q.done = true; q.skipped = true; q.label.textContent = t("f_not_sent"); q.reason = err.message;
     });
+  }
+
+  // The headline and message of step 3, in the current language.
+  function renderPhase() {
+    var p = state.phase;
+    if (!p) return;
+    if (p.kind === "sending") { $("h3").textContent = t("sending"); $("sendHint").textContent = t("sending_hint"); return; }
+    var box = $("result"); box.innerHTML = "";
+    var n = document.createElement("div");
+    if (p.kind === "done") {
+      $("h3").textContent = t("sent_title");
+      $("sendHint").textContent = I18N.n("sent_count", p.sent);
+      n.className = "notice ok";
+      n.textContent = p.name ? t("thanks_named", { name: p.name }) : t("thanks");
+      box.appendChild(n);
+      if (p.bad) {
+        var w = document.createElement("div"); w.className = "notice err"; w.style.marginTop = "10px";
+        w.textContent = t("not_sent", { n: p.bad, reason: p.reason || t("not_sent_reason") });
+        box.appendChild(w);
+      }
+    } else {
+      $("h3").textContent = t("paused");
+      $("sendHint").textContent = "";
+      n.className = "notice err";
+      n.textContent = p.fatal ? (p.message || t("refused")) : t("lost");
+      box.appendChild(n);
+    }
   }
 
   function run() {
     $("retry").hidden = true; $("more").hidden = true; $("result").innerHTML = "";
     $("galleryLink").hidden = true; $("galleryLink").style.display = "";
-    $("h3").textContent = "Sending…";
-    $("sendHint").textContent = "Keep this page open. It only takes a few seconds.";
+    state.phase = { kind: "sending" }; renderPhase();
     var pending = state.queue.filter(function (q) { return !q.done; });
     var chain = Promise.resolve();
     pending.forEach(function (q) { chain = chain.then(function () { return sendFile(q); }); });
     chain.then(function () {
-      var sent = state.queue.filter(function (q) { return q.done && !q.skipped; }).length;
-      var name = $("guest").value.trim();
-      $("h3").textContent = "Sent!";
-      $("sendHint").textContent = sent + (sent === 1 ? " item" : " items") + " reached the laptop.";
-      $("result").innerHTML = "";
-      var n = document.createElement("div"); n.className = "notice ok";
-      n.textContent = "Thank you" + (name ? ", " + name : "") + "! The couple’s team will check these, then they’ll appear on the big screen.";
-      $("result").appendChild(n);
       var bad = state.queue.filter(function (q) { return q.skipped; });
-      if (bad.length) {
-        var w = document.createElement("div"); w.className = "notice err"; w.style.marginTop = "10px";
-        w.textContent = bad.length + " not sent: " + (bad[0].reason || "too big or not a photo/video") + ".";
-        $("result").appendChild(w);
-      }
+      state.phase = { kind: "done", sent: state.queue.filter(function (q) { return q.done && !q.skipped; }).length,
+                      name: $("guest").value.trim(), bad: bad.length, reason: bad.length ? bad[0].reason : "" };
+      renderPhase();
       $("more").hidden = false;
       if (state.gallery) { $("galleryLink").hidden = false; $("galleryLink").style.display = "flex"; }
     }).catch(function (err) {
-      $("h3").textContent = "Paused";
-      $("sendHint").textContent = "";
-      var n = document.createElement("div"); n.className = "notice err";
-      n.textContent = err && err.fatal ? (err.message || "The laptop refused this file.") : "Lost the connection to the laptop. Check you’re still on the wedding Wi-Fi, then tap Try again. Nothing already sent will be sent twice.";
-      $("result").innerHTML = ""; $("result").appendChild(n);
+      state.phase = { kind: "paused", fatal: !!(err && err.fatal), message: err && err.message };
+      renderPhase();
       $("retry").hidden = false;
     });
   }

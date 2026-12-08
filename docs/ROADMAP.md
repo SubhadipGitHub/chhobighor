@@ -35,7 +35,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
 
 ## 1.1: quick wins
 
-1. **Guest page language** (M)
+1. **Guest page language** (M) — **done** (`feat/guest-language`)
    - **Settings.** A preferences section in `web/setup.html` gets a "Guest page language" choice: English / বাংলা / हिन्दी. It is stored in config key `guest_language` *(new)*, which is `en`, `bn` or `hi` (default `en`), added to `EDITABLE`, checked in `validate_config()` and applied live by `save_config()`.
    - **Guest pages.** `/api/info` returns `language`. `guest.html`, `welcome.html` and `gallery.html` take their strings from `web/i18n.js` *(new)*, which is added to `GUEST_FILES`.
    - **Guest override.** Each guest page has a small language switch. The guest's choice is saved in `localStorage` as `chg-lang` and beats the Settings default.
