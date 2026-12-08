@@ -131,6 +131,11 @@ The **Guest gallery** card at the top of the Library opens a gallery that guests
 
 Guests can filter by event, open photos full size, swipe between them and **Save to phone**. They can also **Save all** photos of an event as one zip, up to `gallery_zip_max_mb` (default 500). Videos are saved one at a time. On iPhones, pressing and holding a photo, then tapping **Save to Photos**, works best. Guests never see the note they left for the couple, phone models, items waiting for review, or rejected items. Switching to Off closes it immediately.
 
+**Hearts.**
+- **In the gallery:** guests tap **♡** on a photo they love. One heart per phone per photo, and tapping again takes it back. The heart shows the count, and a phone's own hearts are marked on the photos.
+- **In the Library:** photos with hearts show **♥ N**, and **♥ Most loved** lists them most-loved first. Handy for picking album photos.
+- **Limits:** guests can only heart photos the gallery shows them. Tapping very fast is slowed down.
+
 **My photos.** Every guest can see what they sent and where it stands, even with the gallery closed. After sending, the send page shows a **My photos** card ("2 on the big screen · 1 waiting"), and **My photos** lists them as **On the big screen**, **Waiting** or **Not shown**.
 - **What a phone can see:** only that phone's own photos, and only small previews. It never sees anyone else's, or a full-size original.
 - **How a phone is recognised:** by a random id it keeps (in the browser), so it works on the same phone and browser. A guest who switches from the Wi-Fi sign-in window to Chrome starts a new list there.

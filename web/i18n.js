@@ -80,6 +80,9 @@
       g_save_video_size: "Save video ({size})",
       g_save_photo: "Save to phone",
       g_ios_tip: "Tip: press and hold the photo, then tap Save to Photos.",
+      g_like: "Love this photo",
+      g_unlike: "You love this photo. Tap to take it back",
+      g_like_busy: "That was quick! Try again in a minute.",
       // printed table cards (/print)
       card_kicker: "Share your photos with us",
       card_title: "Put your photos on the big screen",
@@ -204,6 +207,9 @@
       g_save_video_size: "ভিডিও সেভ করুন ({size})",
       g_save_photo: "ফোনে সেভ করুন",
       g_ios_tip: "টিপ: ছবিটা চেপে ধরে রাখুন, তারপর Save to Photos চাপুন।",
+      g_like: "ছবিটা ভালো লেগেছে",
+      g_unlike: "আপনার ভালো লেগেছে। ফেরাতে আবার চাপুন",
+      g_like_busy: "একটু ধীরে! এক মিনিট পরে আবার চেষ্টা করুন।",
       // printed table cards (/print)
       card_kicker: "আপনার তোলা ছবি আমাদের সঙ্গে শেয়ার করুন",
       card_title: "আপনার ছবি বড় পর্দায় দেখান",
@@ -334,6 +340,9 @@
       g_save_video_size: "वीडियो सेव करें ({size})",
       g_save_photo: "फ़ोन में सेव करें",
       g_ios_tip: "सुझाव: फ़ोटो को दबाकर रखें, फिर Save to Photos दबाएँ।",
+      g_like: "यह फ़ोटो पसंद है",
+      g_unlike: "आपको यह पसंद है। हटाने के लिए फिर दबाएँ",
+      g_like_busy: "थोड़ा धीरे! एक मिनट बाद फिर कोशिश करें।",
       // printed table cards (/print)
       card_kicker: "अपनी खींची फ़ोटो हमारे साथ शेयर करें",
       card_title: "अपनी फ़ोटो बड़ी स्क्रीन पर दिखाएँ",

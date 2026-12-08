@@ -43,6 +43,10 @@
   .stage img,.stage video{max-width:100%;max-height:100%;object-fit:contain;display:block}
   .stage .nope{padding:20px;text-align:center;color:#B9BCD6}
   .vbot{display:flex;gap:8px;align-items:center;padding:10px 12px;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+  .like{min-width:64px;height:52px;padding:0 12px;border-radius:14px;border:2px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:700 17px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+  .like[aria-pressed=true]{background:var(--sindoor);border-color:var(--sindoor);color:#fff}
+  .like .h{font-size:20px;line-height:1}
+  .tile .mine-heart{position:absolute;left:6px;top:6px;width:24px;height:24px;border-radius:50%;background:rgba(196,64,43,.92);color:#fff;font-size:14px;line-height:24px;text-align:center}
   .save{flex:1;min-height:52px;border-radius:14px;background:var(--marigold);color:var(--ink);font-weight:700;font-size:17px;text-decoration:none;display:flex;align-items:center;justify-content:center}
   .hint{font-size:12.5px;color:#B9BCD6;text-align:center;padding:0 12px 4px}
   button:focus-visible,a:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
@@ -103,19 +107,21 @@
   <div class="hint" id="vHint"></div>
   <div class="vbot">
     <button class="icon" type="button" id="vPrev" aria-label="Previous" data-i18n-aria="previous">←</button>
+    <button class="like" type="button" id="vLike" aria-pressed="false"><span class="h" aria-hidden="true">♡</span><span id="vLikes"></span></button>
     <a class="save" id="vSave" href="#" download>Save to phone</a>
     <button class="icon" type="button" id="vNext" aria-label="Next" data-i18n-aria="next_item">→</button>
   </div>
 </div>
 
 <script src="/i18n.js"></script>
+<script src="/device.js"></script>
 <script>
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var t = I18N.t;
   var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  var state = { items: [], event: null, shown: [], open: -1, sig: "", zipMax: 500, couple: "", off: false, unreachable: false,
+  var state = { items: [], event: null, shown: [], open: -1, sig: "", zipMax: 500, couple: "", off: false, unreachable: false, liked: {},
                 date: "", cover: "" };
 
   function fmtWhen(iso) {
@@ -155,7 +161,8 @@
         return;
       }
       state.off = false;
-      var sig = JSON.stringify(j.items.map(function (i) { return [i.id, i.thumb]; }));
+      state.liked = {}; (j.liked || []).forEach(function (id) { state.liked[id] = 1; });
+      var sig = JSON.stringify([j.items.map(function (i) { return [i.id, i.thumb, i.likes]; }), j.liked]);
       state.zipMax = j.zip_max_mb || 500;
       if (sig === state.sig) return paintHead();  // same photos; names, date or look may have changed
       state.sig = sig; state.items = j.items;
@@ -230,6 +237,7 @@
         ph(t, I18N.t(it.kind === "video" ? "thumb_video" : "thumb_photo"));
       }
       if (it.kind === "video") t.insertAdjacentHTML("beforeend", '<svg class="v" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="rgba(18,23,48,.75)"/><path d="M10 8l6 4-6 4z" fill="#F7F1E6"/></svg>');
+      if (state.liked[it.id]) { var hh = document.createElement("span"); hh.className = "mine-heart"; hh.textContent = "♥"; hh.setAttribute("aria-hidden", "true"); t.appendChild(hh); }
       t.addEventListener("click", function () { openAt(i); });
       grid.appendChild(t);
     });
@@ -264,9 +272,37 @@
     $("vSave").href = "/g/" + it.id + "?dl=1";
     $("vSave").textContent = it.kind === "video" ? (it.size ? t("g_save_video_size", { size: fmtMb(it.size) }) : t("g_save_video")) : t("g_save_photo");
     $("vHint").textContent = IOS && it.kind === "photo" ? t("g_ios_tip") : "";
+    likeButton(it);
     pos();
     if (!v.classList.contains("show")) { v.classList.add("show"); document.body.style.overflow = "hidden"; history.pushState({ viewer: 1 }, ""); }
   }
+  // Hearts: one per phone per photo. The count updates at once and is corrected by the laptop's answer.
+  function likeButton(it) {
+    var on = !!state.liked[it.id], b = $("vLike");
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", t(on ? "g_unlike" : "g_like"));
+    b.querySelector(".h").textContent = on ? "♥" : "♡";
+    $("vLikes").textContent = it.likes ? String(it.likes) : "";
+  }
+  $("vLike").addEventListener("click", function () {
+    var it = state.shown[state.open]; if (!it || state.liking) return;
+    var want = !state.liked[it.id], before = it.likes || 0;
+    state.liking = true;
+    if (want) state.liked[it.id] = 1; else delete state.liked[it.id];
+    it.likes = Math.max(0, before + (want ? 1 : -1)); likeButton(it);
+    fetch("/api/gallery/like", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id, on: want }) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw r.status; return j; }); })
+      .then(function (j) { it.likes = j.likes; if (j.liked) state.liked[it.id] = 1; else delete state.liked[it.id]; })
+      .catch(function (code) {
+        it.likes = before; if (want) delete state.liked[it.id]; else state.liked[it.id] = 1;
+        if (code === 429) $("vHint").textContent = t("g_like_busy");
+      })
+      .then(function () {
+        state.liking = false;
+        if (state.shown[state.open] === it) likeButton(it);
+        state.sig = "";  // redraw the grid's hearts at the next poll
+      });
+  });
   function pos() { $("vPos").textContent = (state.open + 1) + " / " + state.shown.length; }
   function closeViewer(fromHistory) {
     var v = $("viewer"); if (!v.classList.contains("show")) return;
