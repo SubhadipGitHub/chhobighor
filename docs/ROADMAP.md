@@ -48,7 +48,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
    - New config keys `event_date` *(new)* and `gallery_theme` *(new)*: `ivory`, `light` or `dark`.
    - A "Set as gallery cover" action in the Library lightbox stores the cover's id in `settings.json`, as `Store.set_gallery()` does for the mode.
    - `Store.gallery()` sends the cover only while that item is approved.
-4. **Album pick target** (S). Config key `album_target` *(new)*. The Library ★ filter shows "36 / 40 picked".
+4. **Album pick target** (S) — **done** (`feat/album-pick-target`). Config key `album_target` *(new)*. The Library ★ filter shows "36 / 40 picked".
 
 ## 1.2: smart review (offline culling)
 

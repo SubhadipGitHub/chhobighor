@@ -721,6 +721,22 @@ class ServerTest(unittest.TestCase):
             app.Handler.is_laptop = REAL_IS_LAPTOP
             self.app["config"].update(event_date="", gallery_theme="ivory")
 
+    def test_album_pick_target(self):
+        st, body = self.req("GET", "/api/library/sections")
+        self.assertEqual(body["album_target"], 0)  # no target by default
+        for bad in (-1, 1001, "40", True, None, 4.5):
+            self.assertEqual(self.post("/api/config", {"album_target": bad})[0], 400, bad)
+        try:
+            st, body = self.post("/api/config", {"album_target": 40})
+            self.assertEqual((st, body["config"]["album_target"]), (200, 40))
+            with open(self.cfg_path, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["album_target"], 40)
+            st, body = self.req("GET", "/api/library/sections")
+            self.assertEqual(body["album_target"], 40)
+            self.assertIn("favourites", body)  # what the Library counts against it
+        finally:
+            self.app["config"]["album_target"] = 0
+
     def test_gallery_cover(self):
         photo = self.upload(b"\xff\xd8" + os.urandom(6000), name="cover-me.jpg")
         video = self.upload(mp4_with_creation(dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc)), name="clip.mp4")

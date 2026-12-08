@@ -67,6 +67,7 @@ DEFAULT_CONFIG = {
     "guest_language": "en",        # guests' phone pages open in this language; each guest can switch
     "event_date": "",              # optional, YYYY-MM-DD: shown on the guest gallery
     "gallery_theme": "ivory",      # the guest gallery's look: ivory, light or dark
+    "album_target": 0,             # how many photos the album holds; the Library counts ★ picks against it (0 = none)
 }
 
 INDEX_FORMAT = 1
@@ -86,7 +87,7 @@ FRAME_MAX = 10 * 1024 * 1024
 INT_RANGES = {
     "max_file_mb": (10, 4096), "wall_photo_seconds": (3, 60), "wall_video_max_seconds": (5, 600),
     "moment_gap_minutes": (5, 480), "gallery_zip_max_mb": (50, 4096), "wall_collage_every": (0, 50),
-    "music_volume": (0, 100), "video_volume": (0, 100),
+    "music_volume": (0, 100), "video_volume": (0, 100), "album_target": (0, 1000),
 }
 BOOLS = ("wall_captions", "wall_sound", "music_shuffle")
 FOLDER_KEYS = ("backup_folder", "music_folder")  # checked (and created if missing) when saved
@@ -2532,7 +2533,8 @@ class Handler(BaseHTTPRequestHandler):
                 body = store.library_sections(view, q.get("fav") == ["1"], (q.get("event") or [None])[0],
                                               int(cfg["moment_gap_minutes"]))
                 body.update(counts=store.counts(), events=cfg["events"], albums=store.albums(),
-                            settings=dict(store.settings), cover_ok=bool(store.cover(open_only=False)))
+                            settings=dict(store.settings), cover_ok=bool(store.cover(open_only=False)),
+                            album_target=int(cfg.get("album_target", 0)))
                 return self.send_json(200, body, etag=tag)
             if path == "/api/music":
                 cache = music_tracks(self.app, 0 if parse_qs(url.query).get("fresh") == ["1"] else 20.0)

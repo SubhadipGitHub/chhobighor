@@ -109,6 +109,9 @@
   .badge .ui-ico{width:12px;height:12px;vertical-align:-2px;margin-left:3px}
   .lb-stage .ui-spin.big{position:absolute;left:50%;top:50%;margin:-17px 0 0 -17px}
   .chip .n{opacity:.6;font-weight:500;margin-left:4px}
+  .chip.star .n.done{opacity:1;color:var(--ok)}
+  .chip.star .n.over{opacity:1;color:#FFD7A0}
+  .chip.star[aria-pressed=true] .n.done,.chip.star[aria-pressed=true] .n.over{color:var(--ink)}
   #lbAudio[aria-pressed=true]{border-color:var(--marigold);color:var(--marigold)}
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
@@ -505,9 +508,23 @@
   }
 
   function summary() {
-    var j = state.data;
-    $("sub").textContent = plural(j.total, "item") + " approved · " + plural(j.favourites, "favourite") +
+    var j = state.data, fav = j.favourites || 0, goal = j.album_target || 0;
+    // The album pick target from Settings: ★ favourites counted against it.
+    var album = !goal ? "" : fav === goal ? " · album picks complete (" + goal + ")"
+      : fav < goal ? " · album: " + fav + " of " + goal + " picked, " + (goal - fav) + " to go"
+      : " · album: " + fav + " picked for " + goal + " places, " + (fav - goal) + " too many";
+    $("sub").textContent = plural(j.total, "item") + " approved · " + plural(fav, "favourite") + album +
       (j.shown !== j.total ? " · showing " + j.shown : "") + ". Grouped into moments by when they were taken.";
+    var chip = $("favOnly"), sig = fav + "/" + goal;
+    if (chip.dataset.sig !== sig) {
+      chip.dataset.sig = sig;
+      chip.textContent = "★ Favourites";
+      var n = document.createElement("span");
+      n.className = "n" + (goal && fav === goal ? " done" : goal && fav > goal ? " over" : "");
+      n.textContent = goal ? fav + " / " + goal : String(fav);
+      chip.appendChild(n);
+      chip.title = goal ? "Album picks: " + fav + " of " + goal + ". Change the target in Settings." : "Show only ★ favourites";
+    }
   }
 
   function renderAlbums() {
