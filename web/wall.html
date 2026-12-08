@@ -311,10 +311,21 @@
   }
 
   // 3 or 4 photos from one event, taken close together: a little story from one moment.
+  // A collage is built around one photo and its neighbours in time. Photos guests gave
+  // hearts to (in the gallery) are picked as that photo more often: weight 1 + hearts,
+  // up to 11, so a photo with 5 hearts is 6 times as likely as one with none.
+  function lovedPick(photos, rnd) {
+    var total = 0, i;
+    for (i = 0; i < photos.length; i++) total += 1 + Math.min(10, photos[i].likes || 0);
+    var r = rnd * total;
+    for (i = 0; i < photos.length; i++) { r -= 1 + Math.min(10, photos[i].likes || 0); if (r < 0) return photos[i]; }
+    return photos[photos.length - 1];
+  }
+  window.__lovedPick = lovedPick;  // for the check in the screenshots/tests
   function collage() {
     var photos = list.filter(function (it) { return it.kind === "photo" && !/^\.(heic|heif)$/.test(it.ext); });
     if (photos.length < 3) return null;
-    var anchor = photos[Math.floor(Math.random() * photos.length)];
+    var anchor = lovedPick(photos, Math.random());
     var same = photos.filter(function (it) { return (it.event || "") === (anchor.event || ""); });
     if (same.length < 3) same = photos;
     same.sort(function (a, b) { return a.taken_at < b.taken_at ? -1 : a.taken_at > b.taken_at ? 1 : 0; });

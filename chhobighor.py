@@ -87,7 +87,8 @@ DEFAULT_CONFIG = {
 }
 
 INDEX_FORMAT = 1
-WALL_FIELDS = ("id", "url", "kind", "ext", "guest", "event", "note", "taken_at", "thumb", "audio")
+WALL_FIELDS = ("id", "url", "kind", "ext", "guest", "event", "note", "taken_at", "thumb", "audio",
+               "likes")  # guests' hearts: loved photos anchor collages more often
 # Audio the browsers on a Windows/Mac laptop can all play.
 MUSIC_EXT = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
              ".oga": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac",

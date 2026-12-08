@@ -71,7 +71,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
    - The sidecar keeps only `owner = sha256(token)`.
    - New guest routes *(new)*: `GET /api/mine` returns that phone's items with a gentle status: waiting, on the wall, or not shown. `GET /mine/<sha>` checks the owner, then streams the original.
    - Tests check that another token sees nothing.
-9. **Guest hearts** (M) — **done** (`feat/guest-hearts`); collages don't prefer loved photos yet
+9. **Guest hearts** (M) — **done** (`feat/guest-hearts`); collages prefer loved photos since `feat/collage-loved`
    - `POST /api/gallery/like {id}` *(new)*: one like per token per photo, rate-limited, stored in `<data>/likes.json`.
    - Library shows "♥ N from guests" and a "Most loved" sort, and collages can prefer loved photos.
 10. **One album per guest** (S) — **done** (`feat/album-per-guest`). An export-dialog option reuses `Store.export()` to write `albums/<name>/<guest>/`, ready to send on WhatsApp after the event.
