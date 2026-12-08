@@ -241,3 +241,5 @@ All five planned stages are built. What's left is a dress rehearsal on the real 
 - Open the gallery on a phone and save a photo.
 - Export an album.
 - Build the `.exe` once.
+
+What comes after 1.0 is in [docs/ROADMAP.md](docs/ROADMAP.md).
