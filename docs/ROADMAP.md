@@ -89,7 +89,9 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
     - Changed from the plan: a file is added to the app as soon as its transfer ends cleanly, instead of landing in a drop folder for the watch folder. A finished FTP transfer is a clear end of file (no "still saving" guess), and there is one switch instead of two.
     - It still needs a real FTP-capable camera to validate.
 
-## 1.5: "Find me" face search (L, needs 1.3) — **done** (`feat/find-me`)
+## 1.5: "Find me" face search (L, needs 1.3) — **done** (`feat/find-me`, then `feat/find-me-angles`)
+
+Follow-up (`feat/find-me-angles`): three guided selfies (straight, left, right) with a pose drawing and tips, a quick light/sharpness check on the phone, the laptop's verdict per angle (no face, too small, someone else in it, not the same person) with Retake, a selfie queue with the position shown and automatic retries, an incremental match index so a phone's request is a lookup, and ETag/304 polling for My photos.
 
 What changed from the plan below, after checking the model on its demo photos:
 - The model is 13.7 MB, not about 7 MB: SSD MobileNet v1 found more faces (22 against 18–19 for the tiny detector), so it was chosen.
