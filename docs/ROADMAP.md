@@ -83,10 +83,11 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
     - A file is copied once two looks find it unchanged, so one still being saved is left alone.
     - Items are recorded as `source: "watch"` (not `"photographer"`: a card reader is watched the same way), with the editable **From** name, and go to review or straight to the library.
     - It works with tethering software, camera Wi-Fi apps that save to a folder, and card readers.
-12. **Built-in FTP receiver** (L, optional, off by default)
-    - A minimal passive-mode server on `socketserver`: USER, PASS, SYST, FEAT, PWD, CWD, MKD, TYPE, PASV, STOR, NOOP and QUIT, on port 2121.
-    - Credentials are shown in Settings, and files land in a drop folder that the watch folder picks up.
-    - It needs a real FTP-capable camera to validate.
+12. **Built-in FTP receiver** (L, optional, off by default) — **done** (`feat/ftp-receiver`)
+    - A minimal server on `socketserver`, port 2121: USER, PASS, SYST, FEAT, PWD, CWD, MKD, TYPE, PASV/EPSV, PORT/EPRT, STOR, SIZE, RNFR/RNTO, NOOP and QUIT, upload only.
+    - Credentials and what to type on the camera are shown in Settings (card 9).
+    - Changed from the plan: a file is added to the app as soon as its transfer ends cleanly, instead of landing in a drop folder for the watch folder. A finished FTP transfer is a clear end of file (no "still saving" guess), and there is one switch instead of two.
+    - It still needs a real FTP-capable camera to validate.
 
 ## 1.5: "Find me" face search (L, needs 1.3)
 

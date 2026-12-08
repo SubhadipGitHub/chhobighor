@@ -1,7 +1,9 @@
 """Tests for the stage-1 upload server. Run: python -m unittest discover -s tests -v"""
 
 import datetime as dt
+import ftplib
 import hashlib
+import io
 import http.client
 import json
 import os
@@ -1731,6 +1733,158 @@ class ServerTest(unittest.TestCase):
             self.stop_watch()
             self.store.set_watch(None)
             shutil.rmtree(other, ignore_errors=True)
+
+    # -- camera FTP receiver
+    def ftp_on(self, **extra):
+        self.app["config"].update(dict(ftp_enabled=True, ftp_port=0, ftp_user="camera", ftp_password="pa55word",
+                                       ftp_from="Studio Aalo", ftp_event="Bibaho", ftp_dest="approved"), **extra)
+        self.app["ftp"].apply()
+        self.assertTrue(self.app["ftp"].snapshot()["running"])
+        return self.app["ftp"].port
+
+    def ftp_off(self):
+        self.app["config"].update(ftp_enabled=False, ftp_port=2121, ftp_password="", ftp_from="", ftp_event="",
+                                  ftp_dest="approved")
+        self.app["ftp"].apply()
+        self.app["ftp"].fails.clear()
+
+    def camera(self, port, pasv=True):
+        f = ftplib.FTP()
+        f.connect("127.0.0.1", port, timeout=10)
+        f.login("camera", "pa55word")
+        f.set_pasv(pasv)
+        return f
+
+    def ftp_quiet(self):
+        end = time.time() + 10
+        while self.app["ftp"].snapshot()["clients"] and time.time() < end:
+            time.sleep(0.02)
+
+    def test_camera_ftp_sends_photos_into_the_app(self):
+        rc = self.app["ftp"]
+        try:
+            port = self.ftp_on()
+            before = dict(rc.stats)
+            f = self.camera(port)
+            self.assertEqual(f.pwd(), "/")
+            f.mkd("DCIM")
+            f.cwd("/DCIM/Haldi")  # a folder named after an event files photos there
+            one = jpeg_with_exif("2026:11:22 19:00:00") + b"ftp-1"
+            self.assertTrue(f.storbinary("STOR IMG_0001.JPG", io.BytesIO(one)).startswith("226"))
+            meta = self.store.items[hashlib.sha256(one).hexdigest()]["meta"]
+            self.assertEqual((meta["source"], meta["device"], meta["guest"], meta["event"], meta["status"]),
+                             ("ftp", "Camera over Wi-Fi (FTP)", "Studio Aalo", "Haldi", "approved"))
+            self.assertEqual(meta["taken_at"], "2026-11-22T19:00:00")
+            self.assertEqual(f.size("IMG_0001.JPG"), len(one))
+            self.assertIn("Already here", f.storbinary("STOR again.jpg", io.BytesIO(one)))
+
+            f.cwd("..")
+            self.assertEqual(f.pwd(), "/DCIM")
+            two = jpeg_with_exif("2026:11:22 19:01:00") + b"ftp-2"
+            f.storbinary("STOR IMG_0002.JPG", io.BytesIO(two))
+            self.assertEqual(self.store.items[hashlib.sha256(two).hexdigest()]["meta"]["event"], "Bibaho")  # the default
+
+            # Sent under a temporary name, then renamed: added at the rename.
+            three = jpeg_with_exif("2026:11:22 19:02:00") + b"ftp-3"
+            f.storbinary("STOR .upload.tmp", io.BytesIO(three))
+            self.assertNotIn(hashlib.sha256(three).hexdigest(), self.store.items)
+            self.assertTrue(f.rename(".upload.tmp", "DSC_0003.JPG").startswith("250"))
+            self.assertIn(hashlib.sha256(three).hexdigest(), self.store.items)
+
+            f.storbinary("STOR DSC_0004.CR3", io.BytesIO(os.urandom(3000)))  # RAW: received, never added
+            f.set_pasv(False)  # active mode: the receiver connects back to the camera
+            four = jpeg_with_exif("2026:11:22 19:03:00") + b"ftp-4"
+            f.storbinary("STOR DSC_0005.JPG", io.BytesIO(four))
+            self.assertIn(hashlib.sha256(four).hexdigest(), self.store.items)
+            f.set_pasv(True)
+
+            # Upload only: nothing to list, read or delete.
+            self.assertEqual(f.nlst(), [])
+            with self.assertRaises(ftplib.error_perm):
+                f.retrbinary("RETR IMG_0001.JPG", lambda b: None)
+            with self.assertRaises(ftplib.error_perm):
+                f.delete("/DCIM/Haldi/IMG_0001.JPG")
+            with self.assertRaises(ftplib.error_perm):
+                f.sendcmd("PORT 10,0,0,9,7,208")  # never connects anywhere but the camera
+            f.quit()
+            self.ftp_quiet()
+            st = rc.snapshot()
+            self.assertEqual((st["added"] - before["added"], st["duplicates"] - before["duplicates"],
+                              st["skipped"] - before["skipped"], st["failed"] - before["failed"]), (4, 1, 1, 0), st)
+            self.assertEqual(st["last_name"], "DSC_0005.JPG")
+            self.assertFalse([n for n in os.listdir(self.store.incoming) if n.startswith("ftp-")])  # the RAW is gone too
+
+            # Nothing before logging in
+            g = ftplib.FTP()
+            g.connect("127.0.0.1", port, timeout=10)
+            with self.assertRaises(ftplib.error_perm):
+                g.sendcmd("STOR x.jpg")
+            g.close()
+        finally:
+            self.ftp_off()
+
+    def test_camera_ftp_drops_cut_off_files_and_locks_out_guessers(self):
+        rc = self.app["ftp"]
+        try:
+            port = self.ftp_on(ftp_dest="review")
+            failed = rc.stats["failed"]
+            items = len(self.store.items)
+            f = self.camera(port)
+            conn = f.transfercmd("STOR cut.jpg")
+            conn.sendall(b"\xff\xd8" + os.urandom(5000))
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            conn.close()  # reset, as when the camera's Wi-Fi drops mid-photo
+            with self.assertRaises(ftplib.error_temp):
+                f.voidresp()
+            self.assertEqual((rc.stats["failed"] - failed, len(self.store.items)), (1, items))
+            self.assertFalse([n for n in os.listdir(self.store.incoming) if n.startswith("ftp-")])
+            ok = jpeg_with_exif("2026:11:22 20:00:00") + b"after"
+            f.storbinary("STOR cut.jpg", io.BytesIO(ok))  # sent again: fine
+            self.assertEqual(self.store.items[hashlib.sha256(ok).hexdigest()]["meta"]["status"], "review")
+            f.quit()
+
+            for i in range(app.FTP_LOGIN_TRIES):
+                g = ftplib.FTP()
+                g.connect("127.0.0.1", port, timeout=10)
+                with self.assertRaises(ftplib.error_temp if i == app.FTP_LOGIN_TRIES - 1 else ftplib.error_perm):
+                    g.login("camera", "guess%d" % i)
+                g.close()
+            g = ftplib.FTP()
+            with self.assertRaises(ftplib.error_temp):  # locked out, even with the right password
+                g.connect("127.0.0.1", port, timeout=10)
+            g.close()
+            rc.fails.clear()
+            self.camera(port).quit()
+        finally:
+            self.ftp_off()
+        with self.assertRaises(OSError):  # switched off: nothing listens
+            socket.create_connection(("127.0.0.1", port), timeout=2).close()
+
+    def test_camera_ftp_settings(self):
+        try:
+            st, body = self.post("/api/config", {"ftp_enabled": True, "ftp_port": 18921, "ftp_from": " Studio Aalo "})
+            self.assertEqual(st, 200, body)
+            cfg = body["config"]
+            self.assertRegex(cfg["ftp_password"], r"^[a-z0-9]{8}$")  # made up on switching on
+            self.assertEqual((cfg["ftp_user"], cfg["ftp_from"], cfg["ftp_dest"]), ("camera", "Studio Aalo", "approved"))
+            st, info = self.req("GET", "/api/ftp")
+            self.assertEqual((info["running"], info["port"], info["passive_ports"]), (True, 18921, [2122, 2141]), info)
+            self.assertIsInstance(info["addresses"], list)
+            f = ftplib.FTP()
+            f.connect("127.0.0.1", 18921, timeout=10)
+            f.login("camera", cfg["ftp_password"])
+            f.quit()
+            for bad in ({"ftp_port": self.port}, {"ftp_port": 80}, {"ftp_port": 99}, {"ftp_password": "short"},
+                        {"ftp_password": "has space"}, {"ftp_user": "bad user"}, {"ftp_dest": "wall"},
+                        {"ftp_enabled": "yes"}, {"ftp_from": "x" * 41}):
+                self.assertEqual(self.post("/api/config", bad)[0], 400, bad)
+            self.assertEqual(self.post("/api/config", {"ftp_enabled": False})[0], 200)
+            self.assertFalse(self.req("GET", "/api/ftp")[1]["running"])
+            self.as_guest()
+            self.assertEqual(self.req("GET", "/api/ftp")[0], 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.ftp_off()
 
     def test_pick_folder_uses_the_laptops_picker(self):
         real = self.app["pick_folder"]

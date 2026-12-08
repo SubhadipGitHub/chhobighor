@@ -100,6 +100,23 @@ Either way:
 - **Straight to the library** (default) puts new photos on the wall and files them by event right away. **To Review first** sends them to the Review screen.
 - Files are copied in and the originals are never touched. Anything already in Chhobighor is skipped, whatever its name. Laptop imports aren't held to the guests' file-size limit.
 
+## A camera that sends photos over Wi‑Fi (FTP)
+
+Many cameras (Canon, Nikon, Sony, Fujifilm, with built-in Wi‑Fi or a transmitter) and some photographers' phone apps can send every photo by FTP as soon as it's taken. Chhobighor can receive them, so the photographer's shots reach the TV a second or two later.
+
+1. In **Settings**, card 9, tick **Receive photos from a camera over Wi‑Fi** and **Save settings**. A password is made up for you (or type your own: 6 to 32 characters, no spaces).
+2. Choose who the photos are shown as from (for example "Photographer"), their event, and whether they go **straight to the library and TV** or **to Review first**. A photo the camera sends into a folder named after an event ("Haldi") goes to that event.
+3. Join the camera to the same Wi‑Fi as the guests. In its FTP settings enter what the Settings card shows: the server address, port **2121**, **passive mode on**, the user name and password, plain FTP (no encryption), and any folder.
+4. Take a photo. The card counts what has arrived.
+
+Set the camera to send JPEGs: RAW files are received but left out. A transfer cut off by a Wi‑Fi drop is thrown away and the camera sends it again; a photo sent twice is kept once. The receiver only takes files: nothing can be listed, downloaded or deleted over it, and five wrong passwords lock that address out for 10 minutes. It is off unless you switch it on.
+
+If the camera can't connect, allow the FTP ports in Windows Firewall (admin Command Prompt, once):
+
+```
+netsh advfirewall firewall add rule name="Chhobighor camera" dir=in action=allow protocol=TCP localport=2121-2141
+```
+
 ## After the event: the Library
 
 **Library** (from the top bar) shows everything approved, grouped into **moments**: photos from the same event taken within `moment_gap_minutes` (default 45) of each other. Switch to **Guests** to see who sent what.

@@ -13,15 +13,19 @@ Python standard library only: no pip installs, works offline.
 import argparse
 import datetime as dt
 import hashlib
+import hmac
 import html
 import ipaddress
 import json
 import mimetypes
 import operator
 import os
+import posixpath
 import re
+import secrets
 import shutil
 import socket
+import socketserver
 import struct
 import subprocess
 import sys
@@ -69,6 +73,13 @@ DEFAULT_CONFIG = {
     "event_date": "",              # optional, YYYY-MM-DD: shown on the guest gallery
     "gallery_theme": "ivory",      # the guest gallery's look: ivory, light or dark
     "album_target": 0,             # how many photos the album holds; the Library counts ★ picks against it (0 = none)
+    "ftp_enabled": False,          # receive photos from a camera over Wi-Fi (FTP)
+    "ftp_port": 2121,
+    "ftp_user": "camera",
+    "ftp_password": "",            # made up when the receiver is first switched on
+    "ftp_from": "",                # shown as the sender, e.g. the photographer's name
+    "ftp_event": "",               # event for photos not in a folder named after one
+    "ftp_dest": "approved",        # approved (straight to the wall) or review
 }
 
 INDEX_FORMAT = 1
@@ -89,11 +100,13 @@ INT_RANGES = {
     "max_file_mb": (10, 4096), "wall_photo_seconds": (3, 60), "wall_video_max_seconds": (5, 600),
     "moment_gap_minutes": (5, 480), "gallery_zip_max_mb": (50, 4096), "wall_collage_every": (0, 50),
     "music_volume": (0, 100), "video_volume": (0, 100), "album_target": (0, 1000),
+    "ftp_port": (1025, 65535),
 }
-BOOLS = ("wall_captions", "wall_sound", "music_shuffle")
+BOOLS = ("wall_captions", "wall_sound", "music_shuffle", "ftp_enabled")
+FTP_TEXT = ("ftp_user", "ftp_password", "ftp_from", "ftp_event", "ftp_dest")
 FOLDER_KEYS = ("backup_folder", "music_folder")  # checked (and created if missing) when saved
 EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame", "guest_language",
-            "event_date", "gallery_theme") + FOLDER_KEYS + BOOLS + tuple(INT_RANGES)
+            "event_date", "gallery_theme") + FOLDER_KEYS + BOOLS + tuple(INT_RANGES) + FTP_TEXT
 
 
 def validate_config(body):
@@ -158,6 +171,26 @@ def validate_config(body):
         if body["guest_language"] not in LANGUAGES:
             errors.append("Guest page language must be one of: %s." % ", ".join(LANGUAGES))
         clean["guest_language"] = body["guest_language"]
+    if "ftp_user" in body:
+        v = body["ftp_user"]
+        if not isinstance(v, str) or not FTP_USER_RE.match(v):
+            errors.append("Camera user name: 1 to 32 letters, digits, dots, dashes or underscores.")
+        clean["ftp_user"] = v
+    if "ftp_password" in body:
+        v = body["ftp_password"]
+        if not isinstance(v, str) or (v and not FTP_PASSWORD_RE.match(v)):
+            errors.append("Camera password: 6 to 32 letters, digits or symbols, no spaces (or empty to make one up).")
+        clean["ftp_password"] = v
+    for key, label in (("ftp_from", "Camera photos' sender"), ("ftp_event", "Camera photos' event")):
+        if key in body:
+            v = body[key].strip() if isinstance(body[key], str) else None
+            if v is None or len(v) > 40:
+                errors.append("%s: up to 40 characters." % label)
+            clean[key] = v or ""
+    if "ftp_dest" in body:
+        if body["ftp_dest"] not in ("approved", "review"):
+            errors.append("Camera photos go to approved or review.")
+        clean["ftp_dest"] = body["ftp_dest"]
     for key in FOLDER_KEYS:  # checked further (created, writable) when saved
         if key in body:
             v = body[key]
@@ -1159,6 +1192,437 @@ class FolderImport:
         finally:
             with self.lock:
                 st.update(running=False, now="", phase="finished", finished_at=now_iso(), waiting=0)
+
+
+# ---------------------------------------------------------------- camera FTP receiver
+
+FTP_PASV_PORTS = range(2122, 2142)  # passive data ports: open them with the control port in a firewall
+FTP_LOGIN_TRIES = 5                 # wrong passwords from one address before it is locked out ...
+FTP_LOCK_SECONDS = 600              # ... for this long
+FTP_SESSIONS_MAX = 8
+FTP_IDLE_SECONDS = 900              # a camera may keep its connection open between photos
+FTP_DATA_SECONDS = 60               # a data connection silent this long is a dropped transfer
+FTP_HELD_MAX = 2                    # files with a name the app doesn't take, kept for a rename
+FTP_USER_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+FTP_PASSWORD_RE = re.compile(r"^[\x21-\x7e]{6,32}$")
+
+
+def new_ftp_password():
+    """Easy to type on a camera's on-screen keyboard: no look-alike letters."""
+    return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
+
+
+class _FtpServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"  # on Windows it would let another program share the port
+
+
+class FtpReceiver:
+    """A small FTP server for cameras that send each photo over Wi-Fi as it is taken
+    (and photographers' apps that do the same). Only uploads: nothing can be
+    listed, read or deleted. A file is added to the app (straight into the
+    library, or to Review) as soon as its transfer ends cleanly; a cut-off
+    transfer is thrown away, and the camera sends it again. Files with a name the
+    app doesn't take (RAW, a temporary name) are kept until the session ends, in
+    case the camera renames them. Off unless Settings turns it on."""
+
+    def __init__(self, app):
+        self.app = app
+        self.lock = threading.Lock()
+        self.server = None
+        self.want = None        # the port asked for (0 in tests: any free port)
+        self.port = None        # the port actually listened on
+        self.error = ""
+        self.sessions = set()
+        self.fails = {}         # address -> times of wrong passwords
+        self.stats = {"added": 0, "duplicates": 0, "skipped": 0, "failed": 0,
+                      "last_at": "", "last_name": "", "last_from": ""}
+
+    def apply(self):
+        """Start, stop or move the receiver to match the config."""
+        cfg = self.app["config"]
+        want = int(cfg.get("ftp_port", 2121)) if cfg.get("ftp_enabled") and cfg.get("ftp_password") else None
+        with self.lock:
+            if want is not None and self.server and self.want == want:
+                return
+        self.stop()
+        if want is None:
+            with self.lock:
+                self.error = ""
+            return
+        try:
+            srv = _FtpServer(("0.0.0.0", want), _FtpSession)
+        except OSError as err:
+            with self.lock:
+                self.want, self.error = want, "Port %d is busy or not allowed (%s)." % (want, err.strerror or err)
+            return
+        srv.receiver = self
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        with self.lock:
+            self.server, self.want, self.port, self.error = srv, want, srv.server_address[1], ""
+
+    def stop(self):
+        with self.lock:
+            srv, self.server, self.port = self.server, None, None
+            sessions = list(self.sessions)
+        if srv:
+            srv.shutdown()
+            srv.server_close()
+        for sess in sessions:
+            sess.hang_up()
+
+    def snapshot(self):
+        with self.lock:
+            out = dict(self.stats, running=bool(self.server), port=self.port, error=self.error,
+                       clients=sorted({s.client_address[0] for s in self.sessions}))
+        return out
+
+    def join(self, sess):
+        with self.lock:
+            if len(self.sessions) >= FTP_SESSIONS_MAX:
+                return False
+            self.sessions.add(sess)
+            return True
+
+    def leave(self, sess):
+        with self.lock:
+            self.sessions.discard(sess)
+
+    def locked_out(self, ip):
+        now = time.time()
+        with self.lock:
+            times = [t for t in self.fails.get(ip, []) if now - t < FTP_LOCK_SECONDS]
+            if times:
+                self.fails[ip] = times
+            else:
+                self.fails.pop(ip, None)
+            return len(times) >= FTP_LOGIN_TRIES
+
+    def wrong_password(self, ip):
+        with self.lock:
+            self.fails.setdefault(ip, []).append(time.time())
+
+    def count(self, what, name="", ip=""):
+        with self.lock:
+            self.stats[what] += 1
+            if what in ("added", "duplicates"):
+                self.stats.update(last_at=now_iso(), last_name=name, last_from=ip)
+
+
+class _FtpSession(socketserver.StreamRequestHandler):
+    """One camera's control connection. The commands cameras use to send files are
+    answered; anything that would read, list or delete is not offered."""
+
+    def setup(self):
+        super().setup()
+        self.rc = self.server.receiver
+        self.ip = self.client_address[0]
+        self.user, self.authed, self.cwd = None, False, "/"
+        self.pasv, self.active = None, None
+        self.held = {}      # virtual path -> (part, sha256, size, seconds), oldest first
+        self.sizes = {}     # virtual path -> size received, for SIZE
+        self.rename_from = None
+
+    def hang_up(self):
+        try:
+            self.request.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def reply(self, code, text):
+        self.wfile.write(("%d %s\r\n" % (code, text)).encode("utf-8"))
+
+    def handle(self):
+        if self.rc.locked_out(self.ip):
+            return self.reply(421, "Too many wrong passwords. Try again in a few minutes.")
+        if not self.rc.join(self):
+            return self.reply(421, "Too many connections.")
+        try:
+            self.request.settimeout(FTP_IDLE_SECONDS)
+            self.reply(220, "Chhobighor ready for photos.")
+            while True:
+                line = self.rfile.readline(4097)
+                if not line:
+                    break
+                if len(line) > 4096:
+                    self.reply(500, "Line too long.")
+                    break
+                text = line.decode("utf-8", "replace").strip("\r\n\x00")
+                cmd, _, arg = text.partition(" ")
+                if not self.command(cmd.upper(), arg.strip()):
+                    break
+        except OSError:
+            pass  # the camera went away (or the receiver was switched off)
+        finally:
+            self.close_data()
+            for part, _sha, _size, _took in self.held.values():
+                self.drop(part)
+                self.rc.count("skipped")
+            self.held.clear()
+            self.rc.leave(self)
+
+    def path(self, arg):
+        """A path on the camera's side, made absolute against the current folder."""
+        p = posixpath.normpath(posixpath.join(self.cwd, arg.replace("\\", "/")))
+        return "/" + p.lstrip("/") if p != "/" else "/"
+
+    @staticmethod
+    def drop(part):
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+
+    def command(self, cmd, arg):
+        if cmd == "QUIT":
+            self.reply(221, "Goodbye.")
+            return False
+        if cmd == "USER":
+            self.user, self.authed = arg, False
+            self.reply(331, "Password, please.")
+        elif cmd == "PASS":
+            cfg = self.rc.app["config"]
+            if self.user is None:
+                self.reply(503, "Send USER first.")
+            elif hmac.compare_digest(self.user.encode("utf-8"), str(cfg.get("ftp_user", "")).encode("utf-8")) \
+                    & hmac.compare_digest(arg.encode("utf-8"), str(cfg.get("ftp_password", "")).encode("utf-8")) \
+                    and cfg.get("ftp_password"):
+                self.authed = True
+                self.reply(230, "Logged in. Send your photos.")
+            else:
+                self.rc.wrong_password(self.ip)
+                if self.rc.locked_out(self.ip):
+                    self.reply(421, "Too many wrong passwords. Try again in a few minutes.")
+                    return False
+                self.reply(530, "Wrong user name or password.")
+        elif cmd == "NOOP":
+            self.reply(200, "OK.")
+        elif cmd == "SYST":
+            self.reply(215, "UNIX Type: L8")
+        elif cmd == "FEAT":
+            self.wfile.write(b"211-Features:\r\n UTF8\r\n SIZE\r\n PASV\r\n EPSV\r\n211 End\r\n")
+        elif cmd == "OPTS":
+            self.reply(200 if arg.upper().startswith("UTF8") else 501, "OK." if arg.upper().startswith("UTF8") else "Option not offered.")
+        elif cmd in ("AUTH", "PBSZ", "PROT", "CCC"):
+            self.reply(502, "Encryption (FTPS) isn't offered: use plain FTP.")
+        elif cmd in ("CLNT", "HELP", "STAT"):
+            self.reply(211 if cmd == "STAT" else 214 if cmd == "HELP" else 200, "Chhobighor receives photos.")
+        elif not self.authed:
+            self.reply(530, "Log in first.")
+        else:
+            self.logged_in(cmd, arg)
+        return True
+
+    def logged_in(self, cmd, arg):
+        if cmd in ("PWD", "XPWD"):
+            self.reply(257, '"%s" is the current folder.' % self.cwd.replace('"', '""'))
+        elif cmd in ("CWD", "XCWD"):
+            self.cwd = self.path(arg or "/")
+            self.reply(250, "OK.")
+        elif cmd in ("CDUP", "XCUP"):
+            self.cwd = self.path("..")
+            self.reply(250, "OK.")
+        elif cmd in ("MKD", "XMKD"):  # folders are only names here (an event, say); nothing is made
+            self.reply(257, '"%s" created.' % self.path(arg).replace('"', '""'))
+        elif cmd == "TYPE":
+            ok = arg.upper()[:1] in ("A", "I", "L")
+            self.reply(200 if ok else 504, "Type set." if ok else "Type not offered.")
+        elif cmd in ("MODE", "STRU"):
+            ok = arg.upper() in ("S", "F")
+            self.reply(200 if ok else 504, "OK." if ok else "Not offered.")
+        elif cmd == "ALLO":
+            self.reply(202, "No need.")
+        elif cmd == "REST":
+            if arg == "0":
+                self.reply(350, "Starting from the beginning.")
+            else:
+                self.reply(504, "Resuming isn't offered: send the whole file again.")
+        elif cmd == "PASV":
+            try:
+                host, port = self.listen()
+            except OSError:
+                return self.reply(425, "Couldn't open a data port.")
+            self.reply(227, "Entering Passive Mode (%s,%d,%d)." % (host.replace(".", ","), port >> 8, port & 255))
+        elif cmd == "EPSV":
+            if arg.upper() == "ALL":
+                return self.reply(200, "OK.")
+            try:
+                _host, port = self.listen()
+            except OSError:
+                return self.reply(425, "Couldn't open a data port.")
+            self.reply(229, "Entering Extended Passive Mode (|||%d|)." % port)
+        elif cmd in ("PORT", "EPRT"):
+            self.close_data()
+            try:
+                if cmd == "PORT":
+                    n = [int(x) for x in arg.split(",")]
+                    host, port = ".".join(str(x) for x in n[:4]), n[4] * 256 + n[5]
+                else:
+                    _, _proto, host, port, _ = arg.split(arg[0])
+                    port = int(port)
+            except (ValueError, IndexError):
+                return self.reply(501, "Can't read that address.")
+            if host != self.ip or not 0 < port < 65536:  # only back to the camera itself
+                return self.reply(504, "Data connections go back to the camera only.")
+            self.active = (host, port)
+            self.reply(200, "OK.")
+        elif cmd == "STOR":
+            self.stor(self.path(arg))
+        elif cmd in ("LIST", "NLST", "MLSD"):
+            conn = self.data_or_reply()
+            if conn:
+                conn.close()  # nothing to list: the app only receives
+                self.reply(226, "Nothing to list.")
+        elif cmd == "SIZE":
+            p = self.path(arg)
+            if p in self.sizes:
+                self.reply(213, str(self.sizes[p]))
+            else:
+                self.reply(550, "No such file.")
+        elif cmd == "RNFR":
+            p = self.path(arg)
+            self.rename_from = p if p in self.held or p in self.sizes else None
+            self.reply(350 if self.rename_from else 550, "Ready for the new name." if self.rename_from else "No such file.")
+        elif cmd == "RNTO":
+            old, self.rename_from = self.rename_from, None
+            new = self.path(arg)
+            if old is None:
+                return self.reply(503, "Send RNFR first.")
+            if old in self.held:
+                part, sha, size, took = self.held.pop(old)
+                self.sizes[new] = self.sizes.pop(old, size)
+                return self.keep(part, new, sha, size, took, done=250)
+            self.sizes[new] = self.sizes.pop(old)
+            self.reply(250, "Renamed.")
+        elif cmd == "DELE":
+            p = self.path(arg)
+            if p in self.held:
+                self.drop(self.held.pop(p)[0])
+                self.sizes.pop(p, None)
+                self.reply(250, "Deleted.")
+            else:
+                self.reply(550, "Nothing here can be deleted.")
+        elif cmd == "ABOR":
+            self.close_data()
+            self.reply(226, "Nothing to abort.")
+        else:
+            self.reply(502, "Not offered: this receiver only takes photos and videos.")
+
+    # -- data connections
+    def listen(self):
+        self.close_data()
+        host = self.request.getsockname()[0]
+        for port in list(FTP_PASV_PORTS) + [0]:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            if os.name != "nt":
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind((host, port))
+                sock.listen(1)
+            except OSError:
+                sock.close()
+                continue
+            self.pasv = sock
+            return host, sock.getsockname()[1]
+        raise OSError("no data port")
+
+    def close_data(self):
+        if self.pasv:
+            self.pasv.close()
+        self.pasv, self.active = None, None
+
+    def data_or_reply(self):
+        """The data connection the camera asked for (PASV or PORT), or None after replying."""
+        try:
+            if self.pasv:
+                self.pasv.settimeout(FTP_DATA_SECONDS)
+                conn, addr = self.pasv.accept()
+                if addr[0] != self.ip:
+                    conn.close()
+                    raise OSError("data connection from another address")
+            elif self.active:
+                conn = socket.create_connection(self.active, timeout=FTP_DATA_SECONDS)
+            else:
+                self.reply(425, "Use PASV or PORT first.")
+                return None
+        except OSError:
+            self.close_data()
+            self.reply(425, "Couldn't open the data connection.")
+            return None
+        self.close_data()
+        conn.settimeout(FTP_DATA_SECONDS)
+        self.reply(150, "Ready.")
+        return conn
+
+    def stor(self, path):
+        name = posixpath.basename(path)
+        if not name:
+            return self.reply(501, "Give the file a name.")
+        conn = self.data_or_reply()
+        if not conn:
+            return
+        store = self.rc.app["store"]
+        part = os.path.join(store.incoming, "ftp-%s.part" % secrets.token_hex(8))
+        started, h, total = time.time(), hashlib.sha256(), 0
+        try:
+            store.ensure_dirs()
+            fh = open(part, "wb")
+        except OSError:
+            conn.close()
+            self.rc.count("failed")
+            return self.reply(451, "The laptop couldn't save the file.")
+        problem = None
+        with conn, fh:
+            while True:
+                try:
+                    block = conn.recv(MEDIA_BLOCK)
+                except OSError:  # reset or timed out: a cut-off transfer
+                    problem = (426, "The transfer was cut off. Send the file again.")
+                    break
+                if not block:
+                    break
+                total += len(block)
+                if total > IMPORT_MAX:
+                    problem = (552, "That file is too big.")
+                    break
+                try:
+                    fh.write(block)
+                except OSError as err:
+                    problem = (452, "The laptop's drive is full." if err.errno == 28 else "The laptop couldn't save the file.")
+                    break
+                h.update(block)
+        if problem:
+            self.drop(part)
+            self.rc.count("failed")
+            return self.reply(*problem)
+        self.sizes[path] = total
+        self.keep(part, path, h.hexdigest(), total, time.time() - started)
+
+    def keep(self, part, path, sha, size, took, done=226):
+        """Add a received file to the app, or hold it if its name isn't a photo or video yet."""
+        name = posixpath.basename(path)
+        if name.startswith(".") or os.path.splitext(name)[1].lower() not in ALLOWED_EXT:
+            if path in self.held:
+                self.drop(self.held.pop(path)[0])
+            self.held[path] = (part, sha, size, took)
+            while len(self.held) > FTP_HELD_MAX:  # RAW files the camera never renames
+                self.drop(self.held.pop(next(iter(self.held)))[0])
+                self.rc.count("skipped")
+            return self.reply(done, "Received.")
+        cfg = self.rc.app["config"]
+        info = {"name": name, "guest": cfg.get("ftp_from", ""), "note": "", "ua": "",
+                "event": event_for(path.lstrip("/"), cfg.get("events") or [], cfg.get("ftp_event", "")),
+                "import": True, "dest": cfg.get("ftp_dest", "approved"),
+                "source": "ftp", "device": "Camera over Wi-Fi (FTP)"}
+        try:
+            res = self.rc.app["store"]._add(part, sha, size, info, took)
+        except OSError as err:
+            self.drop(part)
+            self.rc.count("failed")
+            return self.reply(452 if err.errno == 28 else 451,
+                              "The laptop's drive is full." if err.errno == 28 else "The laptop couldn't save the file.")
+        self.rc.count("added" if res["status"] == "done" else "duplicates", name, self.ip)
+        self.reply(done, "Saved." if res["status"] == "done" else "Already here.")
 
 
 def resume_watch(app):
@@ -2420,10 +2884,10 @@ class Store:
                 "received_at": received,
                 "seconds": round(took, 2),
                 "mb_per_s": round(total / 1048576 / took, 2),
-                "device": ("Watch folder on the laptop" if info.get("watch") else "Imported on the laptop")
-                          if info.get("import") else device_from_ua(info["ua"]),
+                "device": info.get("device") or (("Watch folder on the laptop" if info.get("watch") else "Imported on the laptop")
+                                                 if info.get("import") else device_from_ua(info["ua"])),
                 "user_agent": info["ua"],
-                "source": ("watch" if info.get("watch") else "import") if info.get("import") else "guest",
+                "source": info.get("source") or (("watch" if info.get("watch") else "import") if info.get("import") else "guest"),
                 "status": status,
             }
             if status == "approved":
@@ -2981,6 +3445,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not song:
                     return self.send_json(404, {"error": "Not found"})
                 return self.send_media(song, cache=False)
+            if path == "/api/ftp":
+                body = self.app["ftp"].snapshot()
+                body["addresses"] = local_ipv4s()
+                body["passive_ports"] = [FTP_PASV_PORTS[0], FTP_PASV_PORTS[-1]]
+                return self.send_json(200, body)
             if path == "/api/import/status":
                 body = self.app["importer"].snapshot()
                 if parse_qs(url.query).get("places") == ["1"]:
@@ -3146,12 +3615,18 @@ class Handler(BaseHTTPRequestHandler):
                 problem = music_folder_problem(clean["music_folder"])
                 if problem:
                     errors = ["Music folder: " + problem]
+            if not errors and clean.get("ftp_port") in (self.app["port"], self.app["config"].get("port"), 80):
+                errors = ["Camera port: choose another number; %d is in use by the app." % clean["ftp_port"]]
             if errors:
                 return self.send_json(400, {"error": " ".join(errors), "errors": errors})
+            if clean.get("ftp_enabled", self.app["config"].get("ftp_enabled"))                     and not clean.get("ftp_password", self.app["config"].get("ftp_password")):
+                clean["ftp_password"] = new_ftp_password()  # switched on without one: make one up
             try:
                 saved = save_config(self.app, clean)
             except OSError as err:
                 return self.send_json(500, {"error": "Couldn't save config.json: %s" % err})
+            if any(k.startswith("ftp_") for k in clean):
+                self.app["ftp"].apply()
             return self.send_json(200, {"config": saved, "first_run": False})
         if path == "/api/data-folder" and self.is_laptop():
             body = self.read_json()
@@ -3437,8 +3912,10 @@ def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=
     app["drives"] = lambda: list_drives(app["store"].root)  # follows a switch of data folder
     app["importer"] = FolderImport(app)
     app["pick_folder"] = pick_folder  # tests replace this: it opens a window on the laptop
+    app["ftp"] = FtpReceiver(app)
     Handler.app = app
     resume_watch(app)
+    app["ftp"].apply()
     last_err = None
     for p in range(port, port + 6):
         try:
@@ -3503,6 +3980,11 @@ def main(argv=None):
     watching = app["importer"].snapshot()
     if watching.get("running") and watching.get("watch"):
         print("  Watching:        %s (from last time; stop it on the Import screen)" % watching["folder"])
+    ftp = app["ftp"].snapshot()
+    if ftp["running"]:
+        print("  Camera FTP:      port %d, user %s (details in Settings)" % (ftp["port"], cfg["ftp_user"]))
+    elif ftp["error"]:
+        print("  Camera FTP:      not running. " + ftp["error"])
     if app["port80"] != "ok" and not args.no_port80:
         print("  Auto-open:       off (%s)" % app["port80"])
     left_on = hosts_block_ip(read_hosts()) if os.name == "nt" else None
