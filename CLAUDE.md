@@ -38,7 +38,8 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 - **Python standard library only.** Nothing to pip install, so the app runs on a borrowed laptop with no internet. Do not add third-party dependencies to `chhobighor.py`. PyInstaller is used only by the optional build script.
 - **Fully offline.** Web pages must not load anything from a CDN or Google Fonts. Vendor code is copied into `web/vendor/` (currently `qrcode.js`, MIT, Kazuhiko Arase).
 - **Phones are untrusted.** A guest may reach only:
-  - the send page, `/welcome`, `/api/info`, `/api/upload`, `/api/upload/status`, `POST /api/welcome`, `/i18n.js`, and the vendor and favicon files;
+  - the send page, `/welcome`, `/api/info`, `/api/upload`, `/api/upload/status`, `POST /api/welcome`, `/i18n.js`, `/device.js`, and the vendor and favicon files;
+  - "My photos": `/mine`, `/api/mine` and `/mine/<sha>/thumb`, which only ever answer with the asking phone's own items (see My photos below);
   - the gallery: `/gallery`, `/api/gallery`, `/g/<sha>[/thumb]`, `/g/zip` and `/g/cover.jpg`. Every gallery route re-checks `Store.gallery_visible()` against the current mode (the cover: `Store.cover()`).
 
   Everything else is laptop-only. Guests never get notes, devices, user agents, paths or non-approved items.
@@ -66,7 +67,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
     - `_review/` (top level only) holds new uploads, named `YYYYMMDD-HHMMSS_<guest>_<safe original name>`.
     - `library/<event>/` holds approved items. `folder_name()` turns the guest-supplied event into a safe folder name (`Unsorted` if empty).
     - `_rejected/` holds rejected items.
-  - Sidecar fields: guest, event, note, size, sha256, received_at, `taken_at`, `taken_source`, seconds, mb_per_s, device, user_agent, status, plus `favourite` and `approved_at`/`rejected_at`/`review_at` after moves, and for measured photos `sharp`, `dhash`, `colors` (see Smart review).
+  - Sidecar fields: guest, event, note, size, sha256, received_at, `taken_at`, `taken_source`, seconds, mb_per_s, device, user_agent, status, plus `favourite` and `approved_at`/`rejected_at`/`review_at` after moves, and for measured photos `sharp`, `dhash`, `colors` (see Smart review), and `owners` (SHA-256 of the sending phones' ids, see My photos).
   - **Capture time.** `best_taken_at()` picks the first available source, recorded in `taken_source`:
     1. `capture_time()`: JPEG EXIF DateTimeOriginal via `jpeg_taken_at`/`_exif_datetime`, or MP4/MOV `moov/mvhd` creation_time via `mp4_taken_at`, converted UTC → local (`file`);
     2. a timestamped file name, `name_time()` (`name`);
@@ -88,6 +89,11 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - Previews are stored in `<data>/.thumbs/<sha>.jpg`; `Store.thumbs` is the set of shas that have one, and `public()` exposes `thumb`.
   - Laptop pages use `/thumb/<sha>`, guests `/g/<sha>/thumb`.
   - A timeout (`TIMEOUT`, 20 s: a busy or background tab) is **not** reported as failed. The lease just runs out and the item is retried. Only real decode errors are reported.
+- **My photos** (1.3).
+  - **The phone's id.** `web/device.js` (loaded by `guest.html` and `mine.html`) makes a random 144-bit id once, keeps it in `localStorage` (`chg-device`), mirrors it in the cookie `chg_dev` (so `<img>` requests carry it) and sets `window.CHG_DEVICE`.
+  - **Recording it.** `guest.html` sends it as `X-Guest-Token`. `Handler.device_owner()` reads that header, else the cookie (`DEVICE_RE`), and returns its SHA-256. `_add()` stores `owners: [hash]`; laptop imports get none. A duplicate from another phone is added by `Store.add_owner()` (at most `OWNERS_MAX`).
+  - **Reading it.** `GET /api/mine` returns `Store.mine(owner)`: `id, kind, ext, state (waiting|wall|hidden), thumb, event, received_at`, plus `counts`. `GET /mine/<sha>/thumb` (`MINE_RE`, `no-store`) needs ownership and a preview. **There is no route to an original.** No id means an empty list.
+  - **Pages.** `mine.html` (`/mine`, guest and laptop) shows pills and a grid with a state label on each tile, polling every 15 s. `guest.html` shows the `#mineCard` summary once `/api/mine` has items, and `#mineLink` after sending.
 - **Smart review** (1.2). While a photo is on the canvas, `thumbs.js` `measure()` also measures it at 512 px (long edge):
   - **`sharp`:** the Laplacian variance of the 4 sharpest cells of an 8×8 grid, so a sharp face on a soft background isn't blurry.
   - **`dhash`:** a 64-bit dHash, 16 hex digits.

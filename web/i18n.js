@@ -93,7 +93,18 @@
       card_send: "Send",
       card_send_text: "Pick your photos and videos. They go at full quality and appear on the big screen once the couple’s team has checked them.",
       card_tip: "Phone says “no internet”? That’s fine: stay connected.",
-      card_noapp: "No app · no internet needed"
+      card_noapp: "No app · no internet needed",
+      // "My photos" (/mine)
+      mine_title: "My photos",
+      mine_wall_one: "1 on the big screen",
+      mine_wall_other: "{n} on the big screen",
+      mine_waiting_one: "1 waiting for the couple",
+      mine_waiting_other: "{n} waiting for the couple",
+      mine_hidden_one: "1 not shown",
+      mine_hidden_other: "{n} not shown",
+      st_wall: "On the big screen",
+      st_waiting: "Waiting",
+      st_hidden: "Not shown"
     },
 
     bn: {
@@ -206,7 +217,24 @@
       card_send: "পাঠান",
       card_send_text: "আপনার ছবি আর ভিডিও বেছে নিন। পুরো কোয়ালিটিতে চলে যাবে, আর বর-কনের লোকজন দেখে নেওয়ার পর বড় পর্দায় আসবে।",
       card_tip: "ফোন বলছে “ইন্টারনেট নেই”? কোনো অসুবিধা নেই: যুক্ত থাকুন।",
-      card_noapp: "কোনো অ্যাপ লাগবে না · ইন্টারনেট লাগবে না"
+      card_noapp: "কোনো অ্যাপ লাগবে না · ইন্টারনেট লাগবে না",
+      // "My photos" (/mine)
+      mine_title: "আমার ছবি",
+      mine_lead: "এই ফোন থেকে যা পাঠিয়েছেন, আর সেগুলো বড় পর্দায় উঠেছে কিনা।",
+      mine_wall_one: "1টি বড় পর্দায়",
+      mine_wall_other: "{n}টি বড় পর্দায়",
+      mine_waiting_one: "1টি বর-কনের দেখার অপেক্ষায়",
+      mine_waiting_other: "{n}টি বর-কনের দেখার অপেক্ষায়",
+      mine_hidden_one: "1টি দেখানো হচ্ছে না",
+      mine_hidden_other: "{n}টি দেখানো হচ্ছে না",
+      st_wall: "বড় পর্দায়",
+      st_waiting: "অপেক্ষায়",
+      st_hidden: "দেখানো হচ্ছে না",
+      mine_hidden_note: "বর-কনে সব ছবিই রেখে দিচ্ছেন, তবে সবগুলো পর্দায় যায় না।",
+      mine_empty_title: "এই ফোন থেকে এখনও কিছু আসেনি",
+      mine_empty_text: "এই ফোন থেকে পাঠানো ছবি এখানে দেখা যাবে, সঙ্গে সেগুলো বড় পর্দায় উঠল কিনা।",
+      mine_private: "এই তালিকা শুধু এই ফোনেই দেখা যায়।",
+      see_mine: "আপনার কোন ছবি পর্দায় উঠল দেখুন"
     },
 
     hi: {
@@ -319,7 +347,24 @@
       card_send: "भेजें",
       card_send_text: "अपनी फ़ोटो और वीडियो चुनें। वे पूरी क्वालिटी में जाएँगी और दूल्हा-दुल्हन की टीम के देखने के बाद बड़ी स्क्रीन पर आएँगी।",
       card_tip: "फ़ोन “इंटरनेट नहीं” दिखाए? कोई बात नहीं: जुड़े रहें।",
-      card_noapp: "कोई ऐप नहीं · इंटरनेट की ज़रूरत नहीं"
+      card_noapp: "कोई ऐप नहीं · इंटरनेट की ज़रूरत नहीं",
+      // "My photos" (/mine)
+      mine_title: "मेरी फ़ोटो",
+      mine_lead: "इस फ़ोन से आपने जो भेजा, और वह बड़ी स्क्रीन पर है या नहीं।",
+      mine_wall_one: "1 बड़ी स्क्रीन पर",
+      mine_wall_other: "{n} बड़ी स्क्रीन पर",
+      mine_waiting_one: "1 दूल्हा-दुल्हन के देखने के इंतज़ार में",
+      mine_waiting_other: "{n} दूल्हा-दुल्हन के देखने के इंतज़ार में",
+      mine_hidden_one: "1 नहीं दिखाई जा रही",
+      mine_hidden_other: "{n} नहीं दिखाई जा रहीं",
+      st_wall: "बड़ी स्क्रीन पर",
+      st_waiting: "इंतज़ार में",
+      st_hidden: "नहीं दिखाई जा रही",
+      mine_hidden_note: "दूल्हा-दुल्हन हर फ़ोटो रखते हैं, पर सभी स्क्रीन पर नहीं जातीं।",
+      mine_empty_title: "इस फ़ोन से अभी कुछ नहीं आया",
+      mine_empty_text: "इस फ़ोन से भेजी गई फ़ोटो यहाँ दिखेंगी, साथ में यह भी कि वे बड़ी स्क्रीन पर हैं या नहीं।",
+      mine_private: "यह सूची सिर्फ़ इसी फ़ोन पर दिखती है।",
+      see_mine: "देखें आपकी कौन-सी फ़ोटो स्क्रीन पर हैं"
     }
   };
 

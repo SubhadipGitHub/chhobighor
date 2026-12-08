@@ -58,6 +58,10 @@
   .close{margin-left:auto;width:44px;height:44px;border-radius:12px;border:none;background:transparent;font-size:22px;color:var(--text)}
   button:focus-visible,a:focus-visible,.pick:focus-within{outline:2px dashed var(--sindoor);outline-offset:3px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .mine{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 16px;margin-bottom:14px;border-radius:16px;background:#fff;border:2px solid var(--line);color:var(--text);text-decoration:none}
+  .mine b{font-size:16px}
+  .mine span{flex:1;font-size:14px;color:var(--muted)}
+  .mine i{font-style:normal;font-size:22px;color:var(--sindoor)}
 </style>
 </head>
 <body>
@@ -74,6 +78,7 @@
 <div class="bar" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
 
 <main>
+  <a class="mine" id="mineCard" href="/mine" hidden><b data-i18n="mine_title">My photos</b><span id="mineSum"></span><i aria-hidden="true">›</i></a>
   <section id="s1" class="show" aria-labelledby="h1">
     <h2 class="serif" id="h1" data-i18n="who">Who’s sending?</h2>
     <p class="lead" data-i18n="who_lead">So the couple knows who took it.</p>
@@ -106,6 +111,7 @@
     <div id="list" style="display:flex;flex-direction:column;gap:10px"></div>
     <div id="result"></div>
     <button class="primary" type="button" id="more" hidden data-i18n="send_more">Send more</button>
+    <a class="ghost" id="mineLink" href="/mine" hidden style="align-items:center;justify-content:center;text-decoration:none;text-align:center" data-i18n="see_mine">See which of your photos are on the screen</a>
     <a class="ghost" id="galleryLink" href="/gallery" hidden style="align-items:center;justify-content:center;text-decoration:none" data-i18n="see_gallery">See the wedding gallery</a>
     <button class="ghost" type="button" id="retry" hidden data-i18n="try_again">Try again</button>
   </section>
@@ -121,6 +127,7 @@
 </div>
 
 <script src="/i18n.js"></script>
+<script src="/device.js"></script>
 <script>
 (function () {
   "use strict";
@@ -150,10 +157,24 @@
     if (WEBVIEW) I18N.html($("wvNote"), "wv_note", { addr: location.host });
     if (state.galleryBtn) state.galleryBtn.textContent = t("gallery_btn");
     renderPhase();
+    mineSummary();
+  }
+  // "My photos": shown once this phone has sent something, with where its photos are.
+  function mineSummary() {
+    var c = state.mine;
+    $("mineCard").hidden = !c || !(c.wall + c.waiting + c.hidden);
+    if ($("mineCard").hidden) return;
+    $("mineSum").textContent = [c.wall ? I18N.n("mine_wall", c.wall) : "", c.waiting ? I18N.n("mine_waiting", c.waiting) : ""]
+      .filter(Boolean).join(" · ") || I18N.n("mine_hidden", c.hidden);
+  }
+  function loadMine() {
+    return fetch("/api/mine", { cache: "no-store" }).then(function (r) { return r.json(); })
+      .then(function (j) { state.mine = j.counts; mineSummary(); }).catch(function () {});
   }
   I18N.mount($("langs"));
   I18N.onChange(paint);
   paint();
+  loadMine();
 
   // Remember the guest between visits on this phone.
   try { $("guest").value = localStorage.getItem("chg-guest") || ""; } catch (e) {}
@@ -252,6 +273,7 @@
         "X-File-Name": encodeURIComponent(f.name || "photo"),
         "X-File-Type": f.type || "",
         "X-File-Modified": String(f.lastModified || ""),
+        "X-Guest-Token": window.CHG_DEVICE || "",
         "X-Guest-Name": encodeURIComponent($("guest").value.trim()),
         "X-Guest-Event": encodeURIComponent(state.event),
         "X-Guest-Note": encodeURIComponent($("note").value.trim())
@@ -325,6 +347,7 @@
   function run() {
     $("retry").hidden = true; $("more").hidden = true; $("result").innerHTML = "";
     $("galleryLink").hidden = true; $("galleryLink").style.display = "";
+    $("mineLink").hidden = true; $("mineLink").style.display = "";
     state.phase = { kind: "sending" }; renderPhase();
     var pending = state.queue.filter(function (q) { return !q.done; });
     var chain = Promise.resolve();
@@ -335,6 +358,8 @@
                       name: $("guest").value.trim(), bad: bad.length, reason: bad.length ? bad[0].reason : "" };
       renderPhase();
       $("more").hidden = false;
+      $("mineLink").hidden = false; $("mineLink").style.display = "flex";
+      loadMine();
       if (state.gallery) { $("galleryLink").hidden = false; $("galleryLink").style.display = "flex"; }
     }).catch(function (err) {
       state.phase = { kind: "paused", fatal: !!(err && err.fatal), message: err && err.message };

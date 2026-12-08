@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121730">
+<title>My photos · Chhobighor</title>
+<style>
+  :root{--ink:#121730;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#C4402B;--shell:#F7F1E6;--text:#141A33;--muted:#4A4F66;--line:#D9CFBE;--ok:#2F8F57}
+  [hidden]{display:none!important}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--shell);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;-webkit-text-size-adjust:100%}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{background:var(--ink);color:var(--shell);padding:18px 16px 16px}
+  .brand{display:flex;align-items:center;gap:8px}
+  .brand b{font-family:Georgia,serif;font-size:18px;font-weight:600}
+  .send{margin-left:auto;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.35);color:var(--shell);font-weight:600;font-size:14px;text-decoration:none;display:inline-flex;align-items:center}
+  h1{margin:10px 0 0;font-size:26px;line-height:1.15;font-weight:600}
+  .sub{margin:4px 0 0;font-size:14px;color:#E9E2D4}
+  main{max-width:900px;margin:0 auto;padding:14px 12px 40px;display:flex;flex-direction:column;gap:12px}
+  .sum{display:flex;flex-wrap:wrap;gap:8px}
+  .pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;background:#fff;border:2px solid var(--line);font-size:14px;font-weight:600}
+  .pill i{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .wall i{background:var(--ok)} .waiting i{background:var(--marigold)} .hidden i{background:#9A9EB5}
+  .note{margin:0;font-size:14px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  @media (min-width:600px){.grid{grid-template-columns:repeat(4,1fr)}}
+  .tile{position:relative;aspect-ratio:1/1;border-radius:8px;overflow:hidden;background:#E3D9C7}
+  .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .tile .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--muted)}
+  .tile .st{position:absolute;left:4px;right:4px;bottom:4px;padding:3px 6px;border-radius:6px;font-size:11.5px;font-weight:700;line-height:1.25;text-align:center;background:rgba(18,23,48,.82);color:#fff}
+  .tile.wall .st{background:rgba(47,143,87,.92)}
+  .tile.waiting .st{background:rgba(242,169,59,.95);color:var(--ink)}
+  .tile.hidden{opacity:.7}
+  .empty{padding:22px 18px;border-radius:16px;background:#fff;text-align:center;color:var(--muted)}
+  .empty b{display:block;color:var(--text);font-size:18px;margin-bottom:4px}
+  .empty a{display:inline-flex;margin-top:12px;min-height:48px;align-items:center;padding:0 18px;border-radius:14px;background:var(--ink);color:var(--shell);font-weight:700;text-decoration:none}
+  .private{font-size:13px;color:var(--muted);text-align:center;margin:8px 0 0}
+  a:focus-visible,button:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+    <a class="send" href="/" data-i18n="send_photos">Send photos</a>
+  </div>
+  <h1 class="serif" data-i18n="mine_title">My photos</h1>
+  <p class="sub" data-i18n="mine_lead">What you sent from this phone, and whether it’s on the big screen.</p>
+  <div class="chg-langs" id="langs"></div>
+</header>
+
+<main>
+  <div class="sum" id="sum" aria-live="polite"></div>
+  <p class="note" id="hiddenNote" hidden data-i18n="mine_hidden_note">The couple keeps every photo, but not all of them go on the screen.</p>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" hidden><b data-i18n="mine_empty_title">Nothing from this phone yet</b><span data-i18n="mine_empty_text">Photos you send from this phone show up here, with whether they’re on the big screen.</span><br><a href="/" data-i18n="send_photos">Send photos</a></div>
+  <p class="private" data-i18n="mine_private">Only this phone can see this list.</p>
+</main>
+
+<script src="/i18n.js"></script>
+<script src="/device.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var t = I18N.t;
+  var state = { items: [], counts: null, couple: "", sig: "" };
+
+  function paint() {
+    document.title = t("mine_title") + " · " + (state.couple || "Chhobighor");
+    var c = state.counts, sum = $("sum");
+    sum.innerHTML = "";
+    if (c) {
+      [["wall", "mine_wall"], ["waiting", "mine_waiting"], ["hidden", "mine_hidden"]].forEach(function (k) {
+        if (!c[k[0]]) return;
+        var p = document.createElement("span"); p.className = "pill " + k[0];
+        p.appendChild(document.createElement("i"));
+        p.appendChild(document.createTextNode(I18N.n(k[1], c[k[0]])));
+        sum.appendChild(p);
+      });
+      $("hiddenNote").hidden = !c.hidden;
+      $("empty").hidden = state.items.length > 0;
+    }
+    var grid = $("grid"); grid.innerHTML = "";
+    state.items.forEach(function (it) {
+      var tile = document.createElement("div"); tile.className = "tile " + it.state;
+      var label = t({ wall: "st_wall", waiting: "st_waiting", hidden: "st_hidden" }[it.state]);
+      tile.setAttribute("role", "img");
+      tile.setAttribute("aria-label", t(it.kind === "video" ? "thumb_video" : "thumb_photo") + ": " + label);
+      if (it.thumb) {
+        var img = document.createElement("img"); img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+        img.src = "/mine/" + it.id + "/thumb";
+        tile.appendChild(img);
+      } else {
+        // No preview yet (the laptop makes them): a label, not the full-size photo, to spare the Wi-Fi.
+        var ph = document.createElement("span"); ph.className = "ph"; ph.textContent = t(it.kind === "video" ? "thumb_video" : "thumb_photo");
+        tile.appendChild(ph);
+      }
+      var st = document.createElement("span"); st.className = "st"; st.textContent = label;
+      tile.appendChild(st);
+      grid.appendChild(tile);
+    });
+  }
+
+  function load() {
+    fetch("/api/mine", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      state.couple = j.couple || "";
+      var sig = JSON.stringify(j.items.map(function (i) { return [i.id, i.state, i.thumb]; }));
+      if (sig === state.sig && state.counts) return;
+      state.sig = sig; state.items = j.items; state.counts = j.counts;
+      paint();
+    }).catch(function () {});
+  }
+
+  I18N.mount($("langs"));
+  I18N.onChange(paint);
+  fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) { I18N.setDefault(info.language); }).catch(function () {});
+  load();
+  setInterval(function () { if (!document.hidden) load(); }, 15000);
+})();
+</script>
+</body>
+</html>

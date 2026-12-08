@@ -215,6 +215,12 @@ MEDIA_RE = re.compile(r"^/media/([0-9a-f]{64})$")
 THUMB_RE = re.compile(r"^/thumb/([0-9a-f]{64})$")
 QUALITY_RE = re.compile(r"^/api/quality/([0-9a-f]{64})$")
 THUMB_POST_RE = re.compile(r"^/api/thumbs/([0-9a-f]{64})(/failed)?$")
+MINE_RE = re.compile(r"^/mine/([0-9a-f]{64})/thumb$")
+# "My photos": each phone keeps a random id (web/device.js: localStorage, mirrored in
+# this cookie so <img> requests carry it). Sidecars keep only its SHA-256 ("owners").
+DEVICE_COOKIE = "chg_dev"
+DEVICE_RE = re.compile(r"^[A-Za-z0-9_-]{22,64}$")
+OWNERS_MAX = 8             # phones that sent the same photo (a forwarded picture)
 GALLERY_RE = re.compile(r"^/g/([0-9a-f]{64})(/thumb)?$")
 MUSIC_RE = re.compile(r"^/music/([0-9a-f]{16})$")
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
@@ -225,12 +231,13 @@ WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)
 STATUSES = ("review", "approved", "rejected")
 
 # Pages a guest's phone may load. Anything else is laptop-only.
-GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.html", "/welcome": "welcome.html"}
+GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.html", "/welcome": "welcome.html",
+               "/mine": "mine.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
                 "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html",
-                "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
-VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
+                "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/mine": "mine.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
+VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/device.js": "device.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 
 # ---------------------------------------------------------------- helpers
@@ -1863,6 +1870,47 @@ class Store:
                 self.thumb_failed.add(sha)
             self.thumb_leases.pop(sha, None)
 
+    # -- "My photos": what one phone sent (owner = SHA-256 of its device id)
+    def add_owner(self, sha, owner):
+        """Another phone sent a photo we already have: it is theirs to see too."""
+        with self.lock:
+            it = self.items.get(sha)
+            if not it or owner in it["meta"].get("owners", []):
+                return
+            owners = (it["meta"].get("owners", []) + [owner])[-OWNERS_MAX:]
+            new = dict(it["meta"], owners=owners)
+            try:
+                write_json(it["path"] + ".json", new)
+            except OSError:
+                return
+            it["meta"], it["sig"] = new, file_sig(it["path"] + ".json")
+            self.changed()
+
+    def mine(self, owner):
+        """This phone's items, newest first, with a gentle state: waiting (for review),
+        wall (approved) or hidden (rejected). Nothing private beyond what they sent."""
+        states = {"review": "waiting", "approved": "wall", "rejected": "hidden"}
+        with self.lock:
+            out = []
+            for sha, it in self.items.items():
+                m = it["meta"]
+                if not owner or owner not in m.get("owners", []):
+                    continue
+                ext = os.path.splitext(it["path"])[1].lower()
+                out.append({"id": sha, "kind": "video" if ext in VIDEO_EXT else "photo", "ext": ext,
+                            "state": states.get(m["status"], "waiting"), "thumb": sha in self.thumbs,
+                            "event": m.get("event", ""), "received_at": m.get("received_at", "")})
+        out.sort(key=lambda p: (p["received_at"], p["id"]), reverse=True)
+        return out
+
+    def mine_thumb(self, owner, sha):
+        """The preview path if this phone sent this item and it has one, else None."""
+        with self.lock:
+            it = self.items.get(sha)
+            if owner and it and owner in it["meta"].get("owners", []) and sha in self.thumbs:
+                return self.thumb_path(sha)
+        return None
+
     # -- guest gallery
     def gallery_visible(self, it):
         mode = self.settings["guest_gallery"]
@@ -2107,6 +2155,8 @@ class Store:
                 os.remove(src)
             except OSError:
                 pass
+            if info.get("owner"):
+                self.add_owner(digest, info["owner"])
             return {"status": "duplicate", "id": digest}
         try:
             took = max(0.001, took)
@@ -2129,6 +2179,8 @@ class Store:
             }
             if status == "approved":
                 meta["approved_at"] = received
+            if info.get("owner"):
+                meta["owners"] = [info["owner"]]
             stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
             guest = safe_name(info["guest"] or "guest", 24).replace(" ", "-")
             base = "%s_%s_%s" % (stamp, guest, safe_name(info["name"]))
@@ -2578,6 +2630,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, dict(look, enabled=True, mode=mode, events=cfg["events"],
                                             items=store.gallery(), zip_max_mb=cfg["gallery_zip_max_mb"],
                                             cover=("/g/cover.jpg?v=" + cover[:12]) if cover else ""), etag=tag)
+        # -- "My photos": only ever the asking phone's own items
+        if path == "/api/mine":
+            owner = self.device_owner()
+            items = store.mine(owner)
+            counts = {k: sum(1 for i in items if i["state"] == k) for k in ("waiting", "wall", "hidden")}
+            return self.send_json(200, {"items": items, "counts": counts, "couple": cfg["couple"],
+                                        "known": bool(owner)})
+        m = MINE_RE.match(path)
+        if m:
+            found = store.mine_thumb(self.device_owner(), m.group(1))
+            if not found:
+                return self.send_json(404, {"error": "Not found"})
+            return self.send_media(found, cache=False)
         if path == "/g/cover.jpg":
             if not store.cover():
                 return self.send_json(404, {"error": "No cover"})
@@ -2957,6 +3022,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": False, "reason": str(err)})
         return self.send_json(404, {"error": "Not found"})
 
+    def device_owner(self):
+        """SHA-256 of this phone's device id (X-Guest-Token, else the chg_dev cookie), or ""."""
+        token = self.headers.get("X-Guest-Token", "")
+        if not DEVICE_RE.match(token):
+            token = ""
+            for part in self.headers.get("Cookie", "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == DEVICE_COOKIE and DEVICE_RE.match(v):
+                    token = v
+                    break
+        return hashlib.sha256(token.encode()).hexdigest() if token else ""
+
     def handle_upload(self):
         store = self.app["store"]
         uid = self.headers.get("X-Upload-Id", "")
@@ -3000,6 +3077,7 @@ class Handler(BaseHTTPRequestHandler):
             "ua": self.headers.get("User-Agent", "")[:300],
             "modified": self.headers.get("X-File-Modified", "")[:16],
             "import": imported,
+            "owner": "" if imported else self.device_owner(),
         }
         status, body = store.append(uid, offset, total, data, info)
         return self.send_json(status, body)

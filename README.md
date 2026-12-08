@@ -131,6 +131,11 @@ The **Guest gallery** card at the top of the Library opens a gallery that guests
 
 Guests can filter by event, open photos full size, swipe between them and **Save to phone**. They can also **Save all** photos of an event as one zip, up to `gallery_zip_max_mb` (default 500). Videos are saved one at a time. On iPhones, pressing and holding a photo, then tapping **Save to Photos**, works best. Guests never see the note they left for the couple, phone models, items waiting for review, or rejected items. Switching to Off closes it immediately.
 
+**My photos.** Every guest can see what they sent and where it stands, even with the gallery closed. After sending, the send page shows a **My photos** card ("2 on the big screen · 1 waiting"), and **My photos** lists them as **On the big screen**, **Waiting** or **Not shown**.
+- **What a phone can see:** only that phone's own photos, and only small previews. It never sees anyone else's, or a full-size original.
+- **How a phone is recognised:** by a random id it keeps (in the browser), so it works on the same phone and browser. A guest who switches from the Wi-Fi sign-in window to Chrome starts a new list there.
+- **Forwarded photos:** if two guests send the same picture, it appears in both lists.
+
 **Make it yours:**
 - **Cover photo:** in the Library, open a photo and click **Set as gallery cover**. It fills the top of the gallery, with your names and the date over it. The Guest gallery card shows it, with **Remove cover**. If you take that photo off the wall, the cover goes with it until you choose another.
 - **Date and look:** set the **Wedding date** in Settings → 1, and the **Gallery look** in Settings → 4: **Ivory** (cream page, night-blue top), **Light** (all white) or **Dark** (night blue).
@@ -239,6 +244,8 @@ web/library.html     library: moments, guests, favourites, album export, gallery
 web/gallery.html     the guests' gallery (phones, when opened)
 web/setup.html       first-run setup and Settings (laptop only)
 web/i18n.js          the guest pages' English, Bengali and Hindi text
+web/mine.html        My photos: what this phone sent, and whether it's on the screen
+web/device.js        this phone's own random id (for My photos)
 web/import.html      import photos and videos from the laptop (laptop only)
 web/welcome.html     the page phones open by themselves when they join (auto-open)
 web/thumbs.js        makes small previews in the laptop's browser

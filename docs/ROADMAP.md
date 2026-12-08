@@ -66,7 +66,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
 
 ## 1.3: guests get their photos
 
-8. **"My photos" per phone** (M)
+8. **"My photos" per phone** (M) — **done** (`feat/my-photos`)
    - `guest.html` makes a random 128-bit token, keeps it in `localStorage` as `chg-device`, and sends it as `X-Guest-Token`.
    - The sidecar keeps only `owner = sha256(token)`.
    - New guest routes *(new)*: `GET /api/mine` returns that phone's items with a gentle status: waiting, on the wall, or not shown. `GET /mine/<sha>` checks the owner, then streams the original.
