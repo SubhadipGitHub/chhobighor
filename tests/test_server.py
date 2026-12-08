@@ -92,13 +92,15 @@ class ServerTest(unittest.TestCase):
         return r.status, (json.loads(data) if "json" in ctype else data)
 
     def chunk(self, uid, offset, total, data, name="IMG_1.jpg", guest="Riya", ftype="", ua=ANDROID_UA,
-              event="Haldi", modified="", imported=False):
+              event="Haldi", modified="", imported=False, token=""):
         h = {"X-Upload-Id": uid, "X-Offset": str(offset), "X-File-Size": str(total),
              "X-File-Name": quote(name), "X-Guest-Name": quote(guest), "X-Guest-Event": quote(event),
              "X-Guest-Note": quote("Turmeric fight"), "User-Agent": ua,
              "Content-Type": "application/octet-stream", "X-File-Type": ftype, "X-File-Modified": modified}
         if imported:
             h["X-Import"] = "1"
+        if token:
+            h["X-Guest-Token"] = token
         return self.req("POST", "/api/upload", body=data, headers=h)
 
     def send_all(self, uid, blob, step=2 * 1024 * 1024, **kw):
@@ -559,6 +561,79 @@ class ServerTest(unittest.TestCase):
         todo, _ = self.store.thumbs_wanted(limit=100000)
         self.assertNotIn(heic, [i["id"] for i in todo])
         self.assertNotIn(sha, [i["id"] for i in todo if not i.get("measure")])  # (it may still be measured)
+
+    # -- "My photos" (1.3)
+    def test_my_photos_shows_only_this_phones_items(self):
+        a, b, c = "A" * 24, "b-" + "B" * 22, "C" * 30
+        mine = lambda tok=None, cookie=None: self.req("GET", "/api/mine", headers=(
+            {"X-Guest-Token": tok} if tok else {"Cookie": "other=1; chg_dev=%s" % cookie} if cookie else {}))[1]
+        self.as_guest()
+        pa = self.upload(name="from-a.jpg", token=a)
+        pb = self.upload(name="from-b.jpg", token=b)
+        self.upload(name="no-token.jpg")
+        self.upload(name="bad-token.jpg", token="short")
+        got = mine(a)
+        self.assertEqual([i["id"] for i in got["items"]], [pa])
+        self.assertEqual((got["items"][0]["state"], got["counts"]), ("waiting", {"waiting": 1, "wall": 0, "hidden": 0}))
+        self.assertEqual([i["id"] for i in mine(cookie=a)["items"]], [pa])  # the cookie works the same way
+        self.assertEqual([i["id"] for i in mine(b)["items"]], [pb])
+        self.assertEqual(mine(c)["items"], [])
+        self.assertEqual((mine()["items"], mine()["known"]), ([], False))
+        self.assertFalse({"note", "guest", "device", "user_agent", "url"} & set(got["items"][0]))  # nothing extra
+        with open(self.store.items[pa]["path"] + ".json", encoding="utf-8") as fh:
+            side = fh.read()
+        self.assertNotIn(a, side)  # only the hash is kept
+        self.assertEqual(json.loads(side)["owners"], [hashlib.sha256(a.encode()).hexdigest()])
+
+        app.Handler.is_laptop = REAL_IS_LAPTOP
+        self.move([pa], "approved")
+        self.as_guest()
+        self.assertEqual(mine(a)["items"][0]["state"], "wall")
+        app.Handler.is_laptop = REAL_IS_LAPTOP
+        self.move([pa], "rejected")
+        self.as_guest()
+        self.assertEqual((mine(a)["items"][0]["state"], mine(a)["counts"]["hidden"]), ("hidden", 1))
+
+    def test_my_photos_forwarded_photo_and_previews(self):
+        a, b, c = "F" * 24, "G" * 24, "H" * 24
+        blob = os.urandom(5000)
+        self.as_guest()
+        sha = self.upload(blob, name="forwarded.jpg", token=a)
+        res = self.send_all("fwd-second-1", blob, name="forwarded-again.jpg", token=b)
+        self.assertEqual(res["status"], "duplicate")
+        for tok in (a, b):  # sent by both phones: both see it
+            st, body = self.req("GET", "/api/mine", headers={"X-Guest-Token": tok})
+            self.assertEqual([i["id"] for i in body["items"]], [sha], tok)
+        self.assertEqual(len(self.store.items[sha]["meta"]["owners"]), 2)
+        self.send_all("fwd-third-1", blob, name="again.jpg", token=b)  # the same phone again: no change
+        self.assertEqual(len(self.store.items[sha]["meta"]["owners"]), 2)
+
+        thumb = lambda tok: self.raw("GET", "/mine/%s/thumb" % sha, headers={"Cookie": "chg_dev=" + tok} if tok else {})
+        self.assertEqual(thumb(a)[0], 404)  # no preview yet
+        app.Handler.is_laptop = REAL_IS_LAPTOP
+        jpeg = b"\xff\xd8" + os.urandom(2000) + b"\xff\xd9"
+        self.req("POST", "/api/thumbs/" + sha, body=jpeg, headers={"Content-Type": "image/jpeg"})
+        self.as_guest()
+        for tok in (a, b):
+            st, hdrs, data = thumb(tok)
+            self.assertEqual((st, data, hdrs["cache-control"]), (200, jpeg, "no-store"), tok)
+        self.assertEqual(thumb(c)[0], 404)     # someone else's phone
+        self.assertEqual(thumb(None)[0], 404)  # no id at all
+        self.assertEqual(self.req("GET", "/mine/%s" % sha)[0], 404)  # never the original
+
+    def test_my_photos_pages_and_laptop_imports(self):
+        self.as_guest()
+        st, body = self.req("GET", "/mine")
+        self.assertEqual(st, 200)
+        self.assertIn(b"<title>My photos", body)
+        self.assertIn(b'<script src="/device.js"></script>', body)
+        self.assertIn(b'<script src="/device.js"></script>', self.req("GET", "/")[1])
+        st, hdrs, js = self.raw("GET", "/device.js")
+        self.assertEqual((st, hdrs["content-type"]), (200, "text/javascript; charset=utf-8"))
+        app.Handler.is_laptop = REAL_IS_LAPTOP
+        self.assertIn(b"<title>My photos", self.req("GET", "/mine")[1])  # the laptop can open it too
+        sha = self.upload(name="imported.jpg", imported=True, token="I" * 24)  # the laptop's own import
+        self.assertNotIn("owners", self.store.items[sha]["meta"])
 
     # -- smart review (1.2)
     def test_preview_carries_measurements(self):
@@ -1843,7 +1918,7 @@ process.stdout.write(JSON.stringify(out));
 class PageScriptTest(unittest.TestCase):
     """The pages' JavaScript parses, and every language has every string."""
 
-    PAGES = ("guest.html", "welcome.html", "gallery.html", "print.html")
+    PAGES = ("guest.html", "welcome.html", "gallery.html", "print.html", "mine.html")
 
     @staticmethod
     def page(name):
