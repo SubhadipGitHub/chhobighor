@@ -1604,6 +1604,134 @@ class ServerTest(unittest.TestCase):
             self.store.add_file = real_add
             shutil.rmtree(src, ignore_errors=True)
 
+    # -- watch folder
+    def wait_watch(self, pred, timeout=10):
+        imp = self.app["importer"]
+        end = time.time() + timeout
+        while time.time() < end:
+            s = imp.snapshot()
+            if pred(s):
+                return s
+            time.sleep(0.02)
+        self.fail("watch never got there: %r" % imp.snapshot())
+
+    def look(self):
+        """Make the watch look at its folder once, and wait for that look to end."""
+        n = self.app["importer"].snapshot()["looks"]
+        self.app["importer"].nudge()
+        return self.wait_watch(lambda s: s["looks"] > n and s["phase"] == "watching")
+
+    def stop_watch(self):
+        imp = self.app["importer"]
+        if imp.running():
+            self.post("/api/import/stop", {})
+            self.wait_watch(lambda s: not s["running"])
+        imp.interval = imp.WATCH_SECONDS
+
+    def test_watch_folder_copies_new_files_once_they_stop_changing(self):
+        src = tempfile.mkdtemp(prefix="chg-tether-")
+        imp = self.app["importer"]
+        imp.interval = 3600  # the test says when to look
+        try:
+            old = jpeg_with_exif("2026:11:21 18:00:00")
+            with open(os.path.join(src, "DSC_0001.JPG"), "wb") as fh:
+                fh.write(old)
+            self.assertEqual(self.post("/api/import/start", {"folder": src, "watch": "yes"})[0], 400)
+            st, body = self.post("/api/import/start", {"folder": src, "from": "Studio Aalo", "event": "Bibaho",
+                                                       "dest": "approved", "watch": True})
+            self.assertEqual(st, 200, body)
+            self.assertTrue(body["watch"])
+            self.assertEqual(self.store.settings["watch"]["folder"], src)  # kept for a restart
+            with open(self.store.settings_path, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["watch"]["from"], "Studio Aalo")
+            # The first look only notes the file; the next one, finding it unchanged, copies it.
+            s = self.wait_watch(lambda s: s["looks"] >= 1 and s["phase"] == "watching")
+            self.assertEqual((s["added"], s["waiting"], s["running"]), (0, 1, True), s)
+            s = self.look()
+            self.assertEqual((s["added"], s["waiting"], s["files"]), (1, 0, 1), s)
+            meta = self.store.items[hashlib.sha256(old).hexdigest()]["meta"]
+            self.assertEqual((meta["source"], meta["device"], meta["guest"], meta["event"], meta["status"]),
+                             ("watch", "Watch folder on the laptop", "Studio Aalo", "Bibaho", "approved"))
+
+            # A file still being written waits until two looks find it the same.
+            new = jpeg_with_exif("2026:11:21 18:05:00") + os.urandom(5000)
+            path = os.path.join(src, "DSC_0002.JPG")
+            with open(path, "wb") as fh:
+                fh.write(new[:3000])
+            self.assertEqual((self.look()["waiting"], imp.snapshot()["added"]), (1, 1))
+            with open(path, "ab") as fh:
+                fh.write(new[3000:])
+            self.assertEqual((self.look()["waiting"], imp.snapshot()["added"]), (1, 1))  # it changed
+            s = self.look()
+            self.assertEqual((s["added"], s["waiting"]), (2, 0), s)
+            self.assertIn(hashlib.sha256(new).hexdigest(), self.store.items)  # the whole file
+            self.assertEqual(self.look()["files"], 2)  # nothing is looked at twice
+
+            # Already in the app: counted, not copied
+            shutil.copy(path, os.path.join(src, "copy.jpg"))
+            self.look()
+            s = self.look()
+            self.assertEqual((s["added"], s["duplicates"]), (2, 1), s)
+
+            # The card is pulled out, then put back with a new photo on it.
+            os.rename(src, src + "-away")
+            s = self.look()
+            self.assertTrue(s["missing"] and s["running"], s)
+            os.rename(src + "-away", src)
+            third = jpeg_with_exif("2026:11:21 18:09:00") + b"3"
+            with open(os.path.join(src, "DSC_0003.JPG"), "wb") as fh:
+                fh.write(third)
+            self.look()
+            s = self.look()
+            self.assertEqual((s["added"], s["missing"], s["failed"]), (3, False, 0), s)
+
+            # Stop: it is forgotten, so a restart doesn't bring it back.
+            self.stop_watch()
+            s = imp.snapshot()
+            self.assertEqual((s["running"], s["stopped"]), (False, True))
+            self.assertNotIn("watch", self.store.settings)
+            with open(self.store.settings_path, encoding="utf-8") as fh:
+                self.assertNotIn("watch", json.load(fh))
+        finally:
+            self.stop_watch()
+            shutil.rmtree(src, ignore_errors=True)
+            shutil.rmtree(src + "-away", ignore_errors=True)
+
+    def test_watch_folder_resumes_after_a_restart(self):
+        imp = self.app["importer"]
+        imp.interval = 3600
+        gone = os.path.join(tempfile.gettempdir(), "chg-not-plugged-in-%d" % os.getpid())
+        other = tempfile.mkdtemp(prefix="chg-settings-")
+        try:
+            # Saved settings are read back, and junk is ignored.
+            with open(os.path.join(other, "settings.json"), "w", encoding="utf-8") as fh:
+                json.dump({"watch": {"folder": gone, "from": "Studio", "event": "", "use_folders": True,
+                                     "dest": "review"}}, fh)
+            self.assertEqual(app.Store(other, 1024, autosave=False).settings["watch"]["from"], "Studio")
+            with open(os.path.join(other, "settings.json"), "w", encoding="utf-8") as fh:
+                json.dump({"watch": {"folder": gone, "dest": "wall"}}, fh)
+            self.assertNotIn("watch", app.Store(other, 1024, autosave=False).settings)
+
+            # A watch on a drive that isn't plugged in yet still resumes, and waits for it.
+            self.store.set_watch({"folder": gone, "from": "Studio", "event": "", "use_folders": True, "dest": "review"})
+            self.assertIsNone(app.resume_watch(self.app))
+            s = self.wait_watch(lambda s: s["looks"] >= 1)
+            self.assertEqual((s["running"], s["watch"], s["missing"], s["from"]), (True, True, True, "Studio"), s)
+            self.stop_watch()
+            self.assertNotIn("watch", self.store.settings)
+            self.assertIsNone(app.resume_watch(self.app))  # nothing to resume
+            self.assertFalse(imp.running())
+
+            # One that can't run any more (now inside the data folder) is dropped.
+            self.store.set_watch({"folder": self.store.library, "from": "", "event": "", "use_folders": True,
+                                  "dest": "review"})
+            self.assertIn("data folder", app.resume_watch(self.app))
+            self.assertNotIn("watch", self.store.settings)
+        finally:
+            self.stop_watch()
+            self.store.set_watch(None)
+            shutil.rmtree(other, ignore_errors=True)
+
     def test_pick_folder_uses_the_laptops_picker(self):
         real = self.app["pick_folder"]
         try:

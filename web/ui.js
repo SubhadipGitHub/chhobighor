@@ -4,7 +4,8 @@
  *   UI.toast(msg, {type, action, onAction, timeout})   type: "ok" (default), "err", "info"
  *   UI.busy(button, promise)        spinner + disabled until the promise settles
  *   UI.api(url[, body][, opts])     fetch JSON (POST when body given); errors become toasts
- *   UI.activity()                   started automatically: a pill while an import or backup runs
+ *   UI.activity()                   started automatically: a pill while an import or backup runs,
+ *                                   or a quiet one while a folder is watched
  */
 (function () {
   "use strict";
@@ -140,6 +141,7 @@
       document.body.appendChild(pill);
     }
     pill.href = href; pill.dataset.kind = kind;
+    pill.querySelector(".ui-spin").classList.toggle("away", kind === "watch" && pct < 0);
     pill.querySelector(".t").textContent = text;
     pill.querySelector(".bar i").style.width = Math.max(4, Math.min(100, pct)).toFixed(0) + "%";
   }
@@ -154,20 +156,28 @@
       fetch("/api/backup?state=1", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) { return j.state || {}; }).catch(function () { return {}; })
     ]).then(function (res) {
       var im = res[0] || {}, bk = res[1] || {}, running = false;
-      if (im.running && skip.indexOf("import") < 0) {
+      var idle = im.running && im.watch && im.phase === "watching";  // watching, nothing to copy right now
+      if (im.running && !idle && skip.indexOf("import") < 0) {
         running = true;
         var tot = im.files_total || 0;
-        showPill("import", im.phase === "scanning" ? "Import: finding photos… " + tot + " so far"
+        showPill("import", im.watch ? "Watch folder: copying " + im.files + " of " + tot
+          : im.phase === "scanning" ? "Import: finding photos… " + tot + " so far"
           : "Importing " + im.files + " of " + tot + (im.bytes_total ? " · " + fmtGB(im.bytes) + " of " + fmtGB(im.bytes_total) : ""),
           im.bytes_total ? im.bytes * 100 / im.bytes_total : tot ? im.files * 100 / tot : 0, "/import");
       } else if (bk.running && skip.indexOf("backup") < 0) {
         running = true;
         showPill("backup", "Backing up " + (bk.files || 0) + " of " + (bk.files_total || 0) + " · keep the drive in",
           bk.bytes_total ? bk.bytes * 100 / bk.bytes_total : 0, "/library#backup");
+      } else if (idle && skip.indexOf("import") < 0) {
+        showPill("watch", im.missing ? "Watch folder isn’t there (drive unplugged?)"
+          : "Watching folder · " + (im.added || 0) + " added" + (im.waiting ? " · " + im.waiting + " saving" : ""),
+          im.missing ? -1 : 100, "/import");
       } else hidePill();
       // A finish this page watched happen gets a toast.
       if (seen.import && !im.running && skip.indexOf("import") < 0) {
-        if (im.stopped) toast("Import stopped: " + im.added + " added. Start it again to carry on; nothing is copied twice.", { type: "info" });
+        if (im.watch && im.stopped) toast("Stopped watching the folder: " + im.added + " added.", { type: "info" });
+        else if (im.watch) toast("The watch folder stopped: " + ((im.errors || []).slice(-1)[0] || {}).error, { type: "err", action: "Details", onAction: function () { location.href = "/import"; } });
+        else if (im.stopped) toast("Import stopped: " + im.added + " added. Start it again to carry on; nothing is copied twice.", { type: "info" });
         else if (im.failed && !im.added) toast("Import finished with problems: " + im.failed + " couldn’t be copied.", { type: "err", action: "Details", onAction: function () { location.href = "/import"; } });
         else toast("Import finished: " + im.added + " added" + (im.duplicates ? ", " + im.duplicates + " already here" : "") + (im.failed ? ", " + im.failed + " failed" : "") + ".",
           { action: im.dest === "approved" ? "Library" : "Review", onAction: function () { location.href = im.dest === "approved" ? "/library" : "/review"; } });
