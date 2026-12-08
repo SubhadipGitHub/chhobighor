@@ -231,6 +231,8 @@
     <p id="expInfo"></p>
     <label for="expName" class="sel" style="margin-bottom:6px">Album name</label>
     <input type="text" id="expName" maxlength="60" required>
+    <label class="sel" style="margin-top:12px;align-items:flex-start"><input type="checkbox" id="expPerGuest">
+      <span><b style="color:var(--shell)">One folder per guest</b><br><span id="expGuests">Each guest’s photos in their own folder, ready to send them after the wedding.</span></span></label>
     <div class="row">
       <button class="btn" type="button" id="expCancel">Cancel</button>
       <button class="btn primary" type="submit" id="expGo">Export</button>
@@ -613,6 +615,10 @@
     var n = Object.keys(state.picked).length;
     $("expInfo").textContent = "Copies " + plural(n, "item") + " into a new folder under albums, in the order they were taken, with a page that opens them in any browser. The originals stay where they are.";
     $("expName").value = suggestName();
+    var who = {};
+    Object.keys(state.picked).forEach(function (id) { var it = state.cache[id]; if (it) who[(it.guest || "").trim().toLowerCase() || " "] = 1; });
+    var g = Object.keys(who).length;
+    $("expGuests").textContent = "Each guest’s photos in their own folder" + (g > 1 ? " (" + g + " guests here)" : "") + ", ready to send them after the wedding. Photos without a name go in “No name”.";
     $("exportDlg").showModal(); $("expName").select();
   });
   $("expCancel").addEventListener("click", function () { $("exportDlg").close(); });
@@ -620,9 +626,10 @@
     e.preventDefault();
     var name = $("expName").value.trim(); if (!name) return;
     $("expGo").textContent = "Exporting…";
-    UI.busy($("expGo"), post("/api/export", { ids: Object.keys(state.picked), name: name })).then(function (j) {
+    UI.busy($("expGo"), post("/api/export", { ids: Object.keys(state.picked), name: name, per_guest: $("expPerGuest").checked })).then(function (j) {
       $("exportDlg").close();
-      UI.toast("Exported " + plural(j.count, "item") + " to albums/" + j.name, { action: "Open folder", onAction: function () { openFolder({ which: "albums", album: j.name }); } });
+      UI.toast("Exported " + plural(j.count, "item") + (j.guests ? " into " + plural(j.guests, "guest folder") : "") + " in albums/" + j.name,
+               { action: "Open folder", onAction: function () { openFolder({ which: "albums", album: j.name }); } });
       state.picked = {}; return load(true);
     }).catch(function () { $("exportDlg").close(); })
       .then(function () { $("expGo").textContent = "Export"; });

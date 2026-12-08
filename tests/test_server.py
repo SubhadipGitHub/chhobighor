@@ -449,6 +449,39 @@ class ServerTest(unittest.TestCase):
         st, _ = self.post("/api/export", {"ids": ["0" * 64], "name": "x"})
         self.assertEqual(st, 400)
 
+    def test_export_one_album_per_guest(self):
+        def up(when, guest, i):
+            return self.upload(jpeg_with_exif(when), name="pg%d.jpg" % i, guest=guest)
+        riya = [up("2025:12:14 19:00:00", "Riya", 1), up("2025:12:14 18:00:00", "  riya ", 2)]  # same person
+        bang = up("2025:12:14 18:30:00", "Riya!", 3)          # a different name, the same folder name
+        arun = up("2025:12:14 20:00:00", "<b>Arun</b>", 4)
+        anon = up("2025:12:14 21:00:00", "", 5)
+        ids = riya + [bang, arun, anon]
+        self.assertEqual(self.post("/api/export", {"ids": ids, "name": "x", "per_guest": "yes"})[0], 400)
+        st, res = self.post("/api/export", {"ids": ids, "name": "Thank you", "per_guest": True})
+        self.assertEqual(st, 200, res)
+        self.assertEqual((res["count"], res["guests"]), (5, 4))
+        self.assertNotIn("folder", res)
+        folder = os.path.join(self.tmp, "albums", res["name"])
+        subs = sorted(d for d in os.listdir(folder) if os.path.isdir(os.path.join(folder, d)))
+        self.assertEqual(subs, ["No name", "Riya", "Riya-2", "b_Arun_b"])
+        riya_dir = os.path.join(folder, "Riya")
+        files = sorted(f for f in os.listdir(riya_dir) if f != "index.html")
+        self.assertEqual(len(files), 2)
+        with open(os.path.join(riya_dir, files[0]), "rb") as fh:  # taken order within the guest's folder
+            self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), riya[1])
+        self.assertTrue(os.path.exists(os.path.join(riya_dir, "index.html")))
+        with open(os.path.join(folder, "No name", "index.html"), encoding="utf-8") as fh:
+            self.assertNotIn("A guest", fh.read())
+        with open(os.path.join(folder, "index.html"), encoding="utf-8") as fh:
+            front = fh.read()
+        self.assertIn('href="Riya/index.html"', front)
+        self.assertIn('href="No%20name/index.html"', front)
+        self.assertIn("&lt;b&gt;Arun&lt;/b&gt;", front)
+        self.assertNotIn("<b>Arun</b>", front)
+        self.assertIn("4 guests", front)
+        self.assertIn(res["name"], self.store.albums())
+
     def test_folder_to_open_only_known_folders(self):
         s = self.store
         self.assertEqual(s.folder_to_open({}), s.review)

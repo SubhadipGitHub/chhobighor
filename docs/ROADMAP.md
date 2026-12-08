@@ -64,7 +64,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
    - a "Looks blurry" badge and filter;
    - "Similar (N)" stacks with **Keep sharpest, reject the rest**, which goes through `/api/items/move` so that Undo works.
 
-## 1.3: guests get their photos
+## 1.3: guests get their photos — **done**
 
 8. **"My photos" per phone** (M) — **done** (`feat/my-photos`)
    - `guest.html` makes a random 128-bit token, keeps it in `localStorage` as `chg-device`, and sends it as `X-Guest-Token`.
@@ -74,7 +74,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
 9. **Guest hearts** (M) — **done** (`feat/guest-hearts`); collages don't prefer loved photos yet
    - `POST /api/gallery/like {id}` *(new)*: one like per token per photo, rate-limited, stored in `<data>/likes.json`.
    - Library shows "♥ N from guests" and a "Most loved" sort, and collages can prefer loved photos.
-10. **One album per guest** (S). An export-dialog option reuses `Store.export()` to write `albums/<name>/<guest>/`, ready to send on WhatsApp after the event.
+10. **One album per guest** (S) — **done** (`feat/album-per-guest`). An export-dialog option reuses `Store.export()` to write `albums/<name>/<guest>/`, ready to send on WhatsApp after the event.
 
 ## 1.4: photographer feed
 
