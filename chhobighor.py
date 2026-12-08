@@ -1452,11 +1452,15 @@ figure a{{display:block;aspect-ratio:1/1;background:#242C52}}
 img,video{{width:100%;height:100%;object-fit:cover;display:block}}
 figcaption{{padding:8px 10px 10px;font-size:13px;color:#B9BCD6}} figcaption b{{color:#F7F1E6}}
 </style></head><body>
-<header><div class="k">{couple}</div><h1>{album}</h1><p class="sub">{count} photos and videos · open any one to see it full size</p></header>
+<header><div class="k">{couple}</div><h1>{album}</h1><p class="sub">{sub}</p></header>
 <main>
 {figures}
 </main></body></html>
 """
+
+
+def n_items(n):
+    return "1 photo or video" if n == 1 else "%d photos and videos" % n
 
 
 def write_album_index(folder, album, couple, entries):
@@ -1477,7 +1481,30 @@ def write_album_index(folder, album, couple, entries):
         figs.append('<figure><a href="%s">%s</a><figcaption>%s</figcaption></figure>'
                     % (href, media, " · ".join(bits)))
     page = ALBUM_PAGE.format(title=html.escape(album), album=html.escape(album), couple=html.escape(couple or ""),
-                             count=len(entries), figures="\n".join(figs))
+                             sub="%s · open any one to see it full size" % n_items(len(entries)),
+                             figures="\n".join(figs))
+    with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as fh:
+        fh.write(page)
+
+
+def write_guest_list(folder, album, couple, guests):
+    """The front page of a one-album-per-guest export: a card per guest, linking to
+    their folder's own index.html. `guests` is [(subfolder, name, entries)]."""
+    figs = []
+    for sub, name, entries in guests:
+        base = quote(sub) + "/"
+        cover = next((f for f, _ in entries if os.path.splitext(f)[1].lower() not in VIDEO_EXT), None)
+        if cover:
+            media = '<img src="%s" loading="lazy" alt="">' % html.escape(base + quote(cover), quote=True)
+        elif entries:
+            media = '<video src="%s" preload="metadata" muted playsinline></video>' % html.escape(base + quote(entries[0][0]), quote=True)
+        else:
+            media = ""
+        figs.append('<figure><a href="%s">%s</a><figcaption><b>%s</b> · %s</figcaption></figure>'
+                    % (html.escape(base + "index.html", quote=True), media, html.escape(name), n_items(len(entries))))
+    page = ALBUM_PAGE.format(title=html.escape(album), album=html.escape(album), couple=html.escape(couple or ""),
+                             sub="%s · open a name to see the photos they sent" % ("1 guest" if len(guests) == 1 else "%d guests" % len(guests)),
+                             figures="\n".join(figs))
     with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as fh:
         fh.write(page)
 
@@ -2118,9 +2145,14 @@ class Store:
             time.sleep(0)  # see move()
         return changed, missing, failed
 
-    def export(self, ids, name, couple=""):
+    def export(self, ids, name, couple="", per_guest=False):
         """Copy items into albums/<name>/ in the order they were taken, with an
-        index.html gallery that opens on any computer. Returns a summary or None."""
+        index.html gallery that opens on any computer. Returns a summary or None.
+
+        per_guest=True makes one folder per guest who sent them (names compared
+        ignoring case and spaces; "No name" for the rest), each with its own
+        numbered copies and index.html, and a front page listing the guests: ready
+        to send each guest their own photos after the wedding."""
         with self.lock:
             chosen = [(sha, dict(self.items[sha]["meta"])) for sha in dict.fromkeys(ids) if sha in self.items]
         if not chosen:
@@ -2136,6 +2168,43 @@ class Store:
                 break
             except FileExistsError:
                 n += 1
+        if not per_guest:
+            entries, total = self._copy_into(folder, chosen)
+            write_album_index(folder, os.path.basename(folder), couple, entries)
+            with self.lock:
+                self.changed()  # the Library lists albums
+            return {"name": os.path.basename(folder), "folder": folder, "count": len(entries), "bytes": total}
+        groups, spellings = {}, {}
+        for sha, meta in chosen:
+            label = " ".join((meta.get("guest") or "").split()) or "No name"
+            groups.setdefault(label.casefold(), []).append((sha, meta))
+            seen = spellings.setdefault(label.casefold(), {})
+            seen[label] = seen.get(label, 0) + 1
+        guests, total, used = [], 0, set()
+        for key in sorted(groups, key=lambda k: (k == "no name", k)):
+            items = groups[key]
+            # The spelling they used most ("Riya" over "riya" when it's a tie).
+            label = max(spellings[key].items(), key=lambda kv: (kv[1], kv[0] != kv[0].lower()))[0]
+            sub, n = folder_name(label, "No name"), 1
+            while (sub if n == 1 else "%s-%d" % (sub, n)).casefold() in used:
+                n += 1
+            sub = sub if n == 1 else "%s-%d" % (sub, n)
+            used.add(sub.casefold())
+            path = os.path.join(folder, sub)
+            os.mkdir(path)
+            entries, size = self._copy_into(path, items)
+            write_album_index(path, "%s · %s" % (label, os.path.basename(folder)), couple, entries)
+            guests.append((sub, label, entries))
+            total += size
+        write_guest_list(folder, os.path.basename(folder), couple, guests)
+        with self.lock:
+            self.changed()
+        return {"name": os.path.basename(folder), "folder": folder, "bytes": total,
+                "count": sum(len(g[2]) for g in guests), "guests": len(guests)}
+
+    def _copy_into(self, folder, chosen):
+        """Copy (sha, meta) pairs into `folder` as NNN_<taken>_<guest>.<ext>, in the
+        order given. Returns (entries, bytes)."""
         width = max(3, len(str(len(chosen))))
         entries, total = [], 0
         for i, (sha, meta) in enumerate(chosen, 1):
@@ -2153,10 +2222,7 @@ class Store:
                 total += os.path.getsize(os.path.join(folder, fname))
                 entries.append((fname, meta))
                 break
-        write_album_index(folder, os.path.basename(folder), couple, entries)
-        with self.lock:
-            self.changed()  # the Library lists albums
-        return {"name": os.path.basename(folder), "folder": folder, "count": len(entries), "bytes": total}
+        return entries, total
 
     def upload_lock(self, uid):
         with self.lock:
@@ -3062,10 +3128,12 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_json()
             ids = body.get("ids") if isinstance(body, dict) else None
             name = body.get("name") if isinstance(body, dict) else None
-            if not valid_ids(ids) or not ids or not isinstance(name, str) or len(name) > 60:
-                return self.send_json(400, {"error": "Need ids and an album name."})
+            per_guest = body.get("per_guest", False) if isinstance(body, dict) else False
+            if not valid_ids(ids) or not ids or not isinstance(name, str) or len(name) > 60 \
+                    or not isinstance(per_guest, bool):
+                return self.send_json(400, {"error": "Need ids and an album name (per_guest: true or false)."})
             try:
-                res = self.app["store"].export(ids, name, self.app["config"]["couple"])
+                res = self.app["store"].export(ids, name, self.app["config"]["couple"], per_guest=per_guest)
             except OSError as err:
                 return self.send_json(500, {"error": "Export failed: %s" % err})
             if not res:
