@@ -268,6 +268,9 @@ SELFIE_MAX = 3 * 1024 * 1024
 ALBUM_PLAN_MAX = 512 * 1024        # the album page's layout (album.json)
 SPREAD_MAX = 80 * 1024 * 1024      # one spread as a 300-dpi JPEG
 SPREADS_MAX = 500
+REEL_MAX = 4 * 1024 * 1024 * 1024  # a highlight reel the laptop browser recorded
+REEL_TYPES = {"video/mp4": ".mp4", "video/webm": ".webm"}
+REEL_SHAPES = ("16x9", "9x16")
 SPREAD_FILE_RE = re.compile(r"^spread-\d{3}\.jpg$")
 SELFIES_WAITING_MAX = 60    # the laptop's queue; a phone told "busy" tries again by itself
 SELFIE_MIN_FACE = 0.12      # the face must be at least this share of the selfie's width ...
@@ -297,7 +300,7 @@ GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.ht
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
                 "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/faces.js": "faces.js",
-                "/album": "album.html", "/layout.js": "layout.js", "/setup": "setup.html",
+                "/album": "album.html", "/layout.js": "layout.js", "/reel": "reel.html", "/setup": "setup.html",
                 "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/mine": "mine.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/device.js": "device.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
@@ -3055,6 +3058,37 @@ class Store:
         replace_retry(tmp, path)
         return True
 
+    def save_reel(self, name, shape, ext, rfile, length):
+        """Write a recorded reel to albums/<name>/<name> <shape><ext>, streaming it from
+        `rfile`; an earlier reel with the same name and shape is replaced. Returns
+        (album folder, file name), or None if the upload was cut short."""
+        sub = folder_name(name, "Highlights")
+        folder = os.path.join(self.root, "albums", sub)
+        os.makedirs(folder, exist_ok=True)
+        file = "%s %s%s" % (sub, shape, ext)
+        path = os.path.join(folder, file)
+        tmp = path + ".part"
+        left = length
+        try:
+            with open(tmp, "wb") as fh:
+                while left > 0:
+                    block = rfile.read(min(MEDIA_BLOCK, left))
+                    if not block:
+                        break
+                    fh.write(block)
+                    left -= len(block)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
+        if left:
+            os.remove(tmp)
+            return None
+        replace_retry(tmp, path)
+        return sub, file
+
     def folder_to_open(self, req):
         """Resolve {"which": review|library|albums, "album": name} to a folder that
         exists inside the data folder, or None. Never trusts a path from the page."""
@@ -3513,6 +3547,26 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def handle_reel(self):
+        """A highlight reel the laptop browser recorded (MP4 or WebM), saved into albums/."""
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        name, shape = self.header_text("X-Reel-Name").strip(), self.headers.get("X-Reel-Shape", "")
+        if ctype not in REEL_TYPES or not 0 < length <= REEL_MAX or shape not in REEL_SHAPES or not 1 <= len(name) <= 60:
+            self._close_after = True  # the body isn't read
+            return self.send_json(400, {"error": "Send the reel as MP4 or WebM with X-Reel-Name and X-Reel-Shape (16x9 or 9x16)."})
+        try:
+            saved = self.app["store"].save_reel(name, shape, REEL_TYPES[ctype], self.rfile, length)
+        except OSError as err:
+            self._close_after = True
+            return self.send_json(507 if err.errno == 28 else 500, {"error": "Couldn't save the reel: %s" % (err.strerror or err)})
+        if not saved:
+            return self.send_json(400, {"error": "The upload was cut short."})
+        return self.send_json(200, {"album": saved[0], "file": saved[1]})
 
     def handle_spread(self):
         """One album spread the laptop browser drew at 300 dpi (X-Album from spreads/start, X-Spread n)."""
@@ -4192,6 +4246,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(500, {"error": "Couldn't make the album folder: %s" % (err.strerror or err)})
         if path == "/api/album/spread" and self.is_laptop():
             return self.handle_spread()
+        if path == "/api/reel" and self.is_laptop():
+            return self.handle_reel()
         if path == "/api/faces/forget-all" and self.is_laptop():
             self.read_json()
             self.app["store"].faceidx.forget_all()

@@ -9,7 +9,7 @@ Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. 
 - the guest gallery with browser-made previews and zip download (stage 4);
 - first-run setup and Settings, wall frames and wall collages (stage 5);
 - after the stages: USB backup, configurable data/backup folders (0.10), then wall music and per-video sound, mute, a lazy-loading Library, background folder import and the shared laptop UI kit `web/ui.js`/`ui.css` (0.11);
-- roadmap 1.1–1.5 (`docs/ROADMAP.md`) and 2.0's album pages (`/album`).
+- roadmap 1.1–1.5 (`docs/ROADMAP.md`) and 2.0: album pages (`/album`) and the highlight reel (`/reel`).
 
 There is no PRD in the repo. The user approved this staged plan on 2026-11-27, one PR per stage, and all five stages are now built. Next is a real-device rehearsal; bump to 1.0.0 after it. For reference, the plan's final stage was:
 - Stage 5: collages, frames and a first-run setup wizard.
@@ -19,7 +19,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (117, about 30 s; PageScriptTest needs Node.js, else skipped)
+python -m unittest discover -s tests -v    # all tests (118, about 30 s; PageScriptTest needs Node.js, else skipped)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -255,6 +255,10 @@ Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Pr
   - **Plan** `{v, size, per, bg, name, spreads: [{pages: [[ids], [ids]], locked}]}`, saved (debounced) with `POST /api/album` to `<data>/album.json` (≤ `ALBUM_PLAN_MAX`) and read by `GET /api/album` (`{plan, couple, album_target}`). On load `sync()` drops ids no longer favourites and appends new ones as new spreads; **Lay out again** / a new photos-per-page (`flow()`) refills unlocked spreads in taken order around locked ones. Click two photos to swap them.
   - **Print**: swaps every `<img>` to `/media/<id>` first, then `window.print()`; `#pageSize` sets `@page{size: 2W cm H cm}` and each `.spread` gets `--pw`/`--ph`, one spread per page (checked with `Page.printToPDF`: 1700.88 × 850.08 pt for 30 × 30 cm).
   - **JPEGs**: `POST /api/album/spreads/start {name}` → `Store.spreads_start()` (folder `albums/<folder_name(name)>/spreads/`, old `spread-NNN.jpg` deleted) returns `album`; each spread is drawn at 300 dpi on a canvas from the originals and posted to `POST /api/album/spread` (`image/jpeg` ≤ `SPREAD_MAX`, `X-Album`, `X-Spread` 1–`SPREADS_MAX`; `Store.save_spread()` refuses an album that wasn't started → 404).
+- `reel.html` (`/reel`, laptop only; 2.0) draws a slideshow of the ★ favourite photos that have a preview (proof the browser can decode them) on a canvas (1920 × 1080 / 1280 × 720, or 9:16): title card, photos whole over a pre-blurred copy (`back`, drawn once per photo at ¼ size) growing 93 → 100 % of 92 % of the frame (never cropped), `FADE` crossfades, an ending card. Photos are decoded with `createImageBitmap` at frame size, three ahead, and closed after (`keep()`).
+  - **Sound**: the chosen `/api/music` song via Web Audio (`decodeAudioData`, looped, gain ramps in and out) into a `MediaStreamDestination` (and the speakers).
+  - **Recording**: `MediaRecorder` on `captureStream(0)` + `requestFrame()` after each drawn frame, first supported of `TYPES` (MP4 H.264/AAC, else WebM). In headless Edge the MP4 encoder takes ~5 s to start and drops frames until then (WebM doesn't), so while recording the still title is drawn until the recorder's first `dataavailable` (≤ 10 s) before the timeline and the song start. Real time: rAF stops in a hidden window.
+  - **Saving**: `POST /api/reel` (`video/mp4|webm` ≤ `REEL_MAX`, `X-Reel-Name`, `X-Reel-Shape` in `REEL_SHAPES`) → `Store.save_reel()` streams it to `albums/<folder_name(name)>/<name> <shape>.<ext>` via `.part`, replacing the same name and shape. Checked with ffprobe: H.264 + AAC, 60 frames a second throughout after the warm-up.
 - `print.html` (`/print`, laptop only: it prints the Wi-Fi password) makes printable table cards: **Poster** (1 per A4), **Cards** (2 A5 per A4, cut) and **Table tent** (2 A5 per A4, the top half rotated 180° so it reads upright when folded). Each card has the Wi-Fi QR and the guest-URL QR from `/api/net`, plus three steps. Text: the `card_*` strings in `i18n.js` through `I18N.tIn(lang, key)` (a card can show two languages), in the Settings `guest_language` by default, optionally with English underneath. Sizes are real mm/pt with `@page{size:A4;margin:0}`; on screen it's the same sheet with a shadow, and `.no-print` hides the controls. The page warns when `mode` isn't `laptop-hotspot`, because a router can give the laptop a new address on the day. Choices are kept in `localStorage` (`chg-print`). Linked from `check.html` and Settings card 4. Check layout changes with real PDFs (`Page.printToPDF` over DevTools), including a 60-character couple name and a 63-character password.
 - `check.html` is the network check / phone test page. It shows network mode and IPs, an arrivals table from `/api/review`, and buttons to open the hotspot settings and the folder.
 - Palette tokens are defined on `:root`: `--ink #121730`, `--dusk #242C52`, `--marigold #F2A93B`, `--sindoor #C4402B`, `--shell #F7F1E6`. Headings use a Georgia serif. Touch targets are at least 44 px. Keep this look when adding pages.
@@ -269,7 +273,7 @@ Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Pr
 The tests start a real server on port 18765 or higher with a temp data folder and drive it with `http.client`. To simulate a phone they monkeypatch `app.Handler.is_laptop` (via `as_guest()`), and `tearDown` restores it. Some tests assert exact page copy:
 - the guest page contains `Who’s sending?` (curly apostrophe);
 - `/check` contains `Phone test`;
-- `/` and `/review` contain `<title>Review`, `/wall` contains `<title>TV wall`, `/library` contains `<title>Library`, `/album` contains `<title>Album pages`, and `/gallery` contains `<title>Gallery`.
+- `/` and `/review` contain `<title>Review`, `/wall` contains `<title>TV wall`, `/library` contains `<title>Library`, `/album` contains `<title>Album pages`, `/reel` contains `<title>Highlight reel`, and `/gallery` contains `<title>Gallery`.
 
 Module-level builders `jpeg_with_exif()` and `mp4_with_creation()` make tiny media with known capture times. `chunk()`/`upload()` accept `event=` and `modified=`, and `post()` sends JSON.
 
