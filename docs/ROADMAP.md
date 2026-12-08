@@ -126,11 +126,11 @@ What changed from the plan below, after checking the model on its demo photos:
 
 ## 2.0: keepsakes after the event
 
-20. **Album spreads** (L)
+20. **Album spreads** (L) — **done** (`feat/album-spreads`). Each page is laid out on its own, so no photo crosses the fold; photos are never cropped (the wall's rule). Six page sizes, 1–4 photos per page, three backgrounds.
     - Move `packLayout()` from `wall.html` into a shared `web/layout.js`.
     - A laptop page, `/album` *(new)*, lays spreads out from the favourites, with swap and lock.
     - It prints through the browser (`@page` presets), or renders 300-dpi JPEGs into `albums/<name>/spreads/`.
-21. **Highlight reel** (L)
+21. **Highlight reel** (L) — **done** (`feat/highlight-reel`). Photos are shown whole (a slow zoom inside the frame instead of a Ken Burns crop). A reel per guest isn't done yet.
     - The laptop browser draws a Ken Burns slideshow on a canvas with the music track and records it with `MediaRecorder`: MP4 when `isTypeSupported('video/mp4')`, otherwise WebM.
     - It offers 16:9 for the TV and 9:16 for phones, and saves into `albums/`.
     - A reel for each guest can follow once 1.3 exists.

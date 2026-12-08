@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Highlight reel · Chhobighor</title>
+<link rel="stylesheet" href="/ui.css">
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B}
+  [hidden]{display:none!important}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
+  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
+  .btn[aria-current=page]{background:var(--dusk);border-color:var(--dusk)}
+  .btn[aria-pressed=true]{background:var(--dusk);border-color:var(--marigold);color:var(--marigold)}
+  .btn:disabled{opacity:.4;cursor:default}
+  .btn:focus-visible,select:focus-visible,input:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  main{max-width:1200px;margin:0 auto;padding:20px 20px 72px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:18px;align-items:start}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .top{grid-column:1/-1}
+  h1{margin:0;font-size:32px;font-weight:600;line-height:1.15}
+  .sub{margin:4px 0 0;color:var(--muted)}
+  .card{background:var(--card);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+  label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted);font-weight:600;flex:1;min-width:160px}
+  select,input[type=text]{min-height:40px;border-radius:10px;border:1px solid rgba(247,241,230,.2);background:var(--ink);color:var(--shell);padding:0 10px;font:15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;width:100%}
+  .help{margin:0;color:var(--muted);font-size:14px}
+  .state{color:var(--soft);font-size:14px}
+  .warn{color:#FFD7A0;font-size:14px;margin:0}
+  .stage{display:flex;justify-content:center;align-items:center;background:#000;border-radius:14px;overflow:hidden;padding:10px}
+  canvas{display:block;max-width:100%;max-height:70vh;background:#000}
+  .track{height:8px;border-radius:8px;background:var(--dusk);overflow:hidden}
+  .track i{display:block;height:100%;width:0;background:var(--marigold)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+  </div>
+  <nav aria-label="Laptop screens">
+    <a class="btn" href="/review" data-icon="check">Review</a>
+    <a class="btn" href="/library" data-icon="grid">Library</a>
+    <a class="btn" href="/album" data-icon="image">Album pages</a>
+    <a class="btn" href="/reel" aria-current="page" data-icon="tv">Highlight reel</a>
+  </nav>
+</header>
+
+<main>
+  <div class="top">
+    <h1 class="serif">Highlight reel</h1>
+    <p class="sub">A slideshow video of your ★ favourites with a song, made on this laptop. Photos are never cropped.</p>
+  </div>
+
+  <section class="card" aria-label="Reel settings">
+    <div class="row" role="group" aria-label="Shape">
+      <button class="btn" type="button" data-shape="16x9" aria-pressed="true">16:9 for the TV</button>
+      <button class="btn" type="button" data-shape="9x16" aria-pressed="false">9:16 for phones</button>
+    </div>
+    <div class="row">
+      <label class="f">Seconds per photo<select id="per"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+      <label class="f">Quality<select id="q"><option value="1080">1080p (sharper, bigger file)</option><option value="720">720p</option></select></label>
+    </div>
+    <label class="f">Song<select id="song"></select></label>
+    <p class="help" id="songHelp"></p>
+    <label class="f">Title<input type="text" id="title" maxlength="60"></label>
+    <label class="f">Under the title<input type="text" id="subtitle" maxlength="80"></label>
+    <label class="f">Last words<input type="text" id="ending" maxlength="80"></label>
+    <label class="f">File name<input type="text" id="name" maxlength="60"></label>
+    <div class="row">
+      <button class="btn" type="button" id="preview" data-icon="tv">Preview</button>
+      <button class="btn primary" type="button" id="record" data-icon="download">Record and save</button>
+      <button class="btn" type="button" id="stop" hidden data-icon="stop">Stop</button>
+    </div>
+    <div class="track" id="track" hidden><i id="bar"></i></div>
+    <span class="state" id="state" aria-live="polite">Loading…</span>
+    <p class="warn" id="keep" hidden>Recording runs in real time: keep this window in front, not minimised, until it’s done.</p>
+  </section>
+
+  <section class="stage" aria-label="Reel">
+    <canvas id="cv" width="1920" height="1080"></canvas>
+  </section>
+</main>
+
+<script src="/ui.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var TITLE = 3.5, END = 3.5, FADE = 0.8;   // seconds
+  var TYPES = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4",
+               "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  var st = { shape: "16x9", ids: [], cache: {}, running: null, tracks: [] };
+  var cv = $("cv"), g = cv.getContext("2d");
+
+  function msg(t) { $("state").textContent = t; }
+  function dims() {
+    var big = $("q").value === "720" ? 1280 : 1920, small = $("q").value === "720" ? 720 : 1080;
+    return st.shape === "16x9" ? { w: big, h: small } : { w: small, h: big };
+  }
+  function per() { return Number($("per").value); }
+  function total() { return TITLE + st.ids.length * per() + END; }
+  function fmt(sec) { sec = Math.round(sec); return (sec >= 60 ? Math.floor(sec / 60) + " min " : "") + (sec % 60) + " s"; }
+  function recType() {
+    if (!window.MediaRecorder || !cv.captureStream) return "";
+    for (var i = 0; i < TYPES.length; i++) if (MediaRecorder.isTypeSupported(TYPES[i])) return TYPES[i];
+    return "";
+  }
+  function summary() {
+    if (st.running) return;
+    if (!st.ids.length) { msg("No favourites yet: star photos in the Library (★) first."); return; }
+    var t = recType();
+    msg(st.ids.length + " photos · about " + fmt(total()) + (t ? " · saved as " + (t.indexOf("mp4") >= 0 ? "MP4" : "WebM") : " · this browser can’t record video: use Edge or Chrome"));
+    $("record").disabled = !t; $("preview").disabled = false;
+  }
+
+  // ---- photos: decoded a few ahead, at the frame's size, and let go after
+  function fitInto(w, h, W, H) { var k = Math.min(1, W / w, H / h); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }; }
+  function load(i) {
+    if (i < 0 || i >= st.ids.length || st.cache[i]) return st.cache[i] && st.cache[i].ready;
+    var d = dims(), slot = { bmp: null, back: null };
+    slot.ready = fetch("/media/" + st.ids[i]).then(function (r) { return r.blob(); })
+      .then(function (b) { return createImageBitmap(b, { imageOrientation: "from-image" }); })
+      .then(function (full) {
+        var s = fitInto(full.width, full.height, d.w, d.h);
+        return createImageBitmap(full, { resizeWidth: s.w, resizeHeight: s.h, resizeQuality: "high" }).then(function (bmp) { full.close(); return bmp; });
+      }).then(function (bmp) {
+        slot.bmp = bmp;
+        // The background: the same photo, filling the frame, blurred and dimmed (drawn once).
+        var back = document.createElement("canvas"); back.width = Math.round(d.w / 4); back.height = Math.round(d.h / 4);
+        var b = back.getContext("2d"), k = Math.max(back.width / bmp.width, back.height / bmp.height);
+        b.filter = "blur(10px) brightness(0.45)";
+        b.drawImage(bmp, (back.width - bmp.width * k) / 2, (back.height - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+        slot.back = back;
+      }).catch(function () {});
+    st.cache[i] = slot;
+    return slot.ready;
+  }
+  function keep(i) {
+    for (var j = i; j <= i + 2; j++) load(j);
+    Object.keys(st.cache).forEach(function (k) { if (k < i - 1) { var s = st.cache[k]; if (s.bmp) s.bmp.close(); delete st.cache[k]; } });
+  }
+  function dropAll() { Object.keys(st.cache).forEach(function (k) { if (st.cache[k].bmp) st.cache[k].bmp.close(); }); st.cache = {}; }
+
+  // ---- drawing one moment of the reel
+  function ease(u) { return u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u); }
+  // u (0..1) grows the words very slightly, so the card moves like the photos do.
+  function card(text, sub, u) {
+    var W = cv.width, H = cv.height, grad = g.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, "#1B2242"); grad.addColorStop(1, "#121730");
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    var base = Math.min(W, H) * (0.97 + 0.03 * ease(u || 0));
+    g.textAlign = "center"; g.textBaseline = "middle";
+    var size = base * 0.11;
+    g.font = "600 " + size + "px Georgia, 'Times New Roman', serif";
+    while (size > 12 && g.measureText(text).width > W * 0.86) { size *= 0.92; g.font = "600 " + size + "px Georgia, 'Times New Roman', serif"; }
+    var ty = H / 2 - (sub ? base * 0.05 : 0), ly = ty + size * 0.62;  // the gold line sits under the words
+    g.fillStyle = "#F7F1E6"; g.fillText(text, W / 2, ty);
+    g.strokeStyle = "#F2A93B"; g.lineWidth = Math.max(2, base * 0.004);
+    g.beginPath(); g.moveTo(W / 2 - base * 0.12, ly); g.lineTo(W / 2 + base * 0.12, ly); g.stroke();
+    if (sub) {
+      var s2 = base * 0.045; g.font = s2 + "px system-ui, 'Segoe UI', sans-serif";
+      while (s2 > 10 && g.measureText(sub).width > W * 0.86) { s2 *= 0.92; g.font = s2 + "px system-ui, 'Segoe UI', sans-serif"; }
+      g.fillStyle = "#E9E2D4"; g.fillText(sub, W / 2, ly + s2 * 1.4);
+    }
+  }
+  // A photo, whole, over its own blurred copy, slowly growing (never past the frame: no cropping).
+  function photo(i, u) {
+    var W = cv.width, H = cv.height, s = st.cache[i];
+    if (!s || !s.bmp) { g.fillStyle = "#121730"; g.fillRect(0, 0, W, H); return; }
+    g.drawImage(s.back, 0, 0, W, H);
+    var k = Math.min(W * 0.92 / s.bmp.width, H * 0.92 / s.bmp.height) * (0.93 + 0.07 * ease(u));
+    var w = s.bmp.width * k, h = s.bmp.height * k, dir = i % 2 ? 1 : -1;
+    var x = (W - w) / 2 + dir * (ease(u) - 0.5) * W * 0.02, y = (H - h) / 2;
+    g.save(); g.shadowColor = "rgba(0,0,0,.55)"; g.shadowBlur = Math.min(W, H) * 0.03;
+    g.drawImage(s.bmp, x, y, w, h); g.restore();
+  }
+  function segment(k, lt) {  // k = -1 title, 0..n-1 photos, n the end
+    var n = st.ids.length;
+    if (k < 0) card($("title").value.trim() || " ", $("subtitle").value.trim(), lt / TITLE);
+    else if (k >= n) card($("ending").value.trim() || " ", "", lt / END);
+    else photo(k, lt / per());
+  }
+  function frame(t) {
+    var n = st.ids.length, p = per(), k, lt;
+    if (t < TITLE) { k = -1; lt = t; }
+    else if (t < TITLE + n * p) { k = Math.floor((t - TITLE) / p); lt = t - TITLE - k * p; }
+    else { k = n; lt = t - TITLE - n * p; }
+    if (k >= 0 && k < n) keep(k);
+    g.globalAlpha = 1;
+    if (lt < FADE && k > -1) {  // crossfade from the one before
+      segment(k - 1, (k - 1 < 0 ? TITLE : p) + lt);
+      g.globalAlpha = ease(lt / FADE);
+    }
+    segment(k, lt);
+    g.globalAlpha = 1;
+  }
+
+  // ---- playing (preview) and recording: both draw on the canvas in real time
+  function play(withRecorder) {
+    if (st.running || !st.ids.length) return;
+    var d = dims(); cv.width = d.w; cv.height = d.h;
+    dropAll();
+    var run = { stop: false, rec: null, chunks: [], audio: null };
+    st.running = run;
+    ["preview", "record"].forEach(function (id) { $(id).disabled = true; });
+    $("stop").hidden = false; $("track").hidden = false; $("keep").hidden = !withRecorder;
+    msg("Getting the first photos ready…");
+    var song = st.tracks.filter(function (t) { return t.id === $("song").value; })[0];
+    var music = song ? fetch(song.url).then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+      var ac = new (window.AudioContext || window.webkitAudioContext)();
+      return ac.decodeAudioData(b).then(function (buf) { return { ac: ac, buf: buf }; });
+    }).catch(function () { UI.toast("Couldn’t play that song: the reel will be silent", { type: "err" }); return null; }) : Promise.resolve(null);
+    Promise.all([load(0), load(1), music]).then(function (res) {
+      if (run.stop) return finish(run, false);
+      var m = res[2], tracks = [], T = total(), gain = null;
+      if (m) {
+        var src = m.ac.createBufferSource(), dest = m.ac.createMediaStreamDestination();
+        gain = m.ac.createGain(); gain.gain.value = 0;
+        src.buffer = m.buf; src.loop = true; src.connect(gain); gain.connect(dest); gain.connect(m.ac.destination);
+        run.audio = { ac: m.ac, src: src }; tracks = dest.stream.getAudioTracks();
+        src.start();
+      }
+      if (withRecorder) {
+        // captureStream(0) + requestFrame(): every drawn frame goes to the recorder.
+        var vtrack = cv.captureStream(0).getVideoTracks()[0], type = recType(), stream = new MediaStream([vtrack].concat(tracks));
+        run.vtrack = vtrack;
+        run.type = type;
+        run.rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: d.h * d.w >= 1920 * 1080 ? 10000000 : 5000000, audioBitsPerSecond: 192000 });
+        run.rec.ondataavailable = function (e) { run.going = true; if (e.data && e.data.size) run.chunks.push(e.data); };
+        run.rec.start(250);
+      }
+      // An MP4 encoder can take a few seconds to start, dropping frames meanwhile. So the
+      // title card waits, still, until the recorder gives its first output (at most 10 s),
+      // and only then does the reel (and the song) start. A preview starts at once.
+      var w0 = performance.now();
+      (function warm() {
+        if (run.stop) return finish(run, false);
+        if (withRecorder && !run.going && performance.now() - w0 < 10000) {
+          frame(0); run.vtrack.requestFrame();
+          msg("Starting the recorder…");
+          return requestAnimationFrame(warm);
+        }
+        if (gain) {
+          var now = run.audio.ac.currentTime;
+          gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(1, now + 1.5);
+          gain.gain.setValueAtTime(1, now + Math.max(1.5, T - 3)); gain.gain.linearRampToValueAtTime(0, now + T);
+        }
+        var t0 = performance.now();
+        (function tick() {
+          var t = (performance.now() - t0) / 1000;
+          if (run.stop || t >= T) { frame(Math.min(t, T - 0.001)); if (run.vtrack) run.vtrack.requestFrame(); return finish(run, !run.stop); }
+          frame(t);
+          if (run.vtrack) run.vtrack.requestFrame();
+          $("bar").style.width = (t / T * 100).toFixed(1) + "%";
+          msg((withRecorder ? "Recording… " : "Playing… ") + fmt(t) + " of " + fmt(T));
+          requestAnimationFrame(tick);
+        })();
+      })();
+    });
+  }
+  function finish(run, complete) {
+    if (run.done) return;
+    run.done = true;
+    if (run.audio) { try { run.audio.src.stop(); } catch (e) {} run.audio.ac.close(); }
+    var after = function () {
+      st.running = null; dropAll();
+      ["preview", "record"].forEach(function (id) { $(id).disabled = false; });
+      $("stop").hidden = true; $("track").hidden = true; $("keep").hidden = true;
+      summary();
+    };
+    if (!run.rec) return after();
+    run.rec.onstop = function () {
+      if (!complete) { after(); return UI.toast("Stopped: nothing was saved", { type: "info" }); }
+      var type = run.type.split(";")[0], blob = new Blob(run.chunks, { type: type });
+      msg("Saving the reel (" + Math.round(blob.size / 1048576) + " MB)…");
+      fetch("/api/reel", { method: "POST", body: blob, headers: { "Content-Type": type,
+        "X-Reel-Name": encodeURIComponent($("name").value.trim() || "Highlights"), "X-Reel-Shape": st.shape } })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Couldn’t save"); return j; }); })
+        .then(function (j) {
+          after();
+          UI.toast("Saved albums/" + j.album + "/" + j.file, { action: "Open folder", onAction: function () {
+            fetch("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ which: "albums", album: j.album }) });
+          } });
+          msg("Saved albums/" + j.album + "/" + j.file + ".");
+        }, function (e) { after(); UI.toast(e.message, { type: "err" }); });
+    };
+    run.rec.stop();
+  }
+  $("preview").addEventListener("click", function () { play(false); });
+  $("record").addEventListener("click", function () {
+    if (!$("name").value.trim()) { $("name").focus(); return UI.toast("Give the file a name first", { type: "err" }); }
+    play(true);
+  });
+  $("stop").addEventListener("click", function () { if (st.running) st.running.stop = true; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-shape]"), function (b) {
+    b.addEventListener("click", function () {
+      if (st.running) return;
+      st.shape = b.dataset.shape;
+      Array.prototype.forEach.call(document.querySelectorAll("[data-shape]"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      still();
+    });
+  });
+  ["per", "q", "title", "subtitle"].forEach(function (id) { $(id).addEventListener("input", function () { if (!st.running) still(); }); });
+  // The title card, at the chosen shape, while nothing plays.
+  function still() { var d = dims(); cv.width = d.w; cv.height = d.h; frame(1.5); summary(); }
+
+  // ---- loading: favourites (photos the browser can open), the songs, names and date
+  function json(url, body) {
+    return fetch(url, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); });
+  }
+  Promise.all([json("/api/library/sections?view=moments&fav=1"), json("/api/music?fresh=1").catch(function () { return { tracks: [] }; }),
+               json("/api/config")]).then(function (res) {
+    var ids = [];
+    (res[0].groups || []).forEach(function (gr) { (gr.sections || []).forEach(function (s) { ids = ids.concat(s.ids); }); });
+    st.tracks = res[1].tracks || [];
+    var sel = $("song"), none = document.createElement("option"); none.value = ""; none.textContent = "No music";
+    st.tracks.forEach(function (t) { var o = document.createElement("option"); o.value = t.id; o.textContent = t.title; sel.appendChild(o); });
+    sel.appendChild(none);
+    $("songHelp").textContent = st.tracks.length ? "From the music folder in Settings. It fades in and out; a short song repeats."
+      : "To add a song, choose a music folder in Settings (card 6).";
+    var cfg = res[2].config || {}, date = "";
+    if (cfg.event_date) { var dt = new Date(cfg.event_date + "T12:00:00"); if (!isNaN(dt)) date = dt.toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }); }
+    $("title").value = cfg.couple || "Our wedding"; $("subtitle").value = date;
+    $("ending").value = "Thank you for celebrating with us"; $("name").value = (cfg.couple || "Our wedding") + " highlights";
+    var chunks = [];
+    for (var i = 0; i < ids.length; i += 300) chunks.push(ids.slice(i, i + 300));
+    return Promise.all(chunks.map(function (c) { return json("/api/items/details", { ids: c }); })).then(function (rs) {
+      var items = [];
+      rs.forEach(function (r) { items = items.concat(r.items || []); });
+      // Photos with a preview: proof this browser can open them (HEIC on Windows can't be).
+      items = items.filter(function (it) { return it.kind === "photo" && it.favourite && it.thumb; });
+      items.sort(function (a, b) { return (a.taken_at || "").localeCompare(b.taken_at || "") || a.id.localeCompare(b.id); });
+      st.ids = items.map(function (it) { return it.id; });
+      still();
+    });
+  }).catch(function () { msg("Couldn’t load the favourites. Is the app still running?"); });
+  window.addEventListener("beforeunload", function (e) { if (st.running && st.running.rec) { e.preventDefault(); e.returnValue = ""; } });
+})();
+</script>
+</body>
+</html>
