@@ -635,6 +635,66 @@ class ServerTest(unittest.TestCase):
         sha = self.upload(name="imported.jpg", imported=True, token="I" * 24)  # the laptop's own import
         self.assertNotIn("owners", self.store.items[sha]["meta"])
 
+    def test_guest_hearts(self):
+        p1, p2 = self.upload(name="loved.jpg"), self.upload(name="plain.jpg")
+        waiting = self.upload(name="waiting.jpg")
+        self.move([p1, p2], "approved")
+        a, b = "Heart-A" + "a" * 20, "Heart-B" + "b" * 20
+        like = lambda sha, tok=None, on=True: self.req("POST", "/api/gallery/like", body=json.dumps({"id": sha, "on": on}).encode(),
+                                                     headers=dict({"Content-Type": "application/json"}, **({"X-Guest-Token": tok} if tok else {})))
+        try:
+            self.as_guest()
+            self.assertEqual(like(p1, a)[0], 404)  # the gallery is closed
+            self.store.settings["guest_gallery"] = "all"
+            self.assertEqual(like(p1)[0], 400)      # no phone id
+            self.assertEqual(like(waiting, a)[0], 404)  # not in the gallery
+            self.assertEqual(self.req("POST", "/api/gallery/like", body=b'{"id": "x"}', headers={"Content-Type": "application/json"})[0], 400)
+            self.assertEqual(self.req("POST", "/api/gallery/like", body=json.dumps({"id": p1}).encode(),
+                                      headers={"Content-Type": "text/plain", "X-Guest-Token": a})[0], 400)  # JSON only
+            self.assertEqual(like(p1, a)[1], {"id": p1, "liked": True, "likes": 1})
+            self.assertEqual(like(p1, a)[1]["likes"], 1)  # one heart per phone
+            self.assertEqual(like(p1, b)[1]["likes"], 2)
+            self.assertEqual(like(p1, a, on=False)[1], {"id": p1, "liked": False, "likes": 1})
+            g = self.req("GET", "/api/gallery", headers={"X-Guest-Token": b})[1]
+            self.assertEqual(g["liked"], [p1])
+            self.assertEqual({i["id"]: i["likes"] for i in g["items"]}[p1], 1)
+            self.assertEqual(self.req("GET", "/api/gallery", headers={"X-Guest-Token": a})[1]["liked"], [])
+            with open(os.path.join(self.tmp, "likes.json"), encoding="utf-8") as fh:
+                saved = fh.read()
+            self.assertNotIn(b, saved)  # only hashes
+            self.assertEqual(json.loads(saved)[p1], [hashlib.sha256(b.encode()).hexdigest()])
+            self.assertEqual(app.Store(self.tmp, 1024, autosave=False).likes[p1], {hashlib.sha256(b.encode()).hexdigest()})
+
+            self.store.settings["guest_gallery"] = "favourites"
+            self.assertEqual(like(p2, a)[0], 404)  # not shown in favourites-only mode
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            st, body = self.req("GET", "/api/library/sections?view=loved")
+            self.assertEqual((st, body["loved"]), (200, 1))
+            self.assertEqual([g["kind"] for g in body["groups"]], ["loved"])
+            self.assertEqual(body["groups"][0]["sections"][0]["ids"], [p1])
+            self.assertEqual(self.req("GET", "/api/library/sections?view=nope")[0], 400)
+            self.assertEqual(self.post("/api/items/details", {"ids": [p1]})[1]["items"][0]["likes"], 1)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.store.likes.clear()
+            self.store.like_times.clear()
+
+    def test_guest_hearts_rate_limit(self):
+        p = self.upload(name="spam-me.jpg")
+        self.move([p], "approved")
+        self.store.settings["guest_gallery"] = "all"
+        old = app.LIKES_PER_MINUTE
+        app.LIKES_PER_MINUTE = 3
+        try:
+            self.as_guest()
+            codes = [self.req("POST", "/api/gallery/like", body=json.dumps({"id": p, "on": i % 2 == 0}).encode(),
+                              headers={"Content-Type": "application/json", "X-Guest-Token": "R" * 24})[0] for i in range(5)]
+            self.assertEqual(codes, [200, 200, 200, 429, 429])
+        finally:
+            app.LIKES_PER_MINUTE = old
+            self.store.likes.clear()
+            self.store.like_times.clear()
+
     # -- smart review (1.2)
     def test_preview_carries_measurements(self):
         jpeg = b"\xff\xd8" + os.urandom(3000) + b"\xff\xd9"

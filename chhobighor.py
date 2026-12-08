@@ -221,6 +221,9 @@ MINE_RE = re.compile(r"^/mine/([0-9a-f]{64})/thumb$")
 DEVICE_COOKIE = "chg_dev"
 DEVICE_RE = re.compile(r"^[A-Za-z0-9_-]{22,64}$")
 OWNERS_MAX = 8             # phones that sent the same photo (a forwarded picture)
+# Guest hearts in the gallery: one per phone per photo, in <data>/likes.json.
+LIKES_PER_MINUTE = 40      # per phone id ...
+LIKES_PER_MINUTE_IP = 120  # ... and per address, so a phone can't mint ids to stuff the count
 GALLERY_RE = re.compile(r"^/g/([0-9a-f]{64})(/thumb)?$")
 MUSIC_RE = re.compile(r"^/music/([0-9a-f]{16})$")
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
@@ -1504,6 +1507,17 @@ class Store:
         self.measure_failed = set()
         self.settings_path = os.path.join(self.root, "settings.json")
         self.cover_path = os.path.join(self.root, "cover.jpg")  # the gallery cover, drawn by the laptop browser
+        self.likes_path = os.path.join(self.root, "likes.json")
+        self.likes = {}                # sha -> set of phone hashes that gave it a heart
+        self.like_times = {}           # phone hash or "ip:" + address -> recent like times (rate limit)
+        try:
+            with open(self.likes_path, "r", encoding="utf-8") as fh:
+                saved = json.load(fh)
+            if isinstance(saved, dict):
+                self.likes = {k: {o for o in v if isinstance(o, str) and SHA_RE.match(o)}
+                              for k, v in saved.items() if SHA_RE.match(k) and isinstance(v, list)}
+        except (OSError, ValueError):
+            pass
         self.settings = {"guest_gallery": (defaults or {}).get("guest_gallery", "off"), "gallery_cover": ""}
         if self.settings["guest_gallery"] not in GALLERY_MODES:
             self.settings["guest_gallery"] = "off"
@@ -1655,6 +1669,7 @@ class Store:
             "taken_at": m.get("taken_at") or m.get("received_at", ""),
             "favourite": bool(m.get("favourite")),
             "thumb": sha in self.thumbs,
+            "likes": len(self.likes.get(sha, ())),   # hearts from guests in the gallery
             # smart review (photos, once the laptop browser has measured them)
             "sharp": m.get("sharp"), "dhash": m.get("dhash", ""), "colors": m.get("colors", ""),
             "blurry": isinstance(m.get("sharp"), (int, float)) and m["sharp"] < BLUR_LIMIT,
@@ -1685,16 +1700,17 @@ class Store:
         page re-fetches only those records; `sig` covers the whole section."""
         with self.lock:
             rows = [self.public(sha, it) for sha, it in self.items.items() if it["meta"]["status"] == "approved"]
-        event_counts, favourites = {}, 0
+        event_counts, favourites, loved = {}, 0, 0
         for p in rows:
             event_counts[p["event"]] = event_counts.get(p["event"], 0) + 1
             favourites += p["favourite"]
+            loved += p["likes"] > 0
         shown = [p for p in rows if (not fav or p["favourite"]) and (event is None or p["event"] == event)]
         by_id = {p["id"]: p for p in shown}
 
         def item_sig(p):
-            return hashlib.sha1(("%d|%d|%s|%s|%s|%s|%s" % (
-                p["favourite"], p["thumb"], p["audio"], p["guest"], p["event"], p["taken_at"], p["note"]
+            return hashlib.sha1(("%d|%d|%s|%s|%s|%s|%s|%d" % (
+                p["favourite"], p["thumb"], p["audio"], p["guest"], p["event"], p["taken_at"], p["note"], p["likes"]
             )).encode("utf-8")).hexdigest()[:8]
 
         def section(key, ids, start="", end=""):
@@ -1703,7 +1719,14 @@ class Store:
             return {"key": key, "start": start, "end": end, "count": len(ids), "ids": ids, "sigs": sigs, "sig": whole}
 
         groups = []
-        if view == "guests":
+        if view == "loved":  # guests' hearts, most first
+            ids = [p["id"] for p in sorted((p for p in shown if p["likes"]),
+                                           key=lambda p: (-p["likes"], p["taken_at"], p["id"]))]
+            if ids:
+                groups.append({"title": "Most loved by guests", "kind": "loved", "count": len(ids),
+                               "sections": [section("loved", ids)]})
+            shown = [by_id[i] for i in ids]
+        elif view == "guests":
             by_guest = {}
             for p in sorted(shown, key=lambda p: (p["taken_at"], p["id"])):
                 by_guest.setdefault(p["guest"], []).append(p["id"])
@@ -1720,7 +1743,7 @@ class Store:
                 grp = groups[index[m["event"]]]
                 grp["sections"].append(section("m|%s|%s" % (m["event"], m["start"]), m["ids"], m["start"], m["end"]))
                 grp["count"] += len(m["ids"])
-        return {"total": len(rows), "favourites": favourites, "shown": len(shown),
+        return {"total": len(rows), "favourites": favourites, "shown": len(shown), "loved": loved,
                 "event_counts": event_counts, "groups": groups}
 
     def arrivals(self):
@@ -1925,9 +1948,42 @@ class Store:
             out = []
             for sha, it in rows:
                 p = self.public(sha, it)
-                out.append({k: p[k] for k in ("id", "kind", "ext", "guest", "event", "taken_at", "size", "thumb")})
+                out.append({k: p[k] for k in ("id", "kind", "ext", "guest", "event", "taken_at", "size", "thumb", "likes")})
         out.sort(key=lambda p: (p["taken_at"], p["id"]))
         return out
+
+    def like(self, sha, owner, on, ip=""):
+        """A guest's heart on a photo they can see in the gallery. Returns
+        (liked, count), "busy" when over the rate limit, or None if not allowed."""
+        now = time.time()
+        with self.lock:
+            it = self.items.get(sha)
+            if not owner or not it or not self.gallery_visible(it):
+                return None
+            for key, cap in ((owner, LIKES_PER_MINUTE), ("ip:" + ip, LIKES_PER_MINUTE_IP)):
+                recent = [t for t in self.like_times.get(key, []) if now - t < 60]
+                if len(recent) >= cap:
+                    return "busy"
+                self.like_times[key] = recent
+            hearts = self.likes.setdefault(sha, set())
+            if on != (owner in hearts):
+                for key in (owner, "ip:" + ip):
+                    self.like_times[key].append(now)
+                (hearts.add if on else hearts.discard)(owner)
+                if not hearts:
+                    del self.likes[sha]
+                self.ensure_dirs()
+                write_json(self.likes_path, {k: sorted(v) for k, v in self.likes.items()})
+                self.changed()
+            return on, len(self.likes.get(sha, ()))
+
+    def liked_by(self, owner):
+        """Ids this phone gave a heart to, among what the gallery shows now."""
+        if not owner:
+            return []
+        with self.lock:
+            return [sha for sha, hearts in self.likes.items()
+                    if owner in hearts and sha in self.items and self.gallery_visible(self.items[sha])]
 
     def gallery_item(self, sha):
         """(path, meta) if guests may load this item right now, else None."""
@@ -2629,6 +2685,7 @@ class Handler(BaseHTTPRequestHandler):
             cover = store.cover()
             return self.send_json(200, dict(look, enabled=True, mode=mode, events=cfg["events"],
                                             items=store.gallery(), zip_max_mb=cfg["gallery_zip_max_mb"],
+                                            liked=store.liked_by(self.device_owner()),
                                             cover=("/g/cover.jpg?v=" + cover[:12]) if cover else ""), etag=tag)
         # -- "My photos": only ever the asking phone's own items
         if path == "/api/mine":
@@ -2709,8 +2766,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/library/sections":
                 q = parse_qs(url.query, keep_blank_values=True)
                 view = (q.get("view") or ["moments"])[0]
-                if view not in ("moments", "guests"):
-                    return self.send_json(400, {"error": "view must be moments or guests."})
+                if view not in ("moments", "guests", "loved"):
+                    return self.send_json(400, {"error": "view must be moments, guests or loved."})
                 tag, unchanged = self.fresh_etag()
                 if unchanged:
                     return
@@ -2818,6 +2875,21 @@ class Handler(BaseHTTPRequestHandler):
         path = url.path.rstrip("/")
         if path == "/api/upload":
             return self.handle_upload()
+        if path == "/api/gallery/like":  # a guest's heart (phones and laptop; needs a phone id)
+            body = self.read_json()
+            body = body if isinstance(body, dict) else {}
+            sha, on = body.get("id"), body.get("on", True)
+            if not isinstance(sha, str) or not SHA_RE.match(sha) or not isinstance(on, bool):
+                return self.send_json(400, {"error": "Send id and on (true or false)."})
+            owner = self.device_owner()
+            if not owner:
+                return self.send_json(400, {"error": "Open the gallery from the wedding page first."})
+            res = self.app["store"].like(sha, owner, on, self.client_address[0])
+            if res == "busy":
+                return self.send_json(429, {"error": "Slow down a little."})
+            if res is None:
+                return self.send_json(404, {"error": "Not in the gallery."})
+            return self.send_json(200, {"id": sha, "liked": res[0], "likes": res[1]})
         if path == "/api/welcome":  # a phone's sign-in window: "I've seen the page"
             self.read_json()
             self.mark_welcomed()

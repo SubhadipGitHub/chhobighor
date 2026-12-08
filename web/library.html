@@ -71,6 +71,7 @@
   .tile.picked{border-color:var(--marigold)}
   .thumb{position:relative;aspect-ratio:1/1;background:var(--dusk);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center}
   .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .hearts{position:absolute;left:8px;bottom:8px;padding:2px 8px;border-radius:8px;background:rgba(196,64,43,.92);color:#fff;font-size:12px;font-weight:800;pointer-events:none}
   .badge{position:absolute;right:8px;top:8px;padding:2px 8px;border-radius:8px;background:rgba(18,23,48,.8);font-size:11px;font-weight:800;letter-spacing:.5px}
   .tick{position:absolute;left:8px;top:8px;width:26px;height:26px;border-radius:8px;border:2px solid rgba(247,241,230,.85);background:rgba(18,23,48,.55);display:flex;align-items:center;justify-content:center;color:transparent;font-weight:900;z-index:1}
   .tile.picked .tick{background:var(--marigold);border-color:var(--marigold);color:var(--ink)}
@@ -143,6 +144,7 @@
     <div class="seg" role="group" aria-label="Group by">
       <button type="button" data-view="moments" aria-pressed="true">Moments</button>
       <button type="button" data-view="guests" aria-pressed="false">Guests</button>
+      <button type="button" data-view="loved" aria-pressed="false" hidden title="Photos guests gave a heart in the gallery, most first">♥ Most loved</button>
     </div>
     <button type="button" class="chip star" id="favOnly" aria-pressed="false">★ Favourites</button>
     <div class="chips" id="events" role="group" aria-label="Filter by event"></div>
@@ -343,7 +345,7 @@
     });
   }
 
-  function sigOf(it) { return [it.favourite, it.thumb, it.guest, it.event, it.taken_at, it.kind, it.audio].join("|"); }
+  function sigOf(it) { return [it.favourite, it.thumb, it.guest, it.event, it.taken_at, it.kind, it.audio, it.likes].join("|"); }
   function cachedTile(it) {
     var s = sigOf(it), el = state.tileEls[it.id];
     if (!el || state.tileSig[it.id] !== s) { el = tile(it); state.tileEls[it.id] = el; state.tileSig[it.id] = s; }
@@ -419,6 +421,7 @@
     var empty = $("empty");
     empty.hidden = j.shown > 0;
     empty.textContent = !j.total ? "Nothing approved yet. Approve photos on the Review screen, or import them, and they appear here."
+      : state.view === "loved" ? "No hearts yet. Once the guest gallery is open, guests can tap ♥ on the photos they love."
       : state.fav ? "No favourites here yet. Hover a photo and tap ★, or press S in the large view." : "Nothing matches this filter.";
     // drop tiles of items that are gone
     var keep = {}; state.order.forEach(function (id) { keep[id] = 1; });
@@ -492,6 +495,10 @@
     }
     var tick = document.createElement("span"); tick.className = "tick"; tick.textContent = "✓"; tick.setAttribute("aria-hidden", "true");
     th.appendChild(tick);
+    if (it.likes) {  // hearts from guests in the gallery
+      var hs = document.createElement("span"); hs.className = "hearts"; hs.textContent = "♥ " + it.likes;
+      hs.title = plural(it.likes, "heart") + " from guests"; th.appendChild(hs);
+    }
     var fav = document.createElement("button"); fav.type = "button"; fav.className = "fav" + (it.favourite ? " on" : "");
     fav.textContent = "★"; fav.setAttribute("aria-label", it.favourite ? "Remove from favourites" : "Add to favourites");
     fav.setAttribute("aria-pressed", String(it.favourite));
@@ -508,6 +515,7 @@
   }
 
   function summary() {
+    document.querySelector('.bar .seg [data-view="loved"]').hidden = !state.data.loved && state.view !== "loved";
     var j = state.data, fav = j.favourites || 0, goal = j.album_target || 0;
     // The album pick target from Settings: ★ favourites counted against it.
     var album = !goal ? "" : fav === goal ? " · album picks complete (" + goal + ")"
@@ -670,7 +678,8 @@
     }
     $("lbWho").innerHTML = "";
     var b = document.createElement("b"); b.textContent = it.guest || "No name";
-    var s = document.createElement("span"); s.textContent = "  " + [it.event || "Unsorted", fmtDay(it.taken_at) + " " + fmtTime(it.taken_at), it.device, fmtSize(it.size)].filter(Boolean).join(" · ");
+    var s = document.createElement("span"); s.textContent = "  " + [it.event || "Unsorted", fmtDay(it.taken_at) + " " + fmtTime(it.taken_at), it.device, fmtSize(it.size),
+      it.likes ? "♥ " + plural(it.likes, "heart") + " from guests" : ""].filter(Boolean).join(" · ");
     $("lbWho").appendChild(b); $("lbWho").appendChild(s);
     $("lbNote").textContent = it.note ? "“" + it.note + "”" : "";
     $("lbFav").textContent = (it.favourite ? "★ Starred" : "☆ Star") + "  "; var k = document.createElement("kbd"); k.textContent = "S"; $("lbFav").appendChild(k);

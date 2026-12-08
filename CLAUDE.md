@@ -39,6 +39,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 - **Fully offline.** Web pages must not load anything from a CDN or Google Fonts. Vendor code is copied into `web/vendor/` (currently `qrcode.js`, MIT, Kazuhiko Arase).
 - **Phones are untrusted.** A guest may reach only:
   - the send page, `/welcome`, `/api/info`, `/api/upload`, `/api/upload/status`, `POST /api/welcome`, `/i18n.js`, `/device.js`, and the vendor and favicon files;
+  - hearts: `POST /api/gallery/like` (JSON `{id, on}`), only on items `gallery_visible()` and only with a phone id;
   - "My photos": `/mine`, `/api/mine` and `/mine/<sha>/thumb`, which only ever answer with the asking phone's own items (see My photos below);
   - the gallery: `/gallery`, `/api/gallery`, `/g/<sha>[/thumb]`, `/g/zip` and `/g/cover.jpg`. Every gallery route re-checks `Store.gallery_visible()` against the current mode (the cover: `Store.cover()`).
 
@@ -89,6 +90,11 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - Previews are stored in `<data>/.thumbs/<sha>.jpg`; `Store.thumbs` is the set of shas that have one, and `public()` exposes `thumb`.
   - Laptop pages use `/thumb/<sha>`, guests `/g/<sha>/thumb`.
   - A timeout (`TIMEOUT`, 20 s: a busy or background tab) is **not** reported as failed. The lease just runs out and the item is retried. Only real decode errors are reported.
+- **Guest hearts** (1.3).
+  - **Storing.** `Store.likes` (sha → set of phone hashes, the same `device_owner()` as My photos) is loaded from and written to `<data>/likes.json` on every change, under the lock, with `changed()`.
+  - **Liking.** `Store.like(sha, owner, on, ip)` returns `(liked, count)`, `None` (not visible, or no id; the route answers 404/400) or `"busy"` (429). The limit is `LIKES_PER_MINUTE` per phone and `LIKES_PER_MINUTE_IP` per address (`like_times`, in memory, counting only real changes), so minting new ids doesn't help.
+  - **Where counts appear.** `public()` and `gallery()` carry `likes`. `/api/gallery` adds `liked` (this phone's, via `liked_by()`). `item_sig` includes `likes`, and `/api/library/sections` has `view=loved` (one group, kind `loved`, sorted by likes) and a `loved` count.
+  - **Pages.** The gallery viewer has `#vLike` (optimistic, reverted on error, a hint on 429) and tiles show `.mine-heart` for the phone's own hearts. The Library shows `.hearts` badges, the ♥ Most loved view button (hidden until `loved > 0`) and the count in the lightbox.
 - **My photos** (1.3).
   - **The phone's id.** `web/device.js` (loaded by `guest.html` and `mine.html`) makes a random 144-bit id once, keeps it in `localStorage` (`chg-device`), mirrors it in the cookie `chg_dev` (so `<img>` requests carry it) and sets `window.CHG_DEVICE`.
   - **Recording it.** `guest.html` sends it as `X-Guest-Token`. `Handler.device_owner()` reads that header, else the cookie (`DEVICE_RE`), and returns its SHA-256. `_add()` stores `owners: [hash]`; laptop imports get none. A duplicate from another phone is added by `Store.add_owner()` (at most `OWNERS_MAX`).
