@@ -46,16 +46,42 @@
   .save{flex:1;min-height:52px;border-radius:14px;background:var(--marigold);color:var(--ink);font-weight:700;font-size:17px;text-decoration:none;display:flex;align-items:center;justify-content:center}
   .hint{font-size:12.5px;color:#B9BCD6;text-align:center;padding:0 12px 4px}
   button:focus-visible,a:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  .date{margin:4px 0 0;font-size:16px;color:#F2D9A6}
+  /* With a cover photo the header becomes a picture, names and date at its foot. */
+  header.hero{position:relative;overflow:hidden;min-height:min(56vh,380px);display:flex;flex-direction:column;justify-content:flex-end;background:#0B0E1F}
+  header.hero .brand{margin-bottom:auto}
+  header.hero > *{position:relative;z-index:1}
+  header.hero > .cover{position:absolute;z-index:0;inset:0;width:100%;height:100%;object-fit:cover}
+  header.hero::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+    background:linear-gradient(180deg,rgba(11,14,31,.6) 0%,rgba(11,14,31,0) 28%,rgba(11,14,31,0) 42%,rgba(11,14,31,.88) 100%)}
+  header.hero h1{font-size:32px;text-shadow:0 2px 12px rgba(0,0,0,.45)}
+  header:not(.hero) > .cover{display:none}
+  /* Looks the couple picks in Settings: ivory (above), light and dark. */
+  html.theme-light,html.theme-light body{background:#fff}
+  html.theme-light header:not(.hero){background:#fff;color:var(--ink);border-bottom:1px solid var(--line)}
+  html.theme-light header:not(.hero) .sub{color:var(--muted)}
+  html.theme-light header:not(.hero) .date{color:#A35F00}
+  html.theme-light header:not(.hero) .send,
+  html.theme-light header:not(.hero) .chg-langs button:not([aria-pressed=true]){color:var(--ink);border-color:var(--line)}
+  html.theme-light .chip:not([aria-pressed=true]){border-color:#E6E0D6}
+  html.theme-dark{--text:#F7F1E6;--muted:#B9BCD6;--line:#2E3763}
+  html.theme-dark,html.theme-dark body{background:#0B0E1F}
+  html.theme-dark header:not(.hero){border-bottom:1px solid #1B2242}
+  html.theme-dark .chip:not([aria-pressed=true]){background:#1B2242;color:var(--text)}
+  html.theme-dark .tile,html.theme-dark .notice{background:#1B2242}
+  html.theme-dark .tools a{background:var(--marigold);color:var(--ink)}
 </style>
 </head>
 <body>
-<header>
+<header id="head">
+  <img class="cover" id="cover" alt="">
   <div class="brand">
     <svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>
     <b>chhobighor</b>
     <a class="send" href="/" data-i18n="send_photos">Send photos</a>
   </div>
   <h1 class="serif" id="title">Wedding gallery</h1>
+  <p class="date serif" id="date" hidden></p>
   <p class="sub" id="sub" data-i18n="loading">Loading…</p>
   <div class="chg-langs" id="langs"></div>
 </header>
@@ -89,12 +115,31 @@
   var $ = function (id) { return document.getElementById(id); };
   var t = I18N.t;
   var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  var state = { items: [], event: null, shown: [], open: -1, sig: "", zipMax: 500, couple: "", off: false, unreachable: false };
+  var state = { items: [], event: null, shown: [], open: -1, sig: "", zipMax: 500, couple: "", off: false, unreachable: false,
+                date: "", cover: "" };
 
   function fmtWhen(iso) {
     var d = new Date(iso); if (isNaN(d)) return "";
     return d.toLocaleDateString(I18N.locale(), { weekday: "short", day: "numeric", month: "short" }) + ", " + iso.slice(11, 16);
   }
+  function fmtDate(day) {  // "2026-12-14" -> "14 December 2026", in the page's language
+    var d = new Date(day + "T12:00:00"); if (isNaN(d)) return "";
+    return d.toLocaleDateString(I18N.locale(), { day: "numeric", month: "long", year: "numeric" });
+  }
+  // The couple's look from Settings, the wedding date and the cover photo (when the gallery is open).
+  function look(j) {
+    var theme = /^(ivory|light|dark)$/.test(j.theme) ? j.theme : "ivory";
+    document.documentElement.classList.remove("theme-ivory", "theme-light", "theme-dark");
+    document.documentElement.classList.add("theme-" + theme);
+    state.date = j.date || "";
+    var cover = j.enabled && j.cover ? j.cover : "";
+    if (cover !== state.cover) {
+      state.cover = cover;
+      if (cover) $("cover").src = cover; else $("cover").removeAttribute("src");
+      $("head").classList.toggle("hero", !!cover);
+    }
+  }
+  $("cover").onerror = function () { $("head").classList.remove("hero"); };
   function fmtMb(b) { return b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
   function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
   function showable(it) { return it.thumb || it.kind === "video" || IOS || !/^\.(heic|heif)$/.test(it.ext); }
@@ -103,6 +148,7 @@
     // no-cache: the server answers 304 when nothing changed, which saves the phones' Wi-Fi
     fetch("/api/gallery", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
       state.couple = j.couple || ""; state.unreachable = false;
+      look(j);
       if (!j.enabled) {
         state.items = []; state.sig = "off"; state.off = true; closeViewer();
         paint();
@@ -111,7 +157,7 @@
       state.off = false;
       var sig = JSON.stringify(j.items.map(function (i) { return [i.id, i.thumb]; }));
       state.zipMax = j.zip_max_mb || 500;
-      if (sig === state.sig) return;
+      if (sig === state.sig) return paintHead();  // same photos; names, date or look may have changed
       state.sig = sig; state.items = j.items;
       paint();
     }).catch(function () {
@@ -120,9 +166,14 @@
   }
 
   // Everything with words in it, in the current language. Runs again on a language switch.
-  function paint() {
+  function paintHead() {
     $("title").textContent = state.couple ? t("gallery_of", { couple: state.couple }) : t("gallery_default");
     document.title = t("gallery_title") + " · " + (state.couple || "Chhobighor");
+    $("date").textContent = state.date ? fmtDate(state.date) : "";
+    $("date").hidden = !state.date;
+  }
+  function paint() {
+    paintHead();
     if (state.unreachable) return notice(t("g_unreachable_title"), t("g_unreachable_text"));
     if (state.off) {
       $("sub").textContent = t("g_off_sub");

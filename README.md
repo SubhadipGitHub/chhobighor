@@ -124,6 +124,10 @@ The **Guest gallery** card at the top of the Library opens a gallery that guests
 
 Guests can filter by event, open photos full size, swipe between them and **Save to phone**. They can also **Save all** photos of an event as one zip, up to `gallery_zip_max_mb` (default 500). Videos are saved one at a time. On iPhones, pressing and holding a photo, then tapping **Save to Photos**, works best. Guests never see the note they left for the couple, phone models, items waiting for review, or rejected items. Switching to Off closes it immediately.
 
+**Make it yours:**
+- **Cover photo:** in the Library, open a photo and click **Set as gallery cover**. It fills the top of the gallery, with your names and the date over it. The Guest gallery card shows it, with **Remove cover**. If you take that photo off the wall, the cover goes with it until you choose another.
+- **Date and look:** set the **Wedding date** in Settings → 1, and the **Gallery look** in Settings → 4: **Ivory** (cream page, night-blue top), **Light** (all white) or **Dark** (night blue).
+
 Phones load small previews, not full-size photos, so many guests can browse without flooding the Wi-Fi. The laptop's browser makes these previews while the **Review** or **Library** screen is open; the gallery card shows how many are left. Until a preview is ready, the full photo is used.
 
 The upload page's consent line now reads "Okay to show on the TV, keep in the couple's album and share with guests in the wedding gallery".

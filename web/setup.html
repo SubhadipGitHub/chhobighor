@@ -34,6 +34,7 @@
   label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
   input[type=text],input[type=password],input[type=number]{height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.22);background:var(--ink);color:var(--shell);font:16px var(--font);width:100%}
   input[type=number]{width:120px}
+  input[type=date]{height:46px;padding:0 12px;border-radius:12px;border:1px solid rgba(247,241,230,.22);background:var(--ink);color:var(--shell);font:16px var(--font);color-scheme:dark;max-width:220px}
   select{height:46px;padding:0 12px;border-radius:12px;border:1px solid rgba(247,241,230,.22);background:var(--ink);color:var(--shell);font:16px var(--font);max-width:320px}
   input[aria-invalid=true]{border-color:var(--sindoor)}
   .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
@@ -74,6 +75,16 @@
   #soundOpts{display:flex;flex-direction:column;gap:12px}
   #soundOpts.off{opacity:.5}
   .songs{color:var(--ok);font-weight:700}
+  /* Mini gallery previews for the gallery look */
+  .gpv{aspect-ratio:16/10;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;border:1px solid rgba(247,241,230,.12)}
+  .gpv i{display:block;height:30%;background:#121730}
+  .gpv b{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:5px}
+  .gpv b::before,.gpv b::after,.gpv b span{content:"";border-radius:2px;background:linear-gradient(135deg,#C4402B,#F2A93B)}
+  .gpv.ivory b{background:#F7F1E6}
+  .gpv.light i{background:#fff;border-bottom:1px solid #D9CFBE}
+  .gpv.light b{background:#fff}
+  .gpv.dark i{background:#121730}
+  .gpv.dark b{background:#0B0E1F}
 </style>
 </head>
 <body>
@@ -106,6 +117,9 @@
     <h2 id="h1"><span class="num">1</span>Whose celebration?</h2>
     <label class="f">Names, as guests should see them
       <input type="text" id="couple" maxlength="60" placeholder="e.g. Sneha &amp; Subhadip" autocomplete="off">
+    </label>
+    <label class="f">Wedding date (optional)
+      <input type="date" id="event_date" min="2000-01-01" max="2100-12-31">
     </label>
     <p class="help">Shown on the guests’ page as “<span id="couplePreview">…</span>’s wall”, on the TV and in albums.</p>
   </section>
@@ -148,6 +162,12 @@
     </label>
     <p class="help">The send page, the welcome page and the gallery open in this language. Each guest can still switch to English, বাংলা or हिन्दी at the top of the page, and their phone remembers it.</p>
     <div><a class="btn small" href="/print" target="_blank" rel="noopener" data-icon="print">Print table cards</a></div>
+    <p class="help" style="margin-top:6px"><b>Gallery look</b>: the page guests browse and save photos from. Choose its cover photo in the <b>Library</b>: open a photo and click <b>Set as gallery cover</b>.</p>
+    <div class="frames" role="radiogroup" aria-label="Gallery look" id="themes">
+      <button type="button" class="frame" role="radio" data-theme="ivory"><div class="gpv ivory"><i></i><b><span></span><span></span></b></div>Ivory<small>Cream page, night-blue top</small></button>
+      <button type="button" class="frame" role="radio" data-theme="light"><div class="gpv light"><i></i><b><span></span><span></span></b></div>Light<small>All white</small></button>
+      <button type="button" class="frame" role="radio" data-theme="dark"><div class="gpv dark"><i></i><b><span></span><span></span></b></div>Dark<small>Night blue, photos glow</small></button>
+    </div>
   </section>
 
   <section class="card" aria-labelledby="h4">
@@ -242,7 +262,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var NUMS = ["wall_photo_seconds", "wall_video_max_seconds", "wall_collage_every", "max_file_mb", "moment_gap_minutes", "gallery_zip_max_mb",
               "music_volume", "video_volume"];
-  var state = { saved: null, events: [], frame: "none", custom: false, firstRun: false, ranges: {} };
+  var state = { saved: null, events: [], frame: "none", theme: "ivory", custom: false, firstRun: false, ranges: {} };
 
   function msg(text, kind) { $("msg").textContent = text; $("msg").className = "msg" + (kind ? " " + kind : ""); }
 
@@ -251,7 +271,8 @@
                 wifi_password: $("wifiPass").value, wall_frame: state.frame, wall_captions: $("wall_captions").checked,
                 backup_folder: $("backupFolder").value.trim(), music_folder: $("musicFolder").value.trim(),
                 wall_sound: $("wall_sound").checked, music_shuffle: $("music_shuffle").checked,
-                guest_language: $("guest_language").value };
+                guest_language: $("guest_language").value, event_date: $("event_date").value,
+                gallery_theme: state.theme };
     NUMS.forEach(function (k) { out[k] = $(k).value === "" ? null : Number($(k).value); });
     return out;
   }
@@ -295,7 +316,7 @@
   $("newEvent").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); addEvent(); } });
 
   function renderFrames() {
-    Array.prototype.forEach.call(document.querySelectorAll(".frame"), function (b) {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-frame]"), function (b) {
       b.setAttribute("aria-checked", String(b.dataset.frame === state.frame));
       b.tabIndex = b.dataset.frame === state.frame ? 0 : -1;
     });
@@ -306,12 +327,27 @@
     $("customNote").textContent = state.custom ? "Uploaded" : "Your designer’s frame";
     $("removeFrame").hidden = !state.custom;
   }
-  Array.prototype.forEach.call(document.querySelectorAll(".frame"), function (b) {
+  Array.prototype.forEach.call(document.querySelectorAll("[data-frame]"), function (b) {
     b.addEventListener("click", function () { state.frame = b.dataset.frame; renderFrames(); refresh(); });
     b.addEventListener("keydown", function (e) {
-      var all = Array.prototype.slice.call(document.querySelectorAll(".frame")), i = all.indexOf(b);
+      var all = Array.prototype.slice.call(document.querySelectorAll("[data-frame]")), i = all.indexOf(b);
       if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); all[(i + 1) % all.length].click(); all[(i + 1) % all.length].focus(); }
       if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); all[(i + all.length - 1) % all.length].click(); all[(i + all.length - 1) % all.length].focus(); }
+    });
+  });
+  function renderThemes() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-theme]"), function (b) {
+      b.setAttribute("aria-checked", String(b.dataset.theme === state.theme));
+      b.tabIndex = b.dataset.theme === state.theme ? 0 : -1;
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-theme]"), function (b) {
+    b.addEventListener("click", function () { state.theme = b.dataset.theme; renderThemes(); refresh(); });
+    b.addEventListener("keydown", function (e) {
+      var all = Array.prototype.slice.call(document.querySelectorAll("[data-theme]")), i = all.indexOf(b), j = -1;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") j = (i + 1) % all.length;
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") j = (i + all.length - 1) % all.length;
+      if (j >= 0) { e.preventDefault(); all[j].click(); all[j].focus(); }
     });
   });
   $("framePng").addEventListener("change", function () {
@@ -344,6 +380,8 @@
     $("wall_sound").checked = cfg.wall_sound !== false;
     $("music_shuffle").checked = cfg.music_shuffle !== false;
     $("guest_language").value = cfg.guest_language || "en";
+    $("event_date").value = cfg.event_date || "";
+    state.theme = cfg.gallery_theme || "ivory"; renderThemes();
     NUMS.forEach(function (k) { $(k).value = cfg[k]; });
     renderEvents(); renderFrames(); backupWarn(); songs();
     state.saved = current();
