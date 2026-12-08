@@ -9,7 +9,7 @@ Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. 
 - the guest gallery with browser-made previews and zip download (stage 4);
 - first-run setup and Settings, wall frames and wall collages (stage 5);
 - after the stages: USB backup, configurable data/backup folders (0.10), then wall music and per-video sound, mute, a lazy-loading Library, background folder import and the shared laptop UI kit `web/ui.js`/`ui.css` (0.11);
-- roadmap 1.1–1.3 (`docs/ROADMAP.md`) and 1.4 (watch folder, camera FTP receiver).
+- roadmap 1.1–1.4 (`docs/ROADMAP.md`) and 1.5 "Find me" face search.
 
 There is no PRD in the repo. The user approved this staged plan on 2026-11-27, one PR per stage, and all five stages are now built. Next is a real-device rehearsal; bump to 1.0.0 after it. For reference, the plan's final stage was:
 - Stage 5: collages, frames and a first-run setup wizard.
@@ -19,7 +19,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (111, about 30 s; PageScriptTest needs Node.js, else skipped)
+python -m unittest discover -s tests -v    # all tests (114, about 30 s; PageScriptTest needs Node.js, else skipped)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -37,11 +37,12 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 ## Hard constraints
 
 - **Python standard library only.** Nothing to pip install, so the app runs on a borrowed laptop with no internet. Do not add third-party dependencies to `chhobighor.py`. PyInstaller is used only by the optional build script.
-- **Fully offline.** Web pages must not load anything from a CDN or Google Fonts. Vendor code is copied into `web/vendor/` (currently `qrcode.js`, MIT, Kazuhiko Arase).
+- **Fully offline.** Web pages must not load anything from a CDN or Google Fonts. Vendor code is copied into `web/vendor/` (`qrcode.js`, MIT, Kazuhiko Arase; `face/`, the Find me model, MIT + Apache-2.0).
 - **Phones are untrusted.** A guest may reach only:
   - the send page, `/welcome`, `/api/info`, `/api/upload`, `/api/upload/status`, `POST /api/welcome`, `/i18n.js`, `/device.js`, and the vendor and favicon files;
   - hearts: `POST /api/gallery/like` (JSON `{id, on}`), only on items `gallery_visible()` and only with a phone id;
   - "My photos": `/mine`, `/api/mine` and `/mine/<sha>/thumb`, which only ever answer with the asking phone's own items (see My photos below);
+  - "Find me" (only while `face_search` is on, and only with a phone id): `POST /api/selfie` (`image/jpeg` ≤ `SELFIE_MAX`), `POST /api/selfie/forget`, `POST /api/mine/notme {id}`, and `/mine/<sha>/photo[?dl=1]` plus `/mine/<sha>/thumb` for that phone's own matches (`Store.found()`: approved photos not marked `nofind`);
   - the gallery: `/gallery`, `/api/gallery`, `/g/<sha>[/thumb]`, `/g/zip` and `/g/cover.jpg`. Every gallery route re-checks `Store.gallery_visible()` against the current mode (the cover: `Store.cover()`).
 
   Everything else is laptop-only. Guests never get notes, devices, user agents, paths or non-approved items.
@@ -152,6 +153,13 @@ build_windows.bat                          # optional PyInstaller one-file exe -
     - State adds `watch`, `from`, `event`, `waiting`, `missing`, `looks`, `looked_at` and `added_at`; `phase` is `watching` between looks.
     - Items record `source: "watch"` and `device: "Watch folder on the laptop"` (one-off imports: `import`).
     - **Surviving a restart.** `start()` saves `{folder, from, event, use_folders, dest}` as `watch` in `<data>/settings.json` (`Store.set_watch()`, checked on load); `stop()` clears it at once. `start_server()` calls `resume_watch(app)`, which restarts it with `resume=True` (a folder that isn't there yet is accepted) and drops the saved watch if `start()` refuses it. Tests set `importer.interval = 3600`, drive looks with `nudge()` and always stop the watch.
+- **Find me** (1.5, face search). Off unless `face_search` (in `BOOLS`); `face_match` (`INT_RANGES` 35–60, default 45) is the match distance ×100. Calibrated on the face-api demo photos: a selfie cropped from a photo scored 0.32 against it, and the two closest different people across photos 0.46 and 0.49, so 0.5 would mismatch.
+  - **The model** is vendored in `web/vendor/face/` (`FACE_FILES`: `face-api.js` with TF.js bundled, SSD MobileNet v1, 68 landmarks, recognition net; 13.7 MB; MIT plus Apache-2.0 licences beside it). `send_face_file()` serves only those names, laptop only, `max-age=3600`.
+  - **`web/faces.js`** (Review and Library, after `thumbs.js`) polls `GET /api/faces/missing` (`{off}` when switched off; else leased work, `FACE_LEASE_SECONDS`): waiting selfies first, then photos (approved first, no videos or rejected). It loads the model only when there is work, reads each photo at 1280 px with SSD (`minConfidence` 0.6), drops faces under 40 px, and posts `POST /api/faces/<sha> {faces: [{b: [x, y, w, h] as 0–1, d}]}` (`d` = 128 float32 little-endian, base64, 684 chars; `descriptor_from()` checks it) or `{failed: true}` on a decode error (timeouts are just retried). For a selfie, the largest face goes to `POST /api/selfie/<sid> {d}` or `{failed: true}` (no face). It idles while the tab is hidden (browsers throttle TF.js there to a crawl).
+  - **`FaceIndex`** (`store.faceidx`, own lock): photo faces are appended to `<data>/.faces/faces.jsonl` (one file, so startup reads it at once; 2 ms per file on Windows would be 6 s for 3,000). A selfie waits as `<data>/.selfies/<sid>.jpg` + `.json` (owner) until read, then is deleted either way; `guests.json` keeps per phone hash up to `SELFIES_PER_GUEST` descriptors and the `notme` list. `matches()` caches per phone on `(version, threshold)` over the pure `match_faces()` (`math.dist`, about 10 ms for 9,000 faces). `forget()` (one phone) and `forget_all()` (`POST /api/faces/forget-all`, both folders). Backup never copies `.faces` or `.selfies` (it copies items only).
+  - **API**: `/api/mine` adds `find: {on, state: none|waiting|noface|ready, selfies, found}`; `/api/info` has `find_me`; `GET /api/faces/status` (laptop) `{on, photos, read, faces, failed, guests, waiting}`; `GET /api/selfie/<sid>.jpg` (laptop, while waiting); `POST /api/items/update {nofind}`; `/api/library/sections` has `find_me`.
+  - **Pages**: `mine.html` `#find` (consent box gates the `capture=user` input; the phone shrinks the selfie to 1024 px JPEG; polls every 3 s while waiting; viewer with Save / Not me); `guest.html` `#findCard` when `find_me`; Settings card 10 (switch, slider, status from `/api/faces/status`, **Delete all face data**); the Library lightbox's `#lbFind` toggles `nofind`.
+  - Tests: `FaceMatchTest` (pure) and `test_find_me_flow` with made-up vectors (`face_vec()`, `packed()`); they always switch it off and `forget_all()`.
 - **Camera FTP receiver** (1.4, `FtpReceiver`, `app["ftp"]`). A stdlib `socketserver` FTP server for cameras that send each photo over Wi‑Fi. Config keys `ftp_enabled` (in `BOOLS`), `ftp_port` (`INT_RANGES`, 1025–65535; the route refuses the app's own port and 80), and `FTP_TEXT`: `ftp_user` (`FTP_USER_RE`), `ftp_password` (`FTP_PASSWORD_RE`, 6–32 printable ASCII; `POST /api/config` makes one up with `new_ftp_password()` when it is switched on without one), `ftp_from`, `ftp_event` and `ftp_dest` (`approved|review`).
   - **Lifecycle.** `apply()` starts, stops or moves it to match the config; it is called by `start_server()` and after any saved `ftp_*` key, so changes are live. A busy port is reported in `error`. `GET /api/ftp` (laptop) returns `snapshot()` (`running`, `port`, `error`, `clients`, counts `added`/`duplicates`/`skipped`/`failed`, `last_name`/`last_at`/`last_from`) plus `addresses` and `passive_ports`.
   - **Protocol** (`_FtpSession`, one thread per control connection, at most `FTP_SESSIONS_MAX`). USER/PASS (`hmac.compare_digest`; `FTP_LOGIN_TRIES` wrong passwords per address lock it out for `FTP_LOCK_SECONDS`), SYST, FEAT, OPTS UTF8, PWD, CWD/CDUP and MKD (virtual folders: nothing is created), TYPE, MODE, STRU, ALLO, REST 0 only, PASV/EPSV (on `FTP_PASV_PORTS` 2122–2141, falling back to any port; the data connection must come from the camera's address), PORT/EPRT (only back to the camera's own address), STOR, SIZE (files received this session), RNFR/RNTO, empty LIST/NLST/MLSD, DELE only for held files. AUTH/FTPS, RETR and everything else get 5xx.

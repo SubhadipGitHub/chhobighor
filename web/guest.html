@@ -58,6 +58,7 @@
   .close{margin-left:auto;width:44px;height:44px;border-radius:12px;border:none;background:transparent;font-size:22px;color:var(--text)}
   button:focus-visible,a:focus-visible,.pick:focus-within{outline:2px dashed var(--sindoor);outline-offset:3px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .mine.find{border-color:var(--marigold)}
   .mine{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 16px;margin-bottom:14px;border-radius:16px;background:#fff;border:2px solid var(--line);color:var(--text);text-decoration:none}
   .mine b{font-size:16px}
   .mine span{flex:1;font-size:14px;color:var(--muted)}
@@ -79,6 +80,7 @@
 
 <main>
   <a class="mine" id="mineCard" href="/mine" hidden><b data-i18n="mine_title">My photos</b><span id="mineSum"></span><i aria-hidden="true">›</i></a>
+  <a class="mine find" id="findCard" href="/mine#find" hidden><b data-i18n="find_title">Find photos you’re in</b><span data-i18n="find_card">With a selfie</span><i aria-hidden="true">›</i></a>
   <section id="s1" class="show" aria-labelledby="h1">
     <h2 class="serif" id="h1" data-i18n="who">Who’s sending?</h2>
     <p class="lead" data-i18n="who_lead">So the couple knows who took it.</p>
@@ -183,6 +185,7 @@
     state.info = info;
     if (info.max_file_mb) state.maxMb = info.max_file_mb;
     state.gallery = !!info.gallery;
+    $("findCard").hidden = !info.find_me;
     if (state.gallery) { var g = document.createElement("a"); g.href = "/gallery"; g.className = "help-btn"; g.style.cssText = "display:inline-flex;align-items:center;text-decoration:none;margin-left:8px"; $("helpBtn").parentNode.insertBefore(g, $("helpBtn")); $("helpBtn").style.marginLeft = "8px"; state.galleryBtn = g; }
     paint();
     I18N.setDefault(info.language);  // the couple's choice, unless this guest picked one

@@ -89,7 +89,14 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
     - Changed from the plan: a file is added to the app as soon as its transfer ends cleanly, instead of landing in a drop folder for the watch folder. A finished FTP transfer is a clear end of file (no "still saving" guess), and there is one switch instead of two.
     - It still needs a real FTP-capable camera to validate.
 
-## 1.5: "Find me" face search (L, needs 1.3)
+## 1.5: "Find me" face search (L, needs 1.3) — **done** (`feat/find-me`)
+
+What changed from the plan below, after checking the model on its demo photos:
+- The model is 13.7 MB, not about 7 MB: SSD MobileNet v1 found more faces (22 against 18–19 for the tiny detector), so it was chosen.
+- The default match distance is **0.45**, not 0.5: two different people across the demo photos were 0.46 and 0.49 apart. It is adjustable (0.35–0.60), faces under 40 px are left out, and guests get **Not me**.
+- Photo faces live in one append-only `<data>/.faces/faces.jsonl`, not one file per photo, so startup stays fast.
+- "Hide a wrong match" in the Library became **Leave out of Find me** per photo (the couple can't see guests' matches); guests hide wrong ones with **Not me**.
+- **Delete all face data** also deletes the faces found in photos (they are read again if Find me stays on), and backups include no face data at all.
 
 13. **Model.** Vendor `@vladmandic/face-api` (MIT; a maintained face-api.js with TF.js bundled) into `web/vendor/face/`:
     - tinyFaceDetector or ssdMobilenetv1, faceLandmark68 and faceRecognitionNet;
