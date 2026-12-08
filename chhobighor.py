@@ -303,7 +303,10 @@ LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.h
                 "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/faces.js": "faces.js",
                 "/album": "album.html", "/layout.js": "layout.js", "/reel": "reel.html", "/setup": "setup.html",
                 "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/mine": "mine.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
-VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/device.js": "device.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
+VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/device.js": "device.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg",
+                "/brand.css": "brand.css", "/guest-ui.js": "guest-ui.js"}
+# The brand's title fonts (web/vendor/fonts, OFL), for phones and the laptop. Cached: they never change.
+FONT_FILES = ("rozha-latin.woff2", "rozha-devanagari.woff2", "galada-bengali.woff2")
 
 
 # ---------------------------------------------------------------- helpers
@@ -3527,6 +3530,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_font(self, name):
+        try:
+            with open(os.path.join(WEB_DIR, "vendor", "fonts", name), "rb") as fh:
+                data = fh.read()
+        except OSError:
+            return self.send_json(404, {"error": "Not found"})
+        self.send_response(200)
+        self.send_header("Content-Type", "font/woff2")
+        self.send_header("Cache-Control", "max-age=604800")  # a week: phones fetch each once
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def face_threshold(self):
         return int(self.app["config"].get("face_match", DEFAULT_CONFIG["face_match"])) / 100
 
@@ -3982,6 +3998,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"received": store.received(uid)})
         if path in VENDOR_FILES:
             return self.send_file(VENDOR_FILES[path])
+        if path.startswith("/vendor/fonts/") and path[len("/vendor/fonts/"):] in FONT_FILES:
+            return self.send_font(path[len("/vendor/fonts/"):])
 
         if laptop:
             if path == "/" and self.app.get("first_run"):

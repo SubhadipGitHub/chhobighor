@@ -4,19 +4,24 @@
 <meta charset="utf-8">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#121730">
+<meta name="theme-color" content="#C4302B">
 <title>Welcome · Chhobighor</title>
+<link rel="stylesheet" href="/brand.css">
 <style>
-  :root{--ink:#121730;--marigold:#F2A93B;--sindoor:#C4402B;--shell:#F7F1E6;--text:#141A33;--muted:#4A4F66;--line:#D9CFBE;--font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif}
+  /* brand.css has the colours and fonts; a small page: phones open it by themselves on joining */
+  :root{--ink:var(--kajal);--shell:var(--shola);--font:var(--body)}
   [hidden]{display:none!important}
   *{box-sizing:border-box}
   html,body{margin:0;background:var(--shell);color:var(--text);font:16px/1.5 var(--font);-webkit-text-size-adjust:100%}
-  header{background:var(--ink);color:var(--shell);padding:22px 20px 26px;text-align:center}
-  .brand{display:inline-flex;align-items:center;gap:8px;font:600 18px Georgia,serif}
-  h1{margin:14px 0 4px;font:600 28px/1.15 Georgia,serif}
-  header p{margin:0;color:#E9E2D4;font-size:15px}
+  header{background:#fff;color:var(--kajal);padding:0 0 22px;text-align:center;box-shadow:0 1px 0 var(--line)}
+  header .in{padding:18px 20px 0}
+  .brand{display:inline-flex}
+  .brand svg{width:56px;height:56px}
+  h1{margin:8px 0 6px;font:400 34px/1.1 var(--display);color:var(--kajal)}
+  header p{margin:0 auto;max-width:420px;color:var(--muted);font-size:15px}
+  .chg-langs.g-langs{justify-content:center;margin-top:14px}
   main{max-width:520px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px}
-  .primary{display:flex;align-items:center;justify-content:center;min-height:58px;border-radius:16px;border:none;background:var(--ink);color:var(--shell);font:700 18px var(--font);text-decoration:none;width:100%}
+  .primary{display:flex;align-items:center;justify-content:center;min-height:58px;border-radius:16px;border:none;background:var(--sindoor);color:#fff;font:700 18px var(--font);text-decoration:none;width:100%;box-shadow:0 6px 16px rgba(196,48,43,.25)}
   .ghost{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:16px;border:2px solid var(--line);background:transparent;color:var(--text);font:600 16px var(--font);text-decoration:none}
   .addr{padding:14px 16px;border-radius:16px;background:#fff;text-align:center}
   .addr b{display:block;font-size:22px;letter-spacing:.3px;word-break:break-all}
@@ -30,10 +35,13 @@
 </head>
 <body>
 <header>
-  <span class="brand"><svg width="24" height="24" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>chhobighor</span>
+  <div class="laalpaar" aria-hidden="true"></div>
+  <div class="in">
+  <span class="brand"><svg viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#121730" stroke="#C4302B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#F2A93B" stroke-width="7" stroke-linecap="round"/></svg></span>
   <h1 id="title">Welcome!</h1>
   <p data-i18n="welcome_lead">You’re on the wedding Wi-Fi. There’s no internet here: it’s just for sharing photos.</p>
-  <div class="chg-langs" id="langs" style="justify-content:center"></div>
+  <div class="chg-langs g-langs" id="langs"></div>
+  </div>
 </header>
 
 <main>
