@@ -100,6 +100,8 @@
       </label>
       <div class="places" id="places" style="margin-top:10px"></div>
       <p class="help" style="margin-top:10px">Best for big imports (a memory card, a photographer’s drive): the app copies the files itself, so you can close this page or keep reviewing while it runs. Folders inside are included.</p>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="watch">
+        <span><b>Keep watching this folder</b> and copy new photos and videos as they arrive, until you press Stop. For a photographer’s tethering software or camera Wi‑Fi app that saves into a folder on this laptop, or a card reader you swap cards in. Each file is copied once it has finished saving. Watching carries on after the app restarts.</span></label>
     </div>
     <div id="browserPick" hidden>
     <div class="drop" id="drop">
@@ -179,6 +181,7 @@
 
   function fmtSize(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
   function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  function clock(iso) { var d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
   function pathOf(f) { return f.chgPath || f.webkitRelativePath || f.name; }
 
   // ---- choosing
@@ -209,7 +212,7 @@
     $("start").disabled = running || bgRunning || (folderMode ? !$("folder").value.trim() : !picked.length);
     $("clear").hidden = folderMode;
     $("clear").disabled = (!picked.length && !skipped) || running;
-    $("start").lastChild.textContent = folderMode ? "Import this folder" : picked.length ? "Import " + plural(picked.length, "file") : "Import";
+    $("start").lastChild.textContent = folderMode ? ($("watch").checked ? "Start watching" : "Import this folder") : picked.length ? "Import " + plural(picked.length, "file") : "Import";
   }
 
   // ---- mode: a folder copied by the app in the background, or files sent by this page
@@ -226,6 +229,7 @@
     b.addEventListener("click", function () { if (!running) setMode(b.dataset.mode); });
   });
   $("folder").addEventListener("input", summary);
+  $("watch").addEventListener("change", summary);
   $("browse").addEventListener("click", function () {
     UI.busy($("browse"), UI.api("/api/pick-folder", { title: "Choose the folder with the photos and videos", start: $("folder").value.trim() }))
       .then(function (j) { if (j.folder) { $("folder").value = j.folder; summary(); } }).catch(function () {});
@@ -366,10 +370,11 @@
     var folder = $("folder").value.trim();
     if (!folder || bgRunning) return;
     try { localStorage.setItem("chg-import-from", $("from").value.trim()); } catch (e) {}
-    var body = { folder: folder, from: $("from").value.trim(), event: $("event").value,
+    var body = { folder: folder, from: $("from").value.trim(), event: $("event").value, watch: $("watch").checked,
                  use_folders: $("useFolders").checked, dest: document.querySelector("input[name=dest]:checked").value };
     UI.busy($("start"), UI.api("/api/import/start", body)).then(function (s) {
-      UI.toast("Import started. You can close this page; it carries on.", { type: "info" });
+      UI.toast(body.watch ? "Watching the folder. New photos are copied as they arrive; you can close this page."
+        : "Import started. You can close this page; it carries on.", { type: "info" });
       bgShow(s, true);
     }).catch(function () {});
   }
@@ -383,17 +388,29 @@
       if (scroll) card.scrollIntoView({ behavior: "smooth", block: "start" });
     }
     $("bgHint").hidden = !s.running;
+    $("bgHint").textContent = s.watch ? "This runs in the app, not in this page: you can close it. It keeps watching until you press Stop, even after the app restarts."
+      : "This runs in the app, not in this page: you can close it or go to Review. Progress shows in the corner of every laptop screen.";
     $("stop").hidden = !s.running; $("stop").disabled = false;
-    $("pTitle").textContent = s.running ? (s.phase === "scanning" ? "Finding photos and videos…" : "Importing in the background…")
+    $("stop").lastChild.textContent = s.watch ? "Stop watching" : "Stop";
+    $("pTitle").textContent = s.watch
+      ? (!s.running ? (s.stopped ? "Stopped watching" : "Watching stopped") : s.missing ? "Waiting for the folder"
+         : s.phase === "copying" ? "Copying new files…" : s.phase === "scanning" ? "Looking in the folder…" : "Watching for new photos")
+      : s.running ? (s.phase === "scanning" ? "Finding photos and videos…" : "Importing in the background…")
       : s.stopped ? "Stopped" : "Import finished";
-    var pct = s.bytes_total ? Math.min(100, s.bytes * 100 / s.bytes_total) : (s.running ? 0 : 100);
-    $("bar").style.width = pct.toFixed(1) + "%"; $("bar").classList.toggle("done", !s.running && !s.stopped);
+    var pct = s.bytes_total ? Math.min(100, s.bytes * 100 / s.bytes_total) : (s.running && !s.watch ? 0 : 100);
+    $("bar").style.width = pct.toFixed(1) + "%"; $("bar").classList.toggle("done", !s.running && !s.stopped || s.watch && s.phase === "watching");
     $("sDone").textContent = s.files; $("sTotal").textContent = s.files_total;
     $("sBytes").textContent = s.bytes_total ? fmtSize(s.bytes) + " of " + fmtSize(s.bytes_total) : "";
     var secs = (Date.now() - new Date(s.started_at)) / 1000;
-    $("sSpeed").textContent = s.running && secs > 2 && s.bytes > 0 ? (s.bytes / 1048576 / secs).toFixed(0) + " MB/s" : "";
+    $("sSpeed").textContent = s.running && !s.watch && secs > 2 && s.bytes > 0 ? (s.bytes / 1048576 / secs).toFixed(0) + " MB/s" : "";
     $("sAdded").textContent = s.added; $("sDup").textContent = s.duplicates; $("sFail").textContent = s.failed;
-    $("now").textContent = s.running ? (s.now ? "Now: " + s.now : "From " + s.folder)
+    $("now").textContent = s.watch && s.running ? (s.now ? "Now: " + s.now
+        : s.missing ? s.folder + " isn’t there right now (is the drive unplugged?). Watching carries on when it’s back."
+        : (s.waiting ? plural(s.waiting, "file") + " still saving · " : "") + (s.looked_at ? "Checked " + clock(s.looked_at) + " · " : "") +
+          (s.added_at ? "last new file " + clock(s.added_at) + " · " : "") + "watching " + s.folder)
+      : s.watch ? plural(s.added, "new file") + " added while watching" + (s.dest === "approved" ? " (to the library)" : " (to Review)") +
+        (s.failed ? ", " + s.failed + " failed (see below)" : "") + "."
+      : s.running ? (s.now ? "Now: " + s.now : "From " + s.folder)
       : s.stopped ? "Stopped after " + plural(s.files, "file") + ". Import the same folder again to carry on: nothing is copied twice."
       : plural(s.added, "new file") + " added" + (s.dest === "approved" ? " to the library" : " to Review") +
         (s.duplicates ? ", " + plural(s.duplicates, "file") + " already there" : "") + (s.failed ? ", " + s.failed + " failed (see below)" : "") +
@@ -404,7 +421,8 @@
     if (!s.running) {
       $("again").hidden = false; $(s.dest === "approved" ? "toLibrary" : "toReview").hidden = false;
       if (bgWatched) {
-        if (s.stopped) UI.toast("Import stopped", { type: "info" });
+        if (s.watch) UI.toast(s.stopped ? "Stopped watching: " + plural(s.added, "new file") + " added" : "Watching stopped (see below)", { type: s.stopped ? "info" : "err" });
+        else if (s.stopped) UI.toast("Import stopped", { type: "info" });
         else if (s.failed && !s.added) UI.toast("Import finished with problems: " + s.failed + " couldn’t be copied.", { type: "err" });
         else UI.toast("Import finished: " + plural(s.added, "new file") + " added");
       }
@@ -417,7 +435,7 @@
       if (first) places(s.places || []);
       if (s.running || (bgWatched && s.started_at)) bgShow(s, false);
       else if (first && s.started_at && s.finished_at && Date.now() - new Date(s.finished_at) < 600000) bgShow(s, false);  // finished in the last 10 minutes
-      bgTimer = setTimeout(bgPoll, s.running ? 1000 : 4000);
+      bgTimer = setTimeout(bgPoll, s.running ? (s.watch && s.phase === "watching" ? 2000 : 1000) : 4000);
     }).catch(function () { bgTimer = setTimeout(bgPoll, 4000); });
   }
   function places(list) {
@@ -441,7 +459,7 @@
     running = true; stopping = false;
     $("progressCard").hidden = false; $("fails").innerHTML = ""; $("fails").hidden = true;
     ["toLibrary", "toReview", "again", "resumeHint", "bgHint"].forEach(function (id) { $(id).hidden = true; });
-    $("stop").hidden = false; $("stop").disabled = false; $("bar").classList.remove("done");
+    $("stop").hidden = false; $("stop").disabled = false; $("stop").lastChild.textContent = "Stop"; $("bar").classList.remove("done");
     $("pTitle").textContent = "Importing…"; summary();
     $("progressCard").scrollIntoView({ behavior: "smooth", block: "start" });
     var ticker = setInterval(render, 400);

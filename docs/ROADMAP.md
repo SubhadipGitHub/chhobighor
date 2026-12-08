@@ -78,9 +78,10 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
 
 ## 1.4: photographer feed
 
-11. **Watch folder** (S–M)
-    - `FolderImport` and `/api/import/start` get `watch: true`. After each pass the folder is rescanned every 5 s; `seen_files` keeps re-runs cheap. It runs until Stop.
-    - Items are recorded as `source: "photographer"`, with an editable name, and go to review or straight to the library.
+11. **Watch folder** (S–M) — **done** (`feat/watch-folder`)
+    - `FolderImport` and `/api/import/start` get `watch: true`. After each pass the folder is rescanned every 5 s; `seen_files` keeps re-runs cheap. It runs until Stop, and resumes after a restart.
+    - A file is copied once two looks find it unchanged, so one still being saved is left alone.
+    - Items are recorded as `source: "watch"` (not `"photographer"`: a card reader is watched the same way), with the editable **From** name, and go to review or straight to the library.
     - It works with tethering software, camera Wi-Fi apps that save to a folder, and card readers.
 12. **Built-in FTP receiver** (L, optional, off by default)
     - A minimal passive-mode server on `socketserver`: USER, PASS, SYST, FEAT, PWD, CWD, MKD, TYPE, PASV, STOR, NOOP and QUIT, on port 2121.

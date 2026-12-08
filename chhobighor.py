@@ -954,14 +954,25 @@ class FolderImport:
     """Imports a folder on the laptop (a camera card, a phone backup, a USB stick) in
     the background, so the page can be closed. Files are copied, never moved; ones
     already in the app (same SHA-256) are skipped, so running it again only adds
-    what is new. One import at a time."""
+    what is new. One import at a time.
+
+    With `watch`, it keeps going after the first pass: every WATCH_SECONDS it looks
+    again and copies what is new (a photographer's tethering software or camera
+    Wi-Fi app saving into a folder, or a card reader with cards swapped in). A
+    file is copied only once two looks in a row found the same size and time, so
+    one still being written is left alone. It runs until Stop, through an
+    unplugged drive, and is resumed after a restart (`resume_watch`)."""
 
     ERRORS_KEPT = 20
+    WATCH_SECONDS = 5
+    LOCKED_TRIES = 3   # a file another program keeps open is retried this many looks, then failed
 
     def __init__(self, app):
         self.app = app
         self.lock = threading.Lock()
         self.stop_flag = False
+        self.wake = threading.Event()
+        self.interval = self.WATCH_SECONDS
         self.state = {"running": False}
 
     def running(self):
@@ -975,12 +986,22 @@ class FolderImport:
             return out
 
     def stop(self):
+        with self.lock:
+            watching = self.state.get("running") and self.state.get("watch")
         self.stop_flag = True
+        self.wake.set()
+        if watching:  # forgotten now, so a restart doesn't bring it back
+            self.app["store"].set_watch(None)
 
-    def start(self, folder, guest, event, use_folders, dest):
-        """Start importing `folder`. Returns an error message, or None when started."""
+    def nudge(self):
+        """Look at a watched folder now instead of at the next interval."""
+        self.wake.set()
+
+    def start(self, folder, guest, event, use_folders, dest, watch=False, resume=False):
+        """Start importing `folder`. Returns an error message, or None when started.
+        `resume` (a watch restarted with the app) accepts a folder that isn't there yet."""
         store = self.app["store"]
-        if not os.path.isdir(folder):
+        if not resume and not os.path.isdir(folder):
             return "That folder doesn't exist (is the drive plugged in?)."
         if is_inside(folder, store.root) or is_inside(store.root, folder):
             return "That folder is the app's data folder (or contains it). Choose the folder the photos are in."
@@ -988,11 +1009,17 @@ class FolderImport:
             if self.state.get("running"):
                 return "An import is already running."
             self.stop_flag = False
+            self.wake.clear()
             self.state = {"running": True, "phase": "scanning", "folder": folder, "dest": dest,
+                          "watch": bool(watch), "from": guest, "event": event,
                           "started_at": now_iso(), "finished_at": "", "files_total": 0, "bytes_total": 0,
                           "files": 0, "bytes": 0, "added": 0, "duplicates": 0, "failed": 0, "skipped": 0,
-                          "now": "", "errors": [], "stopped": False, "done": False}
-        threading.Thread(target=self.run, args=(store, folder, guest, event, use_folders, dest),
+                          "now": "", "errors": [], "stopped": False, "done": False,
+                          "waiting": 0, "missing": False, "looks": 0, "looked_at": "", "added_at": ""}
+        if watch:
+            store.set_watch({"folder": folder, "from": guest, "event": event,
+                             "use_folders": bool(use_folders), "dest": dest})
+        threading.Thread(target=self.run, args=(store, folder, guest, event, use_folders, dest, bool(watch)),
                          daemon=True).start()
         return None
 
@@ -1003,52 +1030,124 @@ class FolderImport:
             errs.append({"file": rel, "error": msg})
             del errs[:-self.ERRORS_KEPT]
 
-    def run(self, store, folder, guest, event, use_folders, dest):
-        st = self.state
-        try:
-            files, skipped = [], 0
-            for dirpath, dirnames, names in os.walk(folder):
-                # hidden and system folders (".thumbnails", "$RECYCLE.BIN", "System Volume Information")
-                dirnames[:] = sorted(d for d in dirnames if not d.startswith((".", "$")) and d != "System Volume Information")
-                for name in sorted(names):
-                    if self.stop_flag:
-                        raise _Stopped()
-                    path = os.path.join(dirpath, name)
-                    if name.startswith(".") or os.path.splitext(name)[1].lower() not in ALLOWED_EXT:
-                        skipped += 1
-                        continue
-                    try:
-                        size = os.path.getsize(path)
-                    except OSError:
-                        continue
-                    files.append((path, os.path.relpath(path, folder), size))
-                with self.lock:
-                    st.update(files_total=len(files), bytes_total=sum(f[2] for f in files), skipped=skipped)
-            with self.lock:
-                st["phase"] = "copying"
-            events = self.app["config"].get("events") or []
-            for path, rel, size in files:
+    def _scan(self, folder, count_as_you_go):
+        """Media files under `folder` as [(path, rel, size, mtime_ns)], plus how many
+        other files were left out. Hidden and system folders are not looked in."""
+        files, skipped, todo = [], 0, [folder]
+        cut = len(os.path.join(folder, ""))  # paths below start with this: the rest is the relative path
+        while todo:
+            here = todo.pop()
+            try:
+                with os.scandir(here) as it:
+                    entries = sorted(it, key=lambda e: e.name)
+            except OSError:
+                continue
+            subdirs = []
+            for e in entries:
                 if self.stop_flag:
                     raise _Stopped()
-                with self.lock:
-                    st["now"] = rel
-                info = {"name": os.path.basename(path), "guest": guest,
-                        "event": event_for(rel, events, event) if use_folders else event,
-                        "note": "", "ua": "", "import": True, "dest": dest}
                 try:
-                    res = store.add_file(path, info, stop=lambda: self.stop_flag)
-                except OSError as err:
-                    if getattr(err, "errno", None) == 28:
-                        raise
-                    self._error(rel, err.strerror or str(err))
-                    res = False
-                if res is None:
-                    raise _Stopped()
+                    if e.is_dir():
+                        # ".thumbnails", "$RECYCLE.BIN", "System Volume Information"
+                        if not e.name.startswith((".", "$")) and e.name != "System Volume Information":
+                            subdirs.append(e.path)
+                        continue
+                    if e.name.startswith(".") or os.path.splitext(e.name)[1].lower() not in ALLOWED_EXT:
+                        skipped += 1
+                        continue
+                    st = e.stat()  # on Windows this comes with the listing: no extra disk read
+                except OSError:
+                    continue
+                files.append((e.path, e.path[cut:], st.st_size, st.st_mtime_ns))
+            todo.extend(reversed(subdirs))  # depth first, in name order, like os.walk
+            if count_as_you_go:
                 with self.lock:
-                    st["files"] += 1
-                    st["bytes"] += size
-                    if res:
-                        st["added" if res["status"] == "done" else "duplicates"] += 1
+                    self.state.update(files_total=len(files), bytes_total=sum(f[2] for f in files), skipped=skipped)
+        return files, skipped
+
+    def run(self, store, folder, guest, event, use_folders, dest, watch=False):
+        st = self.state
+        done = {}       # rel -> (size, mtime_ns) already dealt with (copied, already here or failed)
+        last_look = {}  # rel -> (size, mtime_ns) at the previous look, for files not dealt with yet
+        locked = {}     # rel -> looks on which another program held it open
+        events = self.app["config"].get("events") or []
+        try:
+            while True:
+                if watch and not os.path.isdir(folder):
+                    with self.lock:
+                        st.update(missing=True, phase="watching", waiting=0, looks=st["looks"] + 1, looked_at=now_iso())
+                else:
+                    first = not st["looks"]
+                    files, skipped = self._scan(folder, count_as_you_go=first and not watch)
+                    ready, waiting = [], 0
+                    seen_now = {}
+                    for path, rel, size, mtime in files:
+                        key = (size, mtime)
+                        if done.get(rel) == key:
+                            continue
+                        seen_now[rel] = key
+                        # Watching: copy a file only once it has stopped changing.
+                        if watch and (last_look.get(rel) != key or not size):
+                            waiting += 1
+                            continue
+                        ready.append((path, rel, size, mtime))
+                    last_look = seen_now
+                    with self.lock:
+                        if watch or not first:
+                            st["files_total"] += len(ready)
+                            st["bytes_total"] += sum(f[2] for f in ready)
+                        else:
+                            st.update(files_total=len(ready), bytes_total=sum(f[2] for f in ready))
+                        st.update(skipped=skipped, waiting=waiting, missing=False,
+                                  phase="copying" if ready or not watch else "watching")
+                    for path, rel, size, mtime in ready:
+                        if self.stop_flag:
+                            raise _Stopped()
+                        with self.lock:
+                            st["now"] = rel
+                        info = {"name": os.path.basename(path), "guest": guest,
+                                "event": event_for(rel, events, event) if use_folders else event,
+                                "note": "", "ua": "", "import": True, "dest": dest, "watch": watch}
+                        try:
+                            res = store.add_file(path, info, stop=lambda: self.stop_flag)
+                        except OSError as err:
+                            if getattr(err, "errno", None) == 28:
+                                raise
+                            if watch and isinstance(err, PermissionError) and locked.get(rel, 0) + 1 < self.LOCKED_TRIES:
+                                locked[rel] = locked.get(rel, 0) + 1   # still open in the camera app: next look
+                                with self.lock:
+                                    st["files_total"] -= 1
+                                    st["bytes_total"] -= size
+                                    st["waiting"] += 1
+                                last_look.pop(rel, None)
+                                continue
+                            if watch and isinstance(err, FileNotFoundError):  # renamed or deleted meanwhile
+                                with self.lock:
+                                    st["files_total"] -= 1
+                                    st["bytes_total"] -= size
+                                continue
+                            self._error(rel, err.strerror or str(err))
+                            res = False
+                        if res is None:
+                            raise _Stopped()
+                        done[rel] = (size, mtime)
+                        locked.pop(rel, None)
+                        with self.lock:
+                            st["files"] += 1
+                            st["bytes"] += size
+                            if res:
+                                st["added" if res["status"] == "done" else "duplicates"] += 1
+                                if res["status"] == "done":
+                                    st["added_at"] = now_iso()
+                    with self.lock:
+                        st.update(now="", looks=st["looks"] + 1, looked_at=now_iso(),
+                                  phase="watching" if watch else st["phase"])
+                if not watch:
+                    break
+                self.wake.wait(self.interval)
+                self.wake.clear()
+                if self.stop_flag:
+                    raise _Stopped()
             with self.lock:
                 st["done"] = True
         except _Stopped:
@@ -1059,7 +1158,19 @@ class FolderImport:
                         else "Stopped: %s" % (err.strerror or err))
         finally:
             with self.lock:
-                st.update(running=False, now="", phase="finished", finished_at=now_iso())
+                st.update(running=False, now="", phase="finished", finished_at=now_iso(), waiting=0)
+
+
+def resume_watch(app):
+    """Start the watch folder again if one was running when the app last closed."""
+    w = app["store"].settings.get("watch")
+    if not w:
+        return None
+    err = app["importer"].start(w["folder"], w["from"], w["event"], w["use_folders"], w["dest"],
+                                watch=True, resume=True)
+    if err:
+        app["store"].set_watch(None)
+    return err
 
 
 def _same_size(path, size):
@@ -1555,6 +1666,11 @@ class Store:
                 self.settings["guest_gallery"] = saved["guest_gallery"]
             if isinstance(saved, dict) and SHA_RE.match(str(saved.get("gallery_cover", ""))):
                 self.settings["gallery_cover"] = saved["gallery_cover"]
+            w = saved.get("watch") if isinstance(saved, dict) else None
+            if isinstance(w, dict) and isinstance(w.get("folder"), str) and w["folder"] \
+                    and isinstance(w.get("from"), str) and isinstance(w.get("event"), str) \
+                    and isinstance(w.get("use_folders"), bool) and w.get("dest") in ("review", "approved"):
+                self.settings["watch"] = {k: w[k] for k in ("folder", "from", "event", "use_folders", "dest")}
         except (OSError, ValueError):
             pass
         self.max_bytes = max_bytes
@@ -1792,6 +1908,16 @@ class Store:
             return 0
 
     # -- settings
+    def set_watch(self, watch):
+        """Remember the watched folder (a dict), or forget it (None), so a restart resumes it."""
+        with self.lock:
+            if watch:
+                self.settings["watch"] = watch
+            else:
+                self.settings.pop("watch", None)
+            self.ensure_dirs()
+            write_json(self.settings_path, self.settings)
+
     def set_gallery(self, mode):
         with self.lock:
             self.settings["guest_gallery"] = mode
@@ -2294,9 +2420,10 @@ class Store:
                 "received_at": received,
                 "seconds": round(took, 2),
                 "mb_per_s": round(total / 1048576 / took, 2),
-                "device": "Imported on the laptop" if info.get("import") else device_from_ua(info["ua"]),
+                "device": ("Watch folder on the laptop" if info.get("watch") else "Imported on the laptop")
+                          if info.get("import") else device_from_ua(info["ua"]),
                 "user_agent": info["ua"],
-                "source": "import" if info.get("import") else "guest",
+                "source": ("watch" if info.get("watch") else "import") if info.get("import") else "guest",
                 "status": status,
             }
             if status == "approved":
@@ -3101,12 +3228,13 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict) or not isinstance(body.get("folder"), str) or not body["folder"].strip():
                 return self.send_json(400, {"error": "Choose the folder to import."})
             guest, event = body.get("from", ""), body.get("event", "")
-            dest = body.get("dest", "review")
+            dest, watch = body.get("dest", "review"), body.get("watch", False)
             if not isinstance(guest, str) or len(guest) > 60 or not isinstance(event, str) or len(event) > 40 \
-               or dest not in ("review", "approved"):
-                return self.send_json(400, {"error": "from and event are short text; dest is review or approved."})
+               or dest not in ("review", "approved") or not isinstance(watch, bool):
+                return self.send_json(400, {"error": "from and event are short text; dest is review or approved; "
+                                                     "watch is true or false."})
             err = self.app["importer"].start(resolve_folder(body["folder"]), guest.strip(), event.strip(),
-                                             body.get("use_folders") is not False, dest)
+                                             body.get("use_folders") is not False, dest, watch=watch)
             if err:
                 return self.send_json(409 if "already running" in err else 400, {"error": err})
             return self.send_json(200, self.app["importer"].snapshot())
@@ -3310,6 +3438,7 @@ def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=
     app["importer"] = FolderImport(app)
     app["pick_folder"] = pick_folder  # tests replace this: it opens a window on the laptop
     Handler.app = app
+    resume_watch(app)
     last_err = None
     for p in range(port, port + 6):
         try:
@@ -3371,6 +3500,9 @@ def main(argv=None):
     print("  Photos land in:  %s" % app["store"].review)
     print("  Review screen:   http://localhost:%d/" % p)
     print("  TV wall:         http://localhost:%d/wall" % p)
+    watching = app["importer"].snapshot()
+    if watching.get("running") and watching.get("watch"):
+        print("  Watching:        %s (from last time; stop it on the Import screen)" % watching["folder"])
     if app["port80"] != "ok" and not args.no_port80:
         print("  Auto-open:       off (%s)" % app["port80"])
     left_on = hosts_block_ip(read_hosts()) if os.name == "nt" else None

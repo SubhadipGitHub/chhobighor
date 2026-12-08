@@ -36,6 +36,9 @@
 .ui-activity .bar{width:64px;height:6px;border-radius:6px;background:rgba(247,241,230,.15);overflow:hidden;flex:none}
 .ui-activity .bar i{display:block;height:100%;background:#F2A93B;transition:width .5s}
 .ui-activity:focus-visible{outline:2px dashed #F2A93B;outline-offset:3px}
+.ui-activity[data-kind=watch] .ui-spin{animation:none;width:.55em;height:.55em;border:0;background:#2FA36B;box-shadow:0 0 0 3px rgba(47,163,107,.25)}
+.ui-activity[data-kind=watch] .ui-spin.away{background:#F2A93B;box-shadow:0 0 0 3px rgba(242,169,59,.25)}
+.ui-activity[data-kind=watch] .bar{display:none}
 @media (max-width:640px){.ui-activity{left:16px;right:16px;bottom:84px;border-radius:14px}}
 
 @keyframes ui-rot{to{transform:rotate(360deg)}}
