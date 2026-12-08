@@ -221,6 +221,10 @@
       <label class="f">New moment after a gap of, minutes <input type="number" id="moment_gap_minutes" min="5" max="480"></label>
       <label class="f">Largest gallery zip, MB <input type="number" id="gallery_zip_max_mb" min="50" max="4096"></label>
     </div>
+    <div class="row">
+      <label class="f">Photos in the album (0 = no target) <input type="number" id="album_target" min="0" max="1000"></label>
+    </div>
+    <p class="help">If your printed album has a set number of photos, the Library counts your ★ favourites against it: “36 / 40”.</p>
     <div class="info">
       <span>Port</span><span id="port"></span>
     </div>
@@ -261,7 +265,7 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var NUMS = ["wall_photo_seconds", "wall_video_max_seconds", "wall_collage_every", "max_file_mb", "moment_gap_minutes", "gallery_zip_max_mb",
-              "music_volume", "video_volume"];
+              "music_volume", "video_volume", "album_target"];
   var state = { saved: null, events: [], frame: "none", theme: "ivory", custom: false, firstRun: false, ranges: {} };
 
   function msg(text, kind) { $("msg").textContent = text; $("msg").className = "msg" + (kind ? " " + kind : ""); }

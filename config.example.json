@@ -22,5 +22,6 @@
   "music_shuffle": true,
   "guest_language": "en",
   "event_date": "",
-  "gallery_theme": "ivory"
+  "gallery_theme": "ivory",
+  "album_target": 0
 }

@@ -99,6 +99,7 @@ Either way:
 It stays quick with thousands of photos: the page gets only the layout first, and loads photos a screenful at a time as you scroll (grey placeholders shimmer until they arrive). Filters (★, events, with counts) are applied by the app, and **Select all** or **Select moment** selects without loading anything.
 
 - **Star favourites:** hover a photo and tap ★, or press **S** in the large view. **★ Favourites** filters to just those.
+- **Picking for a printed album?** In Settings → **Limits and library**, set **Photos in the album** (say 40). The ★ Favourites button then counts your picks against it, for example **36 / 40**. The line under the title says how many are left, or how many too many; the count turns green when it's exact and amber when you're over. 0 turns this off.
 - **Fix the event:** a guest picked the wrong one? Select the photos and use **Move to event…**. The files are refiled into that event's folder.
 - **Export an album:** select photos (or **Select moment**), then **Export album…**. The originals stay put. Copies go to `ChhobighorData\albums\<name>\`, numbered in the order they were taken, with an `index.html` that opens them as a gallery in any browser. Copy that folder to a USB stick or share it as it is.
 
