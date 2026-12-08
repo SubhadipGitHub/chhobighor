@@ -162,6 +162,15 @@ Previews and exported albums are not backed up; they can be made again from the 
 - **Print or save as PDF** prints each spread on its own page at the real size (the browser's print dialog can save a PDF to send to a print shop). Full-size photos are used, not the previews.
 - **Save spreads as JPEGs (300 dpi)** writes `albums\<album name>\spreads\spread-001.jpg`, `spread-002.jpg`, … (a 30 × 30 cm spread is 7087 × 3543 pixels). Saving again with the same name replaces them.
 
+## Highlight reel: a slideshow video
+
+**Highlight reel** (in the Library's albums strip, or `/reel`) makes a video of your ★ favourite photos, on this laptop, with no internet:
+- a title card (your names and the date), each photo in turn, whole, over a blurred copy of itself with a slow zoom and crossfades, and a closing card ("Thank you for celebrating with us"; change any of the words);
+- a song from the music folder in Settings, faded in and out (a short song repeats), or no music;
+- **16:9 for the TV** or **9:16 for phones**, 1080p or 720p, 2 to 5 seconds per photo.
+
+**Preview** plays it on the page. **Record and save** records it in real time, so it takes as long as the reel, and **keep the window in front** meanwhile (a hidden window stops drawing). It is saved as `albums\<name>\<name> 16x9.mp4` (or `9x16`); a browser that can't record MP4 saves WebM instead. The video may open with the title card held still for a few seconds while the laptop's video encoder starts. Photos this laptop's browser can't open (HEIC on Windows) are left out.
+
 ## Sharing with guests: the gallery
 
 The **Guest gallery** card at the top of the Library opens a gallery that guests reach on their phones at `http://<laptop>:8080/gallery`. The card shows that address and a QR code. Once it's open, the upload page also shows a **Gallery** button.
@@ -302,6 +311,7 @@ web/share.html       the join screen with the two QR codes (laptop only)
 web/print.html       printable table cards: poster, cards, table tent (laptop only)
 web/album.html       album pages: favourites laid out as printed spreads, PDF or 300-dpi JPEGs (laptop only)
 web/layout.js        the photo layout shared by the TV wall's collages and the album pages
+web/reel.html        highlight reel: a slideshow video of the favourites with a song (laptop only)
 web/check.html       the network check / phone test page (laptop only)
 web/vendor/          QR code library (MIT, Kazuhiko Arase); face/: the face model for Find me
                      (@vladmandic/face-api 1.7.15, MIT, with TensorFlow.js 4.22.0, Apache-2.0)

@@ -2104,6 +2104,37 @@ class ServerTest(unittest.TestCase):
             except OSError:
                 pass
 
+    def test_highlight_reel_is_saved_into_albums(self):
+        video = os.urandom(300000)
+
+        def send(data=video, ctype="video/mp4", name="Riya & Arun highlights", shape="16x9"):
+            return self.req("POST", "/api/reel", body=data,
+                            headers={"Content-Type": ctype, "X-Reel-Name": quote(name), "X-Reel-Shape": shape})
+        try:
+            st, page = self.req("GET", "/reel")
+            self.assertEqual(st, 200)
+            self.assertIn(b"<title>Highlight reel", page)
+            st, body = send()
+            self.assertEqual(st, 200, body)
+            self.assertEqual(body, {"album": "Riya _ Arun highlights", "file": "Riya _ Arun highlights 16x9.mp4"})
+            path = os.path.join(self.store.root, "albums", body["album"], body["file"])
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), video)
+            self.assertEqual(send(data=b"again", ctype="video/webm;codecs=vp9,opus", shape="9x16")[1]["file"],
+                             "Riya _ Arun highlights 9x16.webm")
+            self.assertEqual(send(data=b"newer")[0], 200)  # the same name and shape: replaced
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), b"newer")
+            self.assertIn(body["album"], self.store.albums())
+            for bad in ({"ctype": "video/avi"}, {"shape": "4x3"}, {"name": ""}, {"name": "x" * 61}, {"data": b""}):
+                self.assertEqual(send(**bad)[0], 400, bad)
+            self.as_guest()
+            self.assertEqual(self.req("GET", "/reel")[0], 404)
+            self.assertEqual(send()[0], 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            shutil.rmtree(os.path.join(self.store.root, "albums", "Riya _ Arun highlights"), ignore_errors=True)
+
     def test_pick_folder_uses_the_laptops_picker(self):
         real = self.app["pick_folder"]
         try:
