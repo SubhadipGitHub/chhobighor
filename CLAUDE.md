@@ -66,7 +66,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
     - `_review/` (top level only) holds new uploads, named `YYYYMMDD-HHMMSS_<guest>_<safe original name>`.
     - `library/<event>/` holds approved items. `folder_name()` turns the guest-supplied event into a safe folder name (`Unsorted` if empty).
     - `_rejected/` holds rejected items.
-  - Sidecar fields: guest, event, note, size, sha256, received_at, `taken_at`, `taken_source`, seconds, mb_per_s, device, user_agent, status, plus `favourite` and `approved_at`/`rejected_at`/`review_at` after moves.
+  - Sidecar fields: guest, event, note, size, sha256, received_at, `taken_at`, `taken_source`, seconds, mb_per_s, device, user_agent, status, plus `favourite` and `approved_at`/`rejected_at`/`review_at` after moves, and for measured photos `sharp`, `dhash`, `colors` (see Smart review).
   - **Capture time.** `best_taken_at()` picks the first available source, recorded in `taken_source`:
     1. `capture_time()`: JPEG EXIF DateTimeOriginal via `jpeg_taken_at`/`_exif_datetime`, or MP4/MOV `moov/mvhd` creation_time via `mp4_taken_at`, converted UTC → local (`file`);
     2. a timestamped file name, `name_time()` (`name`);
@@ -87,6 +87,23 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - It posts the result to `POST /api/thumbs/<sha>` (`Content-Type: image/jpeg`, ≤ 1.5 MB, must start with FFD8), or reports `/api/thumbs/<sha>/failed`. Failures are kept in memory and never retried (for example HEIC on Windows).
   - Previews are stored in `<data>/.thumbs/<sha>.jpg`; `Store.thumbs` is the set of shas that have one, and `public()` exposes `thumb`.
   - Laptop pages use `/thumb/<sha>`, guests `/g/<sha>/thumb`.
+  - A timeout (`TIMEOUT`, 20 s: a busy or background tab) is **not** reported as failed. The lease just runs out and the item is retried. Only real decode errors are reported.
+- **Smart review** (1.2). While a photo is on the canvas, `thumbs.js` `measure()` also measures it at 512 px (long edge):
+  - **`sharp`:** the Laplacian variance of the 4 sharpest cells of an 8×8 grid, so a sharp face on a soft background isn't blurry.
+  - **`dhash`:** a 64-bit dHash, 16 hex digits.
+  - **`colors`:** a 4×4 grid of average RGB, 96 hex digits.
+
+  **Transport and storage.** The measurements go out as `X-Sharp`/`X-DHash`/`X-Colors` with the preview. `quality_from()` checks them; garbage is ignored and the preview is still saved. `Store.set_quality()` writes them to the sidecar (setting `sig`, calling `changed()`).
+
+  **Backfill.** Photos that got a preview earlier and lack `colors` are leased by `thumbs_wanted()` (`measure_leases`, after previews) as `{measure: true, url: /thumb/<sha>}`. `thumbs.js` measures the preview and posts `POST /api/quality/<sha>` (`{sharp, dhash, colors}` or `{failed: true}` → `measure_failed`, in memory). Videos are never measured.
+
+  **Thresholds** (calibrated on real photos and blurred or shifted copies; the preview reads about 0.6× of the original):
+  - `public()` sets `blurry` when `sharp < BLUR_LIMIT` (40). Sharp photos scored 120+, even from previews; copies blurred by 0.4% of the width scored under 40.
+  - Pure `similar_groups(items)` groups photos within `SIMILAR_BITS` (10) dHash bits **and** `SIMILAR_COLORS` (12) mean colour difference, taken within `SIMILAR_SECONDS` (120). A burst measured 2–6 bits and colour ~1; different scenes with a similar layout 3–10 bits but colour 19+.
+  - **Complete linkage:** a photo joins a group only if it matches every member (no chaining, because "reject the rest" must never reject a different picture). Groups are capped at `SIMILAR_MAX` (20).
+  - Members are ordered sharpest first, and `best` is the first.
+
+  **Cost and API.** It takes about 70 ms for 3,000 photos; `/api/items` caches it per `(store, version, status)` in `app["similar_cache"]` and sends `similar: [{ids, best}]`.
 - **Guest gallery.** `Store.gallery()` returns only `id, kind, ext, guest, event, taken_at, size, thumb`. `/g/<sha>` streams with `cache=False` (`no-store`), so closing the gallery takes effect at once; `?dl=1` adds `Content-Disposition` via `download_name()` and `content_disposition()` (RFC 5987). `send_gallery_zip()` streams photos only (no videos), with `ZIP_STORED`, through `_StreamSink`. The sink is unseekable, so zipfile writes data descriptors; with no Content-Length the response ends when the connection closes. It returns 413 above `gallery_zip_max_mb`.
 - **Media.** `GET /media/<sha>` (laptop only) streams with HTTP Range support (`send_media`). It reopens the file for each 1 MB block, so a paused video in the browser doesn't hold a Windows file lock that would block a move. Responses are cacheable as immutable, because the URL is the content hash.
 - **Review/wall APIs** (laptop only):
@@ -161,7 +178,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 Plain HTML with inline CSS and inline vanilla JS (ES5-style IIFE, `fetch` and Promises, no framework, no build). Pages are served with `Cache-Control: no-store`.
 
 - `guest.html` is the phone flow in three steps: name, event and note → pick files (max 50, consent box) → send. It builds a stable upload id from an FNV hash of guest|name|size|lastModified, so a re-send resumes. It retries with backoff and remembers the guest name in `localStorage` (`chg-guest`).
-- `review.html` (laptop `/` and `/review`) has three tabs: To review / On the wall / Rejected. It offers event chips, a guest filter, multi-select bulk actions, per-tile quick actions, a lightbox (keys A/R/U/←/→/Esc) and an Undo toast. It polls every 3 s and renders keyed tiles, so polling never resets scroll or selection. Videos are not embedded in the grid, so browser media connections don't pile up; they play only in the lightbox, which releases the `src` on close.
+- `review.html` (laptop `/` and `/review`) has three tabs: To review / On the wall / Rejected. It offers event chips, a guest filter, multi-select bulk actions, per-tile quick actions, a lightbox (keys A/R/U/←/→/Esc) and an Undo toast. It polls every 3 s and renders keyed tiles, so polling never resets scroll or selection. Smart review adds the **Looks blurry · N** and **Similar · N groups** chips (`state.view`) and tile flags (Blurry / Sharpest of N / N similar, part of `tileSig`). In the Similar view, `groupHead()` puts a full-width header before each group, with **Keep the sharpest, reject N** (the normal `move()`, so Undo works). `render()` places a mixed list of headers and tiles. Videos are not embedded in the grid, so browser media connections don't pile up; they play only in the lightbox, which releases the `src` on close.
 - `wall.html` is the TV slideshow: crossfading slides with a blurred backdrop, a guest/event/note caption, and a corner QR. It shows newly approved items next and otherwise loops. It polls every 3 s, and a slide taken off the wall is removed at once. Items the browser can't decode (HEIC, some HEVC) are skipped. With nothing approved it shows an idle screen with both QR codes. Keys: Space, ←/→, F, Q, M.
   - **Sound.** One `<audio id="music">` plays the `/api/music` playlist (shuffled per round, never the same song twice in a row; re-listed every 60 s). `soundUpdate()` runs on every slide change, poll, mute and pause: a video whose `audio` isn't `"music"` is unmuted at `video_volume` and the music fades (`fadeTo`) and pauses; under photos, collages and `"music"` videos the music fades back to `music_volume`. A change of `audio` for the video on screen applies at the next poll. M and the top-right `#soundBtn` mute everything; the choice is kept in `localStorage` `chg-wall-muted`. When the browser refuses sound (`NotAllowedError`, no click yet), `#soundHint` asks for a click and the first click or key retries. `wall_sound: false` hides the button and keeps everything silent. Videos always start muted (so autoplay works) and are unmuted by `soundUpdate()`; a retiring slide's video is muted at once.
   - **Never crop; always responsive.** A test checks that `wall.html` has no `object-fit: cover` and no zoom past 1.0.

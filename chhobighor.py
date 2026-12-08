@@ -17,6 +17,7 @@ import html
 import ipaddress
 import json
 import mimetypes
+import operator
 import os
 import re
 import shutil
@@ -179,6 +180,17 @@ def validate_config(body):
 GALLERY_MODES = ("off", "favourites", "all")
 THUMB_MAX = 1536 * 1024
 THUMB_LEASE_SECONDS = 90
+# Smart review. thumbs.js measures each photo at 512 px (long edge): "sharp" is the
+# Laplacian variance of its sharpest cells, "dhash" a 64-bit difference hash.
+# Calibrated on real photos: sharp ones scored 120+ (even soft art, even measured from
+# the preview), versions blurred by 0.4% of their width or more scored under 40.
+BLUR_LIMIT = 40.0
+SIMILAR_BITS = 10          # dHash bits that may differ: a 2-5% camera shift moves 1-16, other photos ~28
+SIMILAR_COLORS = 12        # mean colour difference (0-255) over the 4x4 grid: a burst ~1, other scenes 19+
+SIMILAR_SECONDS = 120      # ...and only between photos taken this close together
+SIMILAR_MAX = 20           # a longer burst starts a new group (keeps grouping fast, and choices sane)
+DHASH_RE = re.compile(r"^[0-9a-f]{16}$")
+COLORS_RE = re.compile(r"^[0-9a-f]{96}$")   # 4x4 cells x RGB, 2 hex digits each
 
 ALLOWED_EXT = {
     ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif",
@@ -201,6 +213,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 MEDIA_RE = re.compile(r"^/media/([0-9a-f]{64})$")
 THUMB_RE = re.compile(r"^/thumb/([0-9a-f]{64})$")
+QUALITY_RE = re.compile(r"^/api/quality/([0-9a-f]{64})$")
 THUMB_POST_RE = re.compile(r"^/api/thumbs/([0-9a-f]{64})(/failed)?$")
 GALLERY_RE = re.compile(r"^/g/([0-9a-f]{64})(/thumb)?$")
 MUSIC_RE = re.compile(r"^/music/([0-9a-f]{16})$")
@@ -1267,6 +1280,59 @@ def group_moments(items, gap_minutes):
     return moments
 
 
+def similar_groups(items, max_bits=SIMILAR_BITS, max_colors=SIMILAR_COLORS, window_s=SIMILAR_SECONDS):
+    """Group near-identical photos (bursts, the same shot twice) taken close together.
+
+    `items` are public dicts with "id", "dhash", "colors", "taken_at" and optionally
+    "sharp". Two photos are similar when their dHashes differ in at most `max_bits`
+    bits, their colour grids by at most `max_colors` on average, and they were taken
+    within `window_s` seconds. A photo joins a group only if it is similar to every
+    photo in it, so A~B and B~C never drag an unlike C in with A: "keep the sharpest,
+    reject the rest" must never reject a different picture.
+    Returns [{"ids": [...], "best": id}] for groups of 2 or more, sharpest first,
+    ordered by when each group starts. Pure, so it is tested directly.
+    """
+    rows = []
+    for it in items:
+        h, c = it.get("dhash") or "", it.get("colors") or ""
+        if not DHASH_RE.match(h) or not COLORS_RE.match(c):
+            continue
+        try:
+            when = dt.datetime.fromisoformat(it["taken_at"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            continue
+        rows.append((when, it["id"], int(h, 16), bytes.fromhex(c), it.get("sharp")))
+    rows.sort(key=lambda r: (r[0], r[1]))
+
+    limit, sub = max_colors * 48, operator.sub
+    groups = []
+    for r in rows:
+        home, when, h, c = None, r[0], r[2], r[3]
+        for g in reversed(groups):  # the most recent group that it fits entirely
+            if when - g[0][0] > window_s:
+                break               # this group (and every older one) started too long ago
+            if len(g) >= SIMILAR_MAX:
+                continue
+            for m in g:             # cheapest test first
+                if (h ^ m[2]).bit_count() > max_bits or sum(map(abs, map(sub, c, m[3]))) > limit:
+                    break
+            else:
+                home = g
+                break
+        if home is None:
+            groups.append([r])
+        else:
+            home.append(r)
+    out = []
+    for members in groups:
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda r: (-(r[4] if isinstance(r[4], (int, float)) else -1), r[0], r[1]))
+        out.append((min(m[0] for m in members), {"ids": [m[1] for m in members], "best": members[0][1]}))
+    out.sort(key=lambda g: (g[0], g[1]["best"]))
+    return [g for _, g in out]
+
+
 def sha256_of(path):
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -1427,6 +1493,8 @@ class Store:
         self.thumbs = {n[:-4] for n in os.listdir(self.thumbs_dir) if n.endswith(".jpg") and SHA_RE.match(n[:-4])}
         self.thumb_leases = {}         # sha -> lease expiry (a laptop page is making its preview)
         self.thumb_failed = set()      # the laptop browser couldn't decode these (e.g. HEIC)
+        self.measure_leases = {}       # sha -> lease expiry (a page is measuring its preview)
+        self.measure_failed = set()
         self.settings_path = os.path.join(self.root, "settings.json")
         self.cover_path = os.path.join(self.root, "cover.jpg")  # the gallery cover, drawn by the laptop browser
         self.settings = {"guest_gallery": (defaults or {}).get("guest_gallery", "off"), "gallery_cover": ""}
@@ -1580,6 +1648,9 @@ class Store:
             "taken_at": m.get("taken_at") or m.get("received_at", ""),
             "favourite": bool(m.get("favourite")),
             "thumb": sha in self.thumbs,
+            # smart review (photos, once the laptop browser has measured them)
+            "sharp": m.get("sharp"), "dhash": m.get("dhash", ""), "colors": m.get("colors", ""),
+            "blurry": isinstance(m.get("sharp"), (int, float)) and m["sharp"] < BLUR_LIMIT,
             # videos only: "own" plays the video's sound on the wall, "music" keeps the playlist going
             "audio": "music" if m.get("audio") == "music" else "own",
         }
@@ -1736,7 +1807,40 @@ class Store:
                             "kind": "video" if os.path.splitext(it["path"])[1].lower() in VIDEO_EXT else "photo"})
             left = sum(1 for sha, it in self.items.items() if sha not in self.thumbs
                        and sha not in self.thumb_failed and it["meta"]["status"] != "rejected")
+            # Photos that got their preview before smart review existed: measure the preview.
+            if len(out) < limit:
+                more = [(it["meta"]["status"] != "review", it["meta"].get("received_at", ""), sha)
+                        for sha, it in self.items.items()
+                        if sha in self.thumbs and "colors" not in it["meta"] and sha not in self.measure_failed
+                        and self.measure_leases.get(sha, 0) < now and it["meta"]["status"] != "rejected"
+                        and os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT]
+                more.sort()
+                for _, _, sha in more[:limit - len(out)]:
+                    self.measure_leases[sha] = now + THUMB_LEASE_SECONDS
+                    out.append({"id": sha, "url": "/thumb/" + sha, "kind": "photo", "measure": True})
         return out, left
+
+    def set_quality(self, sha, sharp, dhash, colors):
+        """Store a photo's measurements (see BLUR_LIMIT) in its sidecar. False if unknown."""
+        with self.lock:
+            self.measure_leases.pop(sha, None)
+            it = self.items.get(sha)
+            if not it or os.path.splitext(it["path"])[1].lower() in VIDEO_EXT:
+                return False
+            new = dict(it["meta"], sharp=round(float(sharp), 1), dhash=dhash, colors=colors)
+            try:
+                write_json(it["path"] + ".json", new)
+            except OSError:
+                return False
+            it["meta"], it["sig"] = new, file_sig(it["path"] + ".json")
+            self.changed()
+            return True
+
+    def measure_failed_for(self, sha):
+        with self.lock:
+            if sha in self.items:
+                self.measure_failed.add(sha)
+            self.measure_leases.pop(sha, None)
 
     def save_thumb(self, sha, data):
         with self.lock:
@@ -2098,6 +2202,18 @@ class _StreamSink:
     def flush(self):
         pass
 
+def quality_from(sharp, dhash, colors):
+    """(sharp, dhash, colors) from what thumbs.js sent, or None if it isn't a measurement."""
+    try:
+        v = float(sharp)
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= v < 1e9) or not all(isinstance(x, str) for x in (dhash, colors)) \
+            or not DHASH_RE.match(dhash) or not COLORS_RE.match(colors):
+        return None
+    return v, dhash, colors
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Chhobighor/" + VERSION
     app = None  # set in main()
@@ -2287,6 +2403,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "Not a JPEG."})
         if not store.save_thumb(sha, data):
             return self.send_json(404, {"error": "Unknown item."})
+        q = quality_from(self.headers.get("X-Sharp"), self.headers.get("X-DHash"), self.headers.get("X-Colors"))
+        if q:
+            store.set_quality(sha, *q)
         return self.send_json(200, {"ok": True})
 
     def handle_frame_upload(self):
@@ -2565,8 +2684,13 @@ class Handler(BaseHTTPRequestHandler):
                                             "devices": devices, "counts": store.counts()}, etag=tag)
             if path == "/api/items":
                 status = (parse_qs(url.query).get("status") or ["review"])[0]
-                return self.send_json(200, {"items": store.list(status), "counts": store.counts(),
-                                            "events": cfg["events"]}, etag=tag)
+                items = store.list(status)
+                key = (id(store), store.version, status)  # several pages poll this: group once per change
+                cached = self.app.get("similar_cache")
+                if not cached or cached[0] != key:
+                    cached = self.app["similar_cache"] = (key, similar_groups(items))
+                return self.send_json(200, {"items": items, "counts": store.counts(),
+                                            "events": cfg["events"], "similar": cached[1]}, etag=tag)
             if path == "/api/library":
                 items = store.list("approved")
                 return self.send_json(200, {
@@ -2733,6 +2857,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "guest_gallery must be off, favourites or all."})
             self.app["store"].set_gallery(mode)
             return self.send_json(200, {"settings": dict(self.app["store"].settings)})
+        m = QUALITY_RE.match(path)
+        if m and self.is_laptop():
+            body = self.read_json()
+            body = body if isinstance(body, dict) else {}
+            store = self.app["store"]
+            if body.get("failed"):
+                store.measure_failed_for(m.group(1))
+                return self.send_json(200, {"ok": True})
+            q = quality_from(body.get("sharp"), body.get("dhash"), body.get("colors"))
+            if not q or isinstance(body.get("sharp"), bool):
+                return self.send_json(400, {"error": "Send sharp (a number), dhash (16 hex digits) and colors (96)."})
+            if not store.set_quality(m.group(1), *q):
+                return self.send_json(404, {"error": "Unknown photo."})
+            return self.send_json(200, {"ok": True})
         m = THUMB_POST_RE.match(path)
         if m and self.is_laptop():
             return self.handle_thumb(m.group(1), bool(m.group(2)))

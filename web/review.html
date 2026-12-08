@@ -78,6 +78,17 @@
   .badge .ui-ico{width:12px;height:12px;vertical-align:-2px;margin-left:3px}
   .btn.music{border-color:var(--marigold);color:var(--marigold)}
   .err{color:#FFB3A6}
+  /* smart review: blurry and similar photos */
+  .chip.smart{border-color:rgba(242,169,59,.45);color:#FFE3B5}
+  .chip.smart[aria-pressed=true]{background:var(--marigold);border-color:var(--marigold);color:var(--ink)}
+  .flags{position:absolute;left:8px;bottom:8px;display:flex;gap:4px;flex-wrap:wrap;pointer-events:none}
+  .flag{padding:2px 7px;border-radius:7px;background:rgba(18,23,48,.85);font-size:11px;font-weight:800;letter-spacing:.3px}
+  .flag.blur{color:#FFD7A0}
+  .flag.best{color:var(--ok)}
+  .ghead{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 4px 2px;border-top:1px solid rgba(247,241,230,.1)}
+  .ghead:first-child{border-top:none;padding-top:0}
+  .ghead b{font:600 18px/1.2 Georgia,serif}
+  .ghead span{color:var(--muted);font-size:14px}
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
 </head>
@@ -115,6 +126,8 @@
 
   <div class="bar">
     <div class="chips" id="events" role="group" aria-label="Filter by event"></div>
+    <button type="button" class="chip smart" id="fBlurry" aria-pressed="false" hidden></button>
+    <button type="button" class="chip smart" id="fSimilar" aria-pressed="false" hidden></button>
     <select id="guest" aria-label="Filter by guest"><option value="">All guests</option></select>
     <span class="spacer"></span>
     <label class="sel"><input type="checkbox" id="all"> <span id="selCount">Select all</span></label>
@@ -154,7 +167,8 @@
     rejected: [["review", "Back to review", "", "↩", "u"], ["approved", "Approve", "ok", "✓", "a"]]
   };
   var DONE = { approved: "on the wall", rejected: "rejected", review: "back in review" };
-  var state = { status: "review", items: [], shown: [], picked: {}, event: "", guest: "", tiles: {}, open: -1, undo: null, busy: false, etag: null };
+  var state = { status: "review", items: [], shown: [], picked: {}, event: "", guest: "", tiles: {}, open: -1, undo: null, busy: false, etag: null,
+                view: "", groups: [], groupOf: {}, heads: {} };
 
   function fmtTime(iso) { return iso ? iso.slice(11, 16) : ""; }
   function fmtDay(iso) { return iso ? iso.slice(5, 10).split("-").reverse().join("/") : ""; }
@@ -176,7 +190,7 @@
       .then(function (j) {
         if (down) { down = false; UI.toast("Connected again"); }
         if (!j || status !== state.status) return;
-        state.items = j.items; counts(j.counts); filters(j.events || []); render();
+        state.items = j.items; counts(j.counts); similar(j.similar || []); filters(j.events || []); render();
       })
       .catch(function () {
         if (!down) UI.toast("The app isn’t responding. Is it still running?", { type: "err" });
@@ -231,24 +245,88 @@
     }
   }
 
+  // ---- smart review: groups of near-identical photos (from the server) and blurry ones
+  function similar(groups) {
+    state.groups = groups; state.groupOf = {};
+    groups.forEach(function (g, gi) { g.ids.forEach(function (id) { state.groupOf[id] = { gi: gi, size: g.ids.length, best: g.best === id }; }); });
+    var blurry = state.items.filter(function (it) { return it.blurry; }).length;
+    var photos = groups.reduce(function (n, g) { return n + g.ids.length; }, 0);
+    if (state.view === "blurry" && !blurry) state.view = "";
+    if (state.view === "similar" && !groups.length) state.view = "";
+    $("fBlurry").hidden = !blurry;
+    $("fBlurry").textContent = "Looks blurry · " + blurry;
+    $("fBlurry").title = "Photos that came out soft or shaky, going by how sharp their sharpest part is";
+    $("fSimilar").hidden = !groups.length;
+    $("fSimilar").textContent = "Similar · " + groups.length + (groups.length === 1 ? " group" : " groups") + " (" + photos + ")";
+    $("fSimilar").title = "Near-identical photos taken within two minutes: keep the best of each";
+    $("fBlurry").setAttribute("aria-pressed", String(state.view === "blurry"));
+    $("fSimilar").setAttribute("aria-pressed", String(state.view === "similar"));
+  }
+  ["fBlurry", "fSimilar"].forEach(function (id) {
+    $(id).addEventListener("click", function () {
+      var v = id === "fBlurry" ? "blurry" : "similar";
+      state.view = state.view === v ? "" : v;
+      similar(state.groups); render(); window.scrollTo(0, 0);
+    });
+  });
+  // The header above each group in the Similar view, with its one-click tidy-up.
+  function groupHead(g, shown) {
+    var key = "g:" + g.best, h = state.heads[key];
+    if (!h) { h = document.createElement("div"); h.className = "ghead"; state.heads[key] = h; }
+    var sig = shown.join(",") + "|" + state.status;
+    if (h.dataset.sig === sig) return h;
+    h.dataset.sig = sig; h.innerHTML = "";
+    var b = document.createElement("b"); b.textContent = shown.length + " similar photos";
+    var guests = {}; shown.forEach(function (id) { var it = byId(id); if (it && it.guest) guests[it.guest] = 1; });
+    var s = document.createElement("span"); s.textContent = (Object.keys(guests).join(", ") || "No name") + " · the sharpest is first";
+    h.appendChild(b); h.appendChild(s);
+    var rest = shown.filter(function (id) { return id !== g.best; });
+    if (state.status !== "rejected" && rest.length && shown.indexOf(g.best) >= 0) {
+      var btn = document.createElement("button"); btn.type = "button"; btn.className = "btn bad";
+      btn.textContent = "Keep the sharpest, reject " + rest.length;
+      btn.addEventListener("click", function () { move(rest, "rejected", state.status); });
+      h.appendChild(btn);
+    }
+    return h;
+  }
+  function byId(id) { for (var i = 0; i < state.items.length; i++) if (state.items[i].id === id) return state.items[i]; return null; }
+
   // ---- grid (keyed, so polling never resets scroll or selection)
   function render() {
-    state.shown = state.items.filter(function (it) {
-      return (!state.event || it.event === state.event) && (!state.guest || (it.guest || "") === state.guest);
-    });
+    var pass = function (it) { return (!state.event || it.event === state.event) && (!state.guest || (it.guest || "") === state.guest); };
+    var nodes = [], heads = {};
+    if (state.view === "similar") {
+      var map = {}; state.items.forEach(function (it) { map[it.id] = it; });
+      state.shown = [];
+      state.groups.forEach(function (g) {
+        var members = g.ids.map(function (id) { return map[id]; }).filter(function (it) { return it && pass(it); });
+        if (members.length < 2) return;
+        var h = groupHead(g, members.map(function (it) { return it.id; }));
+        heads["g:" + g.best] = 1; nodes.push(h);
+        members.forEach(function (it) { state.shown.push(it); nodes.push(it); });
+      });
+    } else {
+      state.shown = state.items.filter(function (it) { return pass(it) && (state.view !== "blurry" || it.blurry); });
+      nodes = state.shown.slice();
+    }
     var grid = $("grid"), keep = {};
-    state.shown.forEach(function (it, i) {
+    nodes = nodes.map(function (it) {
+      if (it.nodeType) return it;  // a group header
       keep[it.id] = 1;
       var t = state.tiles[it.id];
-      if (t && t.dataset.sig !== tileSig(it)) {  // a preview arrived or the video's sound changed: swap the tile
+      if (t && t.dataset.sig !== tileSig(it)) {  // a preview or measurement arrived, or the video's sound changed: swap the tile
         var fresh = tile(it); t.parentNode && t.parentNode.replaceChild(fresh, t); t = fresh; state.tiles[it.id] = t;
       }
       t = t || (state.tiles[it.id] = tile(it));
       t.classList.toggle("picked", !!state.picked[it.id]);
-      if (grid.children[i] !== t) grid.insertBefore(t, grid.children[i] || null);
+      return t;
     });
+    nodes.forEach(function (n, i) { if (grid.children[i] !== n) grid.insertBefore(n, grid.children[i] || null); });
     Object.keys(state.tiles).forEach(function (id) {
       if (!keep[id]) { var t = state.tiles[id]; if (t.parentNode) t.parentNode.removeChild(t); delete state.tiles[id]; }
+    });
+    Object.keys(state.heads).forEach(function (k) {
+      if (!heads[k]) { var h = state.heads[k]; if (h.parentNode) h.parentNode.removeChild(h); delete state.heads[k]; }
     });
     Object.keys(state.picked).forEach(function (id) { if (!keep[id]) delete state.picked[id]; });
     var empty = $("empty");
@@ -259,7 +337,17 @@
     if (state.open >= 0) { var id = $("lb").dataset.id; var idx = indexOf(id); if (idx < 0) openAt(Math.min(state.open, state.shown.length - 1)); else state.open = idx; }
   }
 
-  function tileSig(it) { return it.thumb + "|" + it.audio; }
+  function tileSig(it) {
+    var g = state.groupOf[it.id];
+    return it.thumb + "|" + it.audio + "|" + it.blurry + "|" + (g ? g.size + (g.best ? "b" : "") : "");
+  }
+  // Small labels on the picture: blurry, and where it stands in its group of similar photos.
+  function flags(th, it) {
+    var g = state.groupOf[it.id], box = document.createElement("div"); box.className = "flags";
+    if (it.blurry) { var f = document.createElement("span"); f.className = "flag blur"; f.textContent = "Blurry"; box.appendChild(f); }
+    if (g) { var s = document.createElement("span"); s.className = "flag" + (g.best ? " best" : ""); s.textContent = g.best ? "Sharpest of " + g.size : g.size + " similar"; box.appendChild(s); }
+    if (box.children.length) th.appendChild(box);
+  }
   function videoBadge(th, it) {
     var vb = document.createElement("span"); vb.className = "badge"; vb.textContent = "VIDEO";
     if (it.audio === "music") { vb.insertAdjacentHTML("beforeend", UI.icon("music")); vb.title = "Plays under the wall music (its own sound is off)"; }
@@ -287,6 +375,7 @@
       };
       th.appendChild(img);
     }
+    flags(th, it);
     var tick = document.createElement("span"); tick.className = "tick"; tick.textContent = "✓"; tick.setAttribute("aria-hidden", "true"); th.appendChild(tick);
     var meta = document.createElement("div"); meta.className = "meta";
     var b = document.createElement("b"); b.textContent = it.guest || "No name";
@@ -334,7 +423,7 @@
     tab.addEventListener("click", function () {
       if (state.status === tab.dataset.status) return;
       document.querySelectorAll(".tab").forEach(function (t) { t.setAttribute("aria-selected", String(t === tab)); });
-      state.status = tab.dataset.status; state.picked = {}; state.event = ""; state.guest = "";
+      state.status = tab.dataset.status; state.picked = {}; state.event = ""; state.guest = ""; state.view = "";
       Object.keys(state.tiles).forEach(function (id) { var t = state.tiles[id]; if (t.parentNode) t.parentNode.removeChild(t); });
       state.tiles = {}; state.items = []; state.etag = null;
       load();
@@ -364,7 +453,9 @@
     st.insertBefore(el, $("lbNext"));
     $("lbWho").innerHTML = "";
     var b = document.createElement("b"); b.textContent = it.guest || "No name";
-    var s = document.createElement("span"); s.textContent = "  " + [it.event, it.device, fmtDay(it.received_at) + " " + fmtTime(it.received_at), fmtSize(it.size)].filter(Boolean).join(" · ");
+    var g = state.groupOf[it.id];
+    var s = document.createElement("span"); s.textContent = "  " + [it.event, it.device, fmtDay(it.received_at) + " " + fmtTime(it.received_at), fmtSize(it.size),
+      it.blurry ? "looks blurry" : "", g ? (g.best ? "sharpest of " + g.size + " similar" : "1 of " + g.size + " similar") : ""].filter(Boolean).join(" · ");
     $("lbWho").appendChild(b); $("lbWho").appendChild(s);
     $("lbNote").textContent = it.note ? "“" + it.note + "”" : "";
     var acts = $("lbActions"); acts.innerHTML = "";

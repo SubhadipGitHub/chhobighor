@@ -50,7 +50,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
    - `Store.gallery()` sends the cover only while that item is approved.
 4. **Album pick target** (S) — **done** (`feat/album-pick-target`). Config key `album_target` *(new)*. The Library ★ filter shows "36 / 40 picked".
 
-## 1.2: smart review (offline culling)
+## 1.2: smart review (offline culling) — **done** (`feat/smart-review`)
 
 5. **Sharpness and near-duplicate hash** (M). `web/thumbs.js` already draws every photo onto a canvas, so it can also compute:
    - a 64-bit dHash (from a 9×8 greyscale grid);
