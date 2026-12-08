@@ -2048,6 +2048,62 @@ class ServerTest(unittest.TestCase):
             cfg.update(face_search=False, face_match=45)
             store.faceidx.forget_all()
 
+    # -- album pages
+    def test_album_pages_save_the_layout_and_the_spreads(self):
+        jpeg = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + os.urandom(2000)
+
+        def spread(album, n, data=jpeg, ctype="image/jpeg"):
+            return self.req("POST", "/api/album/spread", body=data,
+                            headers={"Content-Type": ctype, "X-Album": quote(album), "X-Spread": str(n)})
+        try:
+            st, page = self.req("GET", "/album")
+            self.assertEqual(st, 200)
+            self.assertIn(b"<title>Album pages", page)
+            self.assertEqual(self.req("GET", "/layout.js")[0], 200)
+            self.assertIn(b"/layout.js", self.req("GET", "/wall")[1])  # the wall shares the layout
+            self.assertIsNone(self.req("GET", "/api/album")[1]["plan"])
+            plan = {"v": 1, "size": "sq30", "per": 2, "bg": "white", "name": "Ours",
+                    "spreads": [{"pages": [["a" * 64], ["b" * 64]], "locked": True}]}
+            self.assertEqual(self.post("/api/album", plan)[0], 200)
+            self.assertEqual(self.req("GET", "/api/album")[1]["plan"], plan)
+            self.assertEqual(self.post("/api/album", {"spreads": "x"})[0], 400)
+            self.assertEqual(self.post("/api/album", {"spreads": [], "junk": "x" * 600000})[0], 400)
+
+            st, body = self.post("/api/album/spreads/start", {"name": "Riya & Arun album"})
+            self.assertEqual(st, 200, body)
+            album = body["album"]
+            self.assertEqual(album, "Riya _ Arun album")
+            self.assertEqual(spread(album, 1)[0], 200)
+            self.assertEqual(spread(album, 2)[0], 200)
+            folder = os.path.join(self.store.root, "albums", album, "spreads")
+            self.assertEqual(sorted(os.listdir(folder)), ["spread-001.jpg", "spread-002.jpg"])
+            with open(os.path.join(folder, "spread-001.jpg"), "rb") as fh:
+                self.assertEqual(fh.read(), jpeg)
+            self.assertIn(album, self.store.albums())
+            self.assertEqual(self.store.folder_to_open({"which": "albums", "album": album}), os.path.join(self.store.root, "albums", album))
+            # A fresh set replaces the old one
+            self.post("/api/album/spreads/start", {"name": "Riya & Arun album"})
+            self.assertEqual(os.listdir(folder), [])
+            for bad in ((album, 0), (album, 501), (album, "x")):
+                self.assertEqual(spread(*bad)[0], 400, bad)
+            self.assertEqual(spread(album, 1, data=b"not a jpeg")[0], 400)
+            self.assertEqual(spread(album, 1, ctype="image/png")[0], 400)
+            self.assertEqual(spread("No such album", 1)[0], 404)
+            self.assertEqual(spread("../../escape", 1)[0], 404)
+            self.assertEqual(self.post("/api/album/spreads/start", {"name": ""})[0], 400)
+            self.as_guest()
+            for path in ("/album", "/api/album", "/layout.js"):
+                self.assertEqual(self.req("GET", path)[0], 404, path)
+            self.assertEqual(spread(album, 1)[0], 404)
+            self.assertEqual(self.post("/api/album/spreads/start", {"name": "x"})[0], 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            shutil.rmtree(os.path.join(self.store.root, "albums", "Riya _ Arun album"), ignore_errors=True)
+            try:
+                os.remove(os.path.join(self.store.root, "album.json"))
+            except OSError:
+                pass
+
     def test_pick_folder_uses_the_laptops_picker(self):
         real = self.app["pick_folder"]
         try:

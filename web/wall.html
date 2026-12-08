@@ -138,6 +138,7 @@
 <audio id="music" preload="auto"></audio>
 
 <script src="/vendor/qrcode.js"></script>
+<script src="/layout.js"></script>
 <script>
 (function () {
   "use strict";
@@ -499,45 +500,7 @@
   // ---- collage layout: rows or columns of photos at their own shapes, no cropping.
   // Tries every way to split the photos (in time order) into rows, and into columns,
   // and keeps the one where the photos come out biggest in the box.
-  function compositions(n) {
-    if (!n) return [[]];
-    var out = [];
-    for (var k = 1; k <= n; k++) compositions(n - k).forEach(function (rest) { out.push([k].concat(rest)); });
-    return out;
-  }
-  function packLayout(ars, W, H, gap) {
-    var best = null;
-    compositions(ars.length).forEach(function (parts) {
-      [false, true].forEach(function (cols) {
-        var L = cols ? H : W, M = cols ? W : H, i = 0, lines = [], sum = 0;
-        parts.forEach(function (k) {
-          var a = ars.slice(i, i + k), s = 0; i += k;
-          a.forEach(function (r) { s += cols ? 1 / r : r; });
-          var t = (L - gap * (k - 1)) / s;  // row height (or column width) when the line is full
-          lines.push({ a: a, t: t }); sum += t;
-        });
-        var scale = Math.min(1, (M - gap * (lines.length - 1)) / sum), area = 0;
-        if (scale <= 0) return;
-        lines.forEach(function (ln) { var t = ln.t * scale; ln.a.forEach(function (r) { area += cols ? t * t / r : t * t * r; }); });
-        if (!best || area > best.area * 1.001) best = { area: area, cols: cols, lines: lines, scale: scale };
-      });
-    });
-    var rects = [], b = best, L = b.cols ? H : W, M = b.cols ? W : H, total = gap * (b.lines.length - 1);
-    b.lines.forEach(function (ln) { total += ln.t * b.scale; });
-    var pos = (M - total) / 2;  // centre the block
-    b.lines.forEach(function (ln) {
-      var t = ln.t * b.scale, len = gap * (ln.a.length - 1);
-      ln.a.forEach(function (r) { len += b.cols ? t / r : t * r; });
-      var along = (L - len) / 2;  // centre each line
-      ln.a.forEach(function (r) {
-        var size = b.cols ? t / r : t * r;
-        rects.push(b.cols ? { x: pos, y: along, w: t, h: size } : { x: along, y: pos, w: size, h: t });
-        along += size + gap;
-      });
-      pos += t + gap;
-    });
-    return rects;
-  }
+  var packLayout = ChgLayout.packLayout;  // web/layout.js, shared with the album pages
   window.__packLayout = packLayout;  // for the layout check in the screenshots/tests
 
   // The blurred background: the small preview looks the same once blurred, and spares the

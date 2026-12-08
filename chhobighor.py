@@ -266,6 +266,10 @@ FACES_PER_PHOTO = 60
 SELFIES_PER_GUEST = 2       # a second selfie (another angle) helps; a third replaces the oldest
 SELFIE_MAX = 3 * 1024 * 1024
 SELFIES_WAITING_MAX = 50
+ALBUM_PLAN_MAX = 512 * 1024        # the album page's layout (album.json)
+SPREAD_MAX = 80 * 1024 * 1024      # one spread as a 300-dpi JPEG
+SPREADS_MAX = 500
+SPREAD_FILE_RE = re.compile(r"^spread-\d{3}\.jpg$")
 # "My photos": each phone keeps a random id (web/device.js: localStorage, mirrored in
 # this cookie so <img> requests carry it). Sidecars keep only its SHA-256 ("owners").
 DEVICE_COOKIE = "chg_dev"
@@ -288,7 +292,8 @@ GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.ht
                "/mine": "mine.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
-                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/faces.js": "faces.js", "/setup": "setup.html",
+                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/faces.js": "faces.js",
+                "/album": "album.html", "/layout.js": "layout.js", "/setup": "setup.html",
                 "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/mine": "mine.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/device.js": "device.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
@@ -2947,6 +2952,42 @@ class Store:
         names.sort(key=lambda n: os.path.getmtime(os.path.join(root, n)), reverse=True)
         return names
 
+    # -- album pages (/album): the layout, and spreads saved as 300-dpi JPEGs
+    def album_plan(self):
+        try:
+            with open(os.path.join(self.root, "album.json"), "r", encoding="utf-8") as fh:
+                plan = json.load(fh)
+            return plan if isinstance(plan, dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def save_album_plan(self, plan):
+        self.ensure_dirs()
+        write_json(os.path.join(self.root, "album.json"), plan, compact=True)
+
+    def spreads_start(self, name):
+        """Make albums/<name>/spreads/ ready for a fresh set: earlier spread-NNN.jpg go.
+        Returns the album's folder name."""
+        sub = folder_name(name, "Album")
+        folder = os.path.join(self.root, "albums", sub, "spreads")
+        os.makedirs(folder, exist_ok=True)
+        for n in os.listdir(folder):
+            if SPREAD_FILE_RE.match(n):
+                os.remove(os.path.join(folder, n))
+        return sub
+
+    def save_spread(self, sub, n, data):
+        """Write spread number n of album `sub` (a name spreads_start gave). False if no such album."""
+        folder = os.path.join(self.root, "albums", sub, "spreads")
+        if sub != folder_name(sub, "Album") or not os.path.isdir(folder):
+            return False
+        path = os.path.join(folder, "spread-%03d.jpg" % n)
+        tmp = path + ".part"
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        replace_retry(tmp, path)
+        return True
+
     def folder_to_open(self, req):
         """Resolve {"which": review|library|albums, "album": name} to a folder that
         exists inside the data folder, or None. Never trusts a path from the page."""
@@ -3406,6 +3447,27 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def handle_spread(self):
+        """One album spread the laptop browser drew at 300 dpi (X-Album from spreads/start, X-Spread n)."""
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        sub, n = self.header_text("X-Album"), self.headers.get("X-Spread", "")
+        if ctype != "image/jpeg" or not 0 < length <= SPREAD_MAX or not n.isdigit() or not 1 <= int(n) <= SPREADS_MAX:
+            return self.send_json(400, {"error": "Send each spread as a JPEG (up to 80 MB) with X-Album and X-Spread."})
+        data = self.rfile.read(length)
+        if len(data) != length or not data.startswith(b"\xff\xd8"):
+            return self.send_json(400, {"error": "Not a JPEG."})
+        try:
+            ok = self.app["store"].save_spread(sub, int(n), data)
+        except OSError as err:
+            return self.send_json(507 if err.errno == 28 else 500, {"error": "Couldn't save the spread: %s" % (err.strerror or err)})
+        if not ok:
+            return self.send_json(404, {"error": "Start the album first."})
+        return self.send_json(200, {"ok": True})
+
     def handle_selfie(self):
         """A guest's selfie for "Find me": kept only until the laptop has read it."""
         try:
@@ -3839,6 +3901,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not song:
                     return self.send_json(404, {"error": "Not found"})
                 return self.send_media(song, cache=False)
+            if path == "/api/album":
+                return self.send_json(200, {"plan": store.album_plan(), "couple": cfg["couple"],
+                                            "album_target": int(cfg.get("album_target", 0))})
             if path == "/api/faces/missing":
                 if not cfg.get("face_search"):
                     return self.send_json(200, {"off": True, "items": [], "left": 0})
@@ -4018,6 +4083,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, {"ok": True, "faces": len(clean)})
             return self.send_json(400, {"error": "Send faces: [{b: [x, y, w, h] from 0 to 1, d}] (at most %d), or failed."
                                                   % FACES_PER_PHOTO})
+        if path == "/api/album" and self.is_laptop():
+            body = self.read_json()
+            if not isinstance(body, dict) or not isinstance(body.get("spreads"), list)                     or len(json.dumps(body)) > ALBUM_PLAN_MAX:
+                return self.send_json(400, {"error": "Send the album layout as a JSON object with spreads."})
+            self.app["store"].save_album_plan(body)
+            return self.send_json(200, {"ok": True})
+        if path == "/api/album/spreads/start" and self.is_laptop():
+            body = self.read_json()
+            name = body.get("name") if isinstance(body, dict) else None
+            if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60:
+                return self.send_json(400, {"error": "Give the album a name (up to 60 characters)."})
+            try:
+                return self.send_json(200, {"album": self.app["store"].spreads_start(name.strip())})
+            except OSError as err:
+                return self.send_json(500, {"error": "Couldn't make the album folder: %s" % (err.strerror or err)})
+        if path == "/api/album/spread" and self.is_laptop():
+            return self.handle_spread()
         if path == "/api/faces/forget-all" and self.is_laptop():
             self.read_json()
             self.app["store"].faceidx.forget_all()

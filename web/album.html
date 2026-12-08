@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Album pages · Chhobighor</title>
+<link rel="stylesheet" href="/ui.css">
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#E8604A;--shell:#F7F1E6;--soft:#E9E2D4;--muted:#B9BCD6;--ok:#7FD69B}
+  [hidden]{display:none!important}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
+  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
+  .btn.small{min-height:34px;padding:0 12px;font-size:13px;border-radius:10px}
+  .btn[aria-current=page]{background:var(--dusk);border-color:var(--dusk)}
+  .btn[aria-pressed=true]{border-color:var(--marigold);color:var(--marigold)}
+  .btn:disabled{opacity:.4;cursor:default}
+  .btn:focus-visible,select:focus-visible,input:focus-visible,.ph:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  main{max-width:1200px;margin:0 auto;padding:20px 20px 72px;display:flex;flex-direction:column;gap:16px}
+  h1{margin:0;font-size:32px;font-weight:600;line-height:1.15}
+  .sub{margin:4px 0 0;color:var(--muted)}
+  .card{background:var(--card);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted);font-weight:600}
+  select,input[type=text]{min-height:40px;border-radius:10px;border:1px solid rgba(247,241,230,.2);background:var(--ink);color:var(--shell);padding:0 10px;font:15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  input[type=text]{min-width:240px}
+  .help{margin:0;color:var(--muted);font-size:14px}
+  .state{color:var(--soft);font-size:14px}
+  .spreads{display:flex;flex-direction:column;gap:26px}
+  .shead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;color:var(--muted);font-size:14px}
+  .shead b{color:var(--shell)}
+  .spread{position:relative;width:100%;aspect-ratio:var(--ar);background:#fff;border-radius:3px;box-shadow:0 14px 34px rgba(0,0,0,.45);overflow:hidden}
+  .fold{position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed rgba(0,0,0,.18)}
+  .ph{position:absolute;cursor:pointer;background:rgba(127,127,127,.15)}
+  .ph img{display:block;width:100%;height:100%;object-fit:contain}
+  .ph.sel{outline:5px solid var(--marigold);outline-offset:2px}
+  .ph:hover{outline:2px solid rgba(242,169,59,.6)}
+  .empty-page{position:absolute;top:45%;width:50%;text-align:center;color:rgba(0,0,0,.35);font-size:13px}
+  .empty{padding:28px;border-radius:16px;background:var(--card);text-align:center;color:var(--muted)}
+  .empty b{display:block;color:var(--shell);font-size:18px;margin-bottom:6px}
+  .locked{border-color:var(--ok)!important;color:var(--ok)!important}
+  @media print {
+    @page{margin:0}
+    html,body{background:#fff}
+    header,.card,.shead,.no-print,.ui-activity,.ui-toasts{display:none!important}
+    main{padding:0;max-width:none;display:block}
+    .spreads{display:block}
+    .spread{width:var(--pw)!important;height:var(--ph)!important;aspect-ratio:auto;border-radius:0;box-shadow:none;break-after:page;page-break-after:always}
+    .spreads section:last-child .spread{break-after:auto;page-break-after:auto}
+    .fold,.empty-page{display:none}
+    .ph{background:none;outline:none!important}
+  }
+</style>
+<style id="pageSize"></style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+  </div>
+  <nav aria-label="Laptop screens">
+    <a class="btn" href="/review" data-icon="check">Review</a>
+    <a class="btn" href="/library" data-icon="grid">Library</a>
+    <a class="btn" href="/album" aria-current="page" data-icon="image">Album pages</a>
+    <a class="btn" href="/setup" data-icon="settings">Settings</a>
+  </nav>
+</header>
+
+<main>
+  <div class="no-print">
+    <h1 class="serif">Album pages</h1>
+    <p class="sub">Your ★ favourites, laid out as printed album spreads. Photos are never cropped, and none crosses the fold.</p>
+  </div>
+
+  <section class="card" aria-label="Album settings">
+    <div class="row">
+      <label class="f">Page size<select id="size"></select></label>
+      <label class="f">Photos per page<select id="per"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+      <label class="f">Background<select id="bg"><option value="white">White</option><option value="ivory">Ivory</option><option value="black">Black</option></select></label>
+      <button class="btn" type="button" id="reflow">Lay out again</button>
+    </div>
+    <p class="help">Click a photo, then another, to swap them (on any spread). <b>Lock</b> a spread to keep it as it is when you lay out again. Star or unstar photos in the <a href="/library" style="color:var(--marigold)">Library</a>: new favourites are added at the end. Changes are saved on this laptop as you go.</p>
+    <div class="row">
+      <button class="btn primary" type="button" id="print" data-icon="print">Print or save as PDF</button>
+      <label class="f">Album name (for the JPEG files)<input type="text" id="name" maxlength="60"></label>
+      <button class="btn" type="button" id="jpegs" data-icon="download">Save spreads as JPEGs (300 dpi)</button>
+    </div>
+    <span class="state" id="state" aria-live="polite">Loading…</span>
+  </section>
+
+  <div class="empty" id="empty" hidden><b>No favourites yet</b>Star the photos you want in the album in the <a href="/library" style="color:var(--marigold)">Library</a> (★), then come back.</div>
+  <div class="spreads" id="spreads"></div>
+</main>
+
+<script src="/ui.js"></script>
+<script src="/layout.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var SIZES = {
+    sq30: { label: "30 × 30 cm, square", w: 30, h: 30 },
+    sq25: { label: "25 × 25 cm, square", w: 25, h: 25 },
+    sq20: { label: "20 × 20 cm, square", w: 20, h: 20 },
+    l3020: { label: "30 × 20 cm, landscape", w: 30, h: 20 },
+    a4: { label: "A4 landscape, 29.7 × 21 cm", w: 29.7, h: 21 },
+    p2030: { label: "20 × 30 cm, portrait", w: 20, h: 30 }
+  };
+  var BGS = { white: "#ffffff", ivory: "#F7F1E6", black: "#111111" };
+  var MARGIN = 1.5, GAP = 0.5, DPI = 300;   // cm, cm, dots per inch for the JPEGs
+  var plan = { v: 1, size: "sq30", per: 2, bg: "white", name: "", spreads: [] };
+  var photos = {};   // id -> {id, ar, src}
+  var order = [];    // favourite photos in the order they were taken
+  var sel = null, saveTimer = null, busy = false;
+
+  Object.keys(SIZES).forEach(function (k) { var o = document.createElement("option"); o.value = k; o.textContent = SIZES[k].label; $("size").appendChild(o); });
+  function msg(t) { $("state").textContent = t; }
+  function size() { return SIZES[plan.size] || SIZES.sq30; }
+  function json(url, body) {
+    return fetch(url, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Failed"); return j; }); });
+  }
+
+  // ---- the plan: spreads of two pages, each a list of photo ids
+  function fill(pool) {
+    var take = pool.splice(0, plan.per * 2), half = Math.ceil(take.length / 2);
+    return { pages: [take.slice(0, half), take.slice(half)], locked: false };
+  }
+  // Lay out again: locked spreads stay; the others are refilled with the rest, in time order.
+  function flow() {
+    var used = {};
+    plan.spreads.forEach(function (s) { if (s.locked) s.pages.forEach(function (p) { p.forEach(function (id) { used[id] = 1; }); }); });
+    var pool = order.filter(function (id) { return !used[id]; }), out = [];
+    plan.spreads.forEach(function (s) { if (s.locked) out.push(s); else if (pool.length) out.push(fill(pool)); });
+    while (pool.length) out.push(fill(pool));
+    plan.spreads = out;
+  }
+  // After loading: drop photos no longer starred, add new favourites at the end.
+  function sync() {
+    var keep = {}, placed = {};
+    order.forEach(function (id) { keep[id] = 1; });
+    plan.spreads.forEach(function (s) {
+      s.pages = (s.pages || [[], []]).slice(0, 2).map(function (p) {
+        return (Array.isArray(p) ? p : []).filter(function (id) { if (!keep[id] || placed[id]) return false; placed[id] = 1; return true; });
+      });
+      while (s.pages.length < 2) s.pages.push([]);
+    });
+    plan.spreads = plan.spreads.filter(function (s) { return s.locked || s.pages[0].length + s.pages[1].length; });
+    var pool = order.filter(function (id) { return !placed[id]; });
+    while (pool.length) plan.spreads.push(fill(pool));
+  }
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { json("/api/album", plan).catch(function () { msg("Couldn’t save the layout on the laptop."); }); }, 500);
+  }
+
+  // Where each photo goes on a page, in cm from the page's top-left corner.
+  function pageRects(ids) {
+    var s = size();
+    var rects = window.ChgLayout.packLayout(ids.map(function (id) { return photos[id].ar; }), s.w - 2 * MARGIN, s.h - 2 * MARGIN, GAP);
+    return rects.map(function (r) { return { x: r.x + MARGIN, y: r.y + MARGIN, w: r.w, h: r.h }; });
+  }
+
+  // ---- drawing on screen (and for print)
+  var imgs = {};  // id -> <img>, reused so swaps don't reload
+  function img(id) {
+    if (!imgs[id]) { var i = new Image(); i.alt = ""; i.decoding = "async"; i.src = photos[id].src; imgs[id] = i; }
+    return imgs[id];
+  }
+  function render() {
+    var s = size(), box = $("spreads");
+    box.innerHTML = "";
+    document.body.style.setProperty("--pw", (2 * s.w) + "cm"); document.body.style.setProperty("--ph", s.h + "cm");
+    $("pageSize").textContent = "@page{size:" + (2 * s.w) + "cm " + s.h + "cm;margin:0}";
+    var n = 0;
+    plan.spreads.forEach(function (sp, k) {
+      var wrap = document.createElement("section");
+      var head = document.createElement("div"); head.className = "shead";
+      var b = document.createElement("b"); b.textContent = "Spread " + (k + 1);
+      head.appendChild(b);
+      head.appendChild(document.createTextNode("pages " + (2 * k + 1) + "–" + (2 * k + 2) + " · " + (sp.pages[0].length + sp.pages[1].length) + " photos"));
+      var lock = document.createElement("button"); lock.type = "button"; lock.className = "btn small" + (sp.locked ? " locked" : "");
+      lock.textContent = sp.locked ? "Locked ✓" : "Lock"; lock.setAttribute("aria-pressed", String(!!sp.locked));
+      lock.title = sp.locked ? "Kept as it is when you lay out again. Click to unlock." : "Keep this spread as it is when you lay out again";
+      lock.addEventListener("click", function () { sp.locked = !sp.locked; save(); render(); });
+      head.appendChild(lock);
+      wrap.appendChild(head);
+      var el = document.createElement("div"); el.className = "spread";
+      el.style.setProperty("--ar", (2 * s.w / s.h).toFixed(4)); el.style.background = BGS[plan.bg] || "#fff";
+      sp.pages.forEach(function (ids, p) {
+        if (!ids.length) {
+          var e = document.createElement("div"); e.className = "empty-page"; e.style.left = p ? "50%" : "0"; e.textContent = "Empty page";
+          el.appendChild(e); return;
+        }
+        pageRects(ids).forEach(function (r, i) {
+          var id = ids[i], ph = document.createElement("div");
+          ph.className = "ph" + (sel && sel.k === k && sel.p === p && sel.i === i ? " sel" : "");
+          ph.style.left = ((p * s.w + r.x) / (2 * s.w) * 100) + "%"; ph.style.top = (r.y / s.h * 100) + "%";
+          ph.style.width = (r.w / (2 * s.w) * 100) + "%"; ph.style.height = (r.h / s.h * 100) + "%";
+          ph.tabIndex = 0; ph.setAttribute("role", "button");
+          ph.setAttribute("aria-label", "Photo " + (i + 1) + " on page " + (2 * k + 1 + p) + (sel ? ": swap here" : ": select to swap"));
+          ph.appendChild(img(id));
+          ph.addEventListener("click", function () { pick(k, p, i); });
+          ph.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(k, p, i); } });
+          el.appendChild(ph); n++;
+        });
+      });
+      var fold = document.createElement("div"); fold.className = "fold"; el.appendChild(fold);
+      wrap.appendChild(el);
+      box.appendChild(wrap);
+    });
+    $("empty").hidden = order.length > 0;
+    if (!busy) msg(order.length ? n + " photos on " + plan.spreads.length + (plan.spreads.length === 1 ? " spread" : " spreads") +
+                   " (" + 2 * plan.spreads.length + " pages, " + size().label + ")." + (sel ? " Now click the photo to swap it with." : "") : "");
+    $("print").disabled = $("jpegs").disabled = !order.length;
+  }
+  function pick(k, p, i) {
+    if (!sel) { sel = { k: k, p: p, i: i }; return render(); }
+    if (sel.k !== k || sel.p !== p || sel.i !== i) {
+      var a = plan.spreads[sel.k].pages[sel.p], b = plan.spreads[k].pages[p], t = a[sel.i];
+      a[sel.i] = b[i]; b[i] = t; save();
+    }
+    sel = null; render();
+  }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sel) { sel = null; render(); } });
+
+  // ---- controls
+  function controls() { $("size").value = plan.size; $("per").value = String(plan.per); $("bg").value = plan.bg; }
+  $("size").addEventListener("change", function () { plan.size = this.value; save(); render(); });
+  $("bg").addEventListener("change", function () { plan.bg = this.value; save(); render(); });
+  $("per").addEventListener("change", function () { plan.per = Number(this.value); sel = null; flow(); save(); render(); });
+  $("reflow").addEventListener("click", function () { sel = null; flow(); save(); render(); UI.toast("Laid out again in time order; locked spreads kept"); });
+  $("name").addEventListener("input", function () { plan.name = this.value; save(); });
+
+  // Every photo at full size before printing, so the print isn't made from the previews.
+  function fullSize() {
+    var ids = [];
+    plan.spreads.forEach(function (sp) { sp.pages.forEach(function (p) { ids = ids.concat(p); }); });
+    var done = 0;
+    return Promise.all(ids.map(function (id) {
+      var i = img(id), want = "/media/" + id;
+      return new Promise(function (resolve) {
+        if (i.getAttribute("src") === want && i.complete) { done++; return resolve(); }
+        i.onload = i.onerror = function () { done++; msg("Getting photos ready to print: " + done + " of " + ids.length + "…"); resolve(); };
+        i.src = want;
+      });
+    }));
+  }
+  $("print").addEventListener("click", function () {
+    if (busy) return;
+    busy = true;
+    UI.busy($("print"), fullSize()).then(function () { busy = false; render(); window.print(); });
+  });
+
+  // ---- 300-dpi JPEGs into albums/<name>/spreads/
+  function loadFull(id) {
+    return new Promise(function (resolve, reject) {
+      var i = new Image(); i.decoding = "async";
+      i.onload = function () { resolve(i); }; i.onerror = function () { reject(new Error("Couldn’t open a photo")); };
+      i.src = "/media/" + id;
+    });
+  }
+  function drawSpread(sp, canvas) {
+    var s = size(), k = DPI / 2.54, g = canvas.getContext("2d");
+    canvas.width = Math.round(2 * s.w * k); canvas.height = Math.round(s.h * k);
+    g.fillStyle = BGS[plan.bg] || "#fff"; g.fillRect(0, 0, canvas.width, canvas.height);
+    g.imageSmoothingQuality = "high";
+    var jobs = [];
+    sp.pages.forEach(function (ids, p) {
+      if (!ids.length) return;
+      pageRects(ids).forEach(function (r, i) { jobs.push({ id: ids[i], x: (p * s.w + r.x) * k, y: r.y * k, w: r.w * k, h: r.h * k }); });
+    });
+    return jobs.reduce(function (chain, j) {
+      return chain.then(function () { return loadFull(j.id).then(function (im) { g.drawImage(im, Math.round(j.x), Math.round(j.y), Math.round(j.w), Math.round(j.h)); }); });
+    }, Promise.resolve()).then(function () {
+      return new Promise(function (resolve, reject) { canvas.toBlob(function (b) { if (b) resolve(b); else reject(new Error("Couldn’t make the JPEG")); }, "image/jpeg", 0.92); });
+    });
+  }
+  $("jpegs").addEventListener("click", function () {
+    var name = $("name").value.trim();
+    if (!name) { $("name").focus(); return UI.toast("Give the album a name first", { type: "err" }); }
+    if (busy) return;
+    busy = true;
+    var canvas = document.createElement("canvas"), album = "";
+    var work = json("/api/album/spreads/start", { name: name }).then(function (j) {
+      album = j.album;
+      return plan.spreads.reduce(function (chain, sp, k) {
+        return chain.then(function () {
+          msg("Saving spread " + (k + 1) + " of " + plan.spreads.length + "…");
+          return drawSpread(sp, canvas).then(function (blob) {
+            return fetch("/api/album/spread", { method: "POST", body: blob,
+              headers: { "Content-Type": "image/jpeg", "X-Album": encodeURIComponent(album), "X-Spread": String(k + 1) } })
+              .then(function (r) { if (!r.ok) return r.json().then(function (e) { throw new Error(e.error || "Couldn’t save"); }); });
+          });
+        });
+      }, Promise.resolve());
+    });
+    UI.busy($("jpegs"), work).then(function () {
+      busy = false; render();
+      UI.toast("Saved " + plan.spreads.length + " spreads in albums/" + album + "/spreads", { action: "Open folder", onAction: function () {
+        json("/api/open-folder", { which: "albums", album: album }).catch(function () {});
+      } });
+    }, function (e) { busy = false; render(); UI.toast(e.message, { type: "err" }); });
+  });
+
+  // ---- loading: the favourites (photos only), their shapes, and the saved layout
+  function shapes(list) {
+    var done = 0;
+    return Promise.all(list.map(function (it) {
+      return new Promise(function (resolve) {
+        var i = new Image();
+        i.onload = function () { photos[it.id] = { id: it.id, ar: i.naturalWidth / i.naturalHeight || 1.5, src: i.src }; imgs[it.id] = i; done++; msg("Reading " + done + " of " + list.length + " photos…"); resolve(); };
+        i.onerror = function () { done++; resolve(); };  // the browser can't open it (HEIC): left out
+        i.alt = ""; i.decoding = "async";
+        i.src = it.thumb ? "/thumb/" + it.id : "/media/" + it.id;
+      });
+    }));
+  }
+  Promise.all([json("/api/album"), json("/api/library/sections?view=moments&fav=1")]).then(function (res) {
+    var saved = res[0], ids = [];
+    (res[1].groups || []).forEach(function (g) { (g.sections || []).forEach(function (s) { ids = ids.concat(s.ids); }); });
+    var chunks = [];
+    for (var i = 0; i < ids.length; i += 300) chunks.push(ids.slice(i, i + 300));
+    return Promise.all(chunks.map(function (c) { return json("/api/items/details", { ids: c }); })).then(function (rs) {
+      var items = [];
+      rs.forEach(function (r) { items = items.concat(r.items || []); });
+      items = items.filter(function (it) { return it.kind === "photo" && it.favourite; });
+      items.sort(function (a, b) { return (a.taken_at || "").localeCompare(b.taken_at || "") || a.id.localeCompare(b.id); });
+      return shapes(items).then(function () {
+        order = items.map(function (it) { return it.id; }).filter(function (id) { return photos[id]; });
+        var p = saved.plan;
+        if (p && Array.isArray(p.spreads)) {
+          plan.size = SIZES[p.size] ? p.size : plan.size; plan.per = [1, 2, 3, 4].indexOf(p.per) >= 0 ? p.per : plan.per;
+          plan.bg = BGS[p.bg] ? p.bg : plan.bg; plan.name = typeof p.name === "string" ? p.name : "";
+          plan.spreads = p.spreads.filter(function (s) { return s && Array.isArray(s.pages); })
+                                  .map(function (s) { return { pages: s.pages, locked: !!s.locked }; });
+        }
+        $("name").value = plan.name || (saved.couple ? saved.couple + " album" : "Our album");
+        sync(); controls(); render(); save();
+      });
+    });
+  }).catch(function (e) { msg("Couldn’t load the favourites: " + e.message); });
+})();
+</script>
+</body>
+</html>

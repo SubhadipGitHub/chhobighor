@@ -124,7 +124,7 @@ What changed from the plan below, after checking the model on its demo photos:
 
 ## 2.0: keepsakes after the event
 
-20. **Album spreads** (L)
+20. **Album spreads** (L) — **done** (`feat/album-spreads`). Each page is laid out on its own, so no photo crosses the fold; photos are never cropped (the wall's rule). Six page sizes, 1–4 photos per page, three backgrounds.
     - Move `packLayout()` from `wall.html` into a shared `web/layout.js`.
     - A laptop page, `/album` *(new)*, lays spreads out from the favourites, with swap and lock.
     - It prints through the browser (`@page` presets), or renders 300-dpi JPEGs into `albums/<name>/spreads/`.

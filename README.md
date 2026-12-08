@@ -153,6 +153,15 @@ The photos exist only on this laptop until you back them up. **Back up to USB** 
 
 Previews and exported albums are not backed up; they can be made again from the backup.
 
+## Album pages: printed spreads from your favourites
+
+**Album pages** (in the Library's albums strip, or `/album`) lays your ★ favourite photos out as the spreads of a printed album: two pages side by side, in the order they were taken.
+- Choose the **page size** (30 × 30, 25 × 25 or 20 × 20 cm square, 30 × 20 cm landscape, A4 landscape, 20 × 30 cm portrait), **photos per page** (1 to 4) and the **background** (white, ivory or black).
+- Photos are never cropped and never cross the fold in the middle. Each page has a 1.5 cm margin.
+- **Click a photo, then another, to swap them**, on the same spread or between spreads. **Lock** a spread to keep it exactly as it is; **Lay out again** refills the unlocked spreads in time order. New favourites are added at the end; unstarred ones drop out. Your layout is saved on the laptop as you go.
+- **Print or save as PDF** prints each spread on its own page at the real size (the browser's print dialog can save a PDF to send to a print shop). Full-size photos are used, not the previews.
+- **Save spreads as JPEGs (300 dpi)** writes `albums\<album name>\spreads\spread-001.jpg`, `spread-002.jpg`, … (a 30 × 30 cm spread is 7087 × 3543 pixels). Saving again with the same name replaces them.
+
 ## Sharing with guests: the gallery
 
 The **Guest gallery** card at the top of the Library opens a gallery that guests reach on their phones at `http://<laptop>:8080/gallery`. The card shows that address and a QR code. Once it's open, the upload page also shows a **Gallery** button.
@@ -291,6 +300,8 @@ web/ui.js, ui.css    shared laptop-screen kit: icons, messages, loading spinners
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)
 web/print.html       printable table cards: poster, cards, table tent (laptop only)
+web/album.html       album pages: favourites laid out as printed spreads, PDF or 300-dpi JPEGs (laptop only)
+web/layout.js        the photo layout shared by the TV wall's collages and the album pages
 web/check.html       the network check / phone test page (laptop only)
 web/vendor/          QR code library (MIT, Kazuhiko Arase); face/: the face model for Find me
                      (@vladmandic/face-api 1.7.15, MIT, with TensorFlow.js 4.22.0, Apache-2.0)
