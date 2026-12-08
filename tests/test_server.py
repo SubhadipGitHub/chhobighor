@@ -1903,34 +1903,56 @@ class ServerTest(unittest.TestCase):
     # -- "Find me"
     def test_find_me_flow(self):
         cfg, store = self.app["config"], self.store
-        tok, other = "findme-phone-a-0123456789", "findme-phone-b-0123456789"
+        tok, other, third = "findme-phone-a-0123456789", "findme-phone-b-0123456789", "findme-phone-c-0123456789"
         as_phone = {"X-Guest-Token": tok}
         anna = face_vec(11)
 
-        def guest_get(path, token=tok):
-            return self.req("GET", path, headers={"X-Guest-Token": token})
+        def guest_get(path, token=tok, headers=None):
+            return self.req("GET", path, headers=dict({"X-Guest-Token": token}, **(headers or {})))
 
         def guest_post(path, payload, token=tok):
             return self.req("POST", path, body=json.dumps(payload).encode(),
                             headers={"Content-Type": "application/json", "X-Guest-Token": token})
 
-        def selfie(token=tok, data=None):
-            return self.req("POST", "/api/selfie", body=data or (b"\xff\xd8" + os.urandom(3000)),
-                            headers={"Content-Type": "image/jpeg", "X-Guest-Token": token})
+        def selfie(token=tok, angle="front", data=None, raw=False):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            c.request("POST", "/api/selfie", body=data or (b"\xff\xd8" + os.urandom(3000)),
+                      headers={"Content-Type": "image/jpeg", "X-Guest-Token": token, "X-Selfie-Angle": angle})
+            r = c.getresponse()
+            body = json.loads(r.read() or b"{}")
+            c.close()
+            return (r.status, body, r.getheader("Retry-After")) if raw else (r.status, body)
 
-        def laptop_reads(vec):  # the laptop page reads the waiting selfie
-            work = self.req("GET", "/api/faces/missing")[1]["items"]
-            sel = [w for w in work if "selfie" in w]
-            self.assertTrue(sel, work)
-            st, img = self.req("GET", sel[0]["url"])
-            self.assertEqual(st, 200)
-            self.assertEqual(self.post("/api/selfie/" + sel[0]["selfie"],
-                                       {"d": packed(vec)} if vec else {"failed": True})[0], 200)
-            return sel[0]["selfie"]
+        handed = []  # selfies the laptop page was given (leased), answered in that order
+
+        def laptop_reads(vec=None, **extra):  # the laptop page reads the oldest waiting selfie
+            if not handed:
+                work = self.req("GET", "/api/faces/missing")[1]["items"]
+                handed.extend(w for w in work if "selfie" in w)
+            self.assertTrue(handed)
+            sel = [handed.pop(0)]
+            self.assertEqual(self.req("GET", sel[0]["url"])[0], 200)
+            body = dict({"d": packed(vec), "faces": 1, "ratio": 0.4, "second": 0}, **extra) if vec else {"failed": True}
+            st, res = self.post("/api/selfie/" + sel[0]["selfie"], body)
+            self.assertEqual(st, 200, res)
+            self.assertFalse(os.path.exists(os.path.join(store.root, ".selfies", sel[0]["selfie"] + ".jpg")))
+            return res["verdict"]
+
+        def find(token=tok):
+            return guest_get("/api/mine", token)[1]["find"]
 
         def found(token=tok):
-            return [f["id"] for f in guest_get("/api/mine", token)[1]["find"].get("found", [])]
+            return [f["id"] for f in find(token).get("found", [])]
 
+        def mine_tag(tag=None):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            c.request("GET", "/api/mine", headers=dict({"X-Guest-Token": tok}, **({"If-None-Match": tag} if tag else {})))
+            r = c.getresponse()
+            r.read()
+            c.close()
+            return r.status, r.getheader("ETag")
+
+        box = [0.1, 0.2, 0.1, 0.15]
         try:
             # Off: nothing to do, nothing for guests
             self.assertTrue(self.req("GET", "/api/faces/missing")[1]["off"])
@@ -1949,7 +1971,6 @@ class ServerTest(unittest.TestCase):
             shown = {w["id"] for w in work["items"]}
             again = {w["id"] for w in self.req("GET", "/api/faces/missing")[1]["items"]}
             self.assertFalse(shown & again)  # leased to the first page
-            box = [0.1, 0.2, 0.1, 0.15]
             self.assertEqual(self.post("/api/faces/" + p1, {"faces": [{"b": box, "d": packed(face_vec(11, 0.004, anna))}]})[0], 200)
             self.assertEqual(self.post("/api/faces/" + p2, {"faces": [{"b": box, "d": packed(face_vec(99))}]})[0], 200)
             self.assertEqual(self.post("/api/faces/" + p3, {"faces": [{"b": box, "d": packed(face_vec(11, 0.006, anna))},
@@ -1961,65 +1982,112 @@ class ServerTest(unittest.TestCase):
             st = self.req("GET", "/api/faces/status")[1]
             self.assertEqual((st["read"] >= 3, st["faces"] >= 4, st["on"]), (True, True, True), st)
 
-            # A guest takes a selfie; the laptop reads it and the selfie is deleted.
+            # Three guided selfies; the laptop reads the queue oldest first, and says how each went.
             self.as_guest()
             self.assertTrue(guest_get("/api/info")[1]["find_me"])
-            self.assertEqual(guest_get("/api/mine")[1]["find"], {"on": True, "state": "none", "selfies": 0, "found": []})
+            self.assertEqual(find(), {"on": True, "state": "none", "angles": {"front": "", "left": "", "right": ""},
+                                      "selfies": 0, "ahead": 0, "found": []})
             self.assertEqual(self.req("POST", "/api/selfie", body=b"\xff\xd8xx", headers={"Content-Type": "image/jpeg"})[0], 400)
             self.assertEqual(selfie(data=b"GIF89a....")[0], 400)
+            self.assertEqual(selfie(angle="up")[0], 400)
             self.assertEqual(selfie()[1]["state"], "waiting")
-            self.assertEqual(guest_get("/api/mine")[1]["find"]["state"], "waiting")
+            self.assertEqual(selfie(token=other)[0], 200)  # another guest, queued behind
+            selfie(angle="left")
+            selfie(angle="right")
+            mine = find()
+            self.assertEqual((mine["state"], mine["angles"], mine["ahead"]),
+                             ("waiting", {"front": "waiting", "left": "waiting", "right": "waiting"}, 0))
+            self.assertEqual(find(other)["ahead"], 1)  # one selfie before theirs
             self.assertEqual(self.req("GET", "/api/faces/missing")[0], 404)
             app.Handler.is_laptop = REAL_IS_LAPTOP
-            sid = laptop_reads(face_vec(11, 0.005, anna))
-            self.assertFalse(os.path.exists(os.path.join(store.root, ".selfies", sid + ".jpg")))
-            self.assertEqual(self.req("GET", "/api/selfie/%s.jpg" % sid)[0], 404)
+            self.assertEqual(laptop_reads(anna), "ok")                       # tok, straight
+            self.assertEqual(laptop_reads(face_vec(77)), "ok")               # the other guest
+            self.assertEqual(laptop_reads(face_vec(11, 0.01, anna)), "ok")   # tok, left: the same person
+            self.assertEqual(laptop_reads(face_vec(55)), "mismatch")         # tok, right: someone else
             self.as_guest()
-            mine = guest_get("/api/mine")[1]["find"]
-            self.assertEqual((mine["state"], mine["selfies"]), ("ready", 1))
+            mine = find()
+            self.assertEqual((mine["state"], mine["selfies"], mine["angles"]),
+                             ("ready", 2, {"front": "ok", "left": "ok", "right": "mismatch"}))
             self.assertEqual(found(), [p1])  # p2 is someone else; p3 isn't approved yet
+            self.assertEqual(found(other), [])
+
+            # Retakes of one angle, and what the laptop says about each
+            for extra, verdict in (({"faces": 2, "second": 0.8}, "many"), ({"ratio": 0.05}, "small"), (None, "noface")):
+                self.as_guest()
+                selfie(angle="right")
+                self.assertEqual(find()["angles"]["right"], "waiting")
+                app.Handler.is_laptop = REAL_IS_LAPTOP
+                self.assertEqual(laptop_reads(anna, **extra) if extra else laptop_reads(None), verdict)
+            self.as_guest()
+            self.assertEqual((find()["state"], find()["angles"]["right"]), ("ready", "noface"))
+            selfie(angle="right")
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.assertEqual(laptop_reads(face_vec(11, 0.012, anna), faces=2, second=0.2), "ok")  # a small face far behind
+            self.as_guest()
+            self.assertEqual(find()["selfies"], 3)
+
             st, body = self.req("GET", "/mine/%s/photo?dl=1" % p1, headers=as_phone)
             self.assertEqual(st, 200)
             self.assertEqual(hashlib.sha256(body).hexdigest(), p1)
             for path, token in (("/mine/%s/photo" % p2, tok), ("/mine/%s/photo" % p1, other), ("/mine/%s/photo" % p3, tok)):
                 self.assertEqual(guest_get(path, token)[0], 404, path)
-            self.assertEqual(found(other), [])
 
+            # The match index follows new photos and approvals (a phone's request only looks it up).
             app.Handler.is_laptop = REAL_IS_LAPTOP
             self.move([p3], "approved")
             self.assertEqual(sorted(found()), sorted([p1, p3]))
+            p4 = self.upload(jpeg_with_exif("2026:11:22 19:00:00") + os.urandom(64), name="f4.jpg")
+            self.move([p4], "approved")
+            self.post("/api/faces/" + p4, {"faces": [{"b": box, "d": packed(face_vec(11, 0.005, anna))}]})
+            self.assertIn(p4, found())
+            self.assertIn(p4, [sha for _d, sha in app.match_faces(store.faceidx.guest_d[hashlib.sha256(tok.encode()).hexdigest()],
+                                                                    store.faceidx.faces, 0.45)])
             self.assertEqual(self.post("/api/items/update", {"ids": [p3], "nofind": True})[0], 200)
-            self.assertEqual(found(), [p1])  # the couple left it out
+            self.assertNotIn(p3, found())  # the couple left it out
             self.assertEqual(self.post("/api/items/update", {"ids": [p3], "nofind": "yes"})[0], 400)
             self.post("/api/items/update", {"ids": [p3], "nofind": False})
 
-            # "Not me", a second selfie, a selfie with no face, forgetting
+            # Polls answer "not modified" until something a phone could see changes.
+            st, tag = mine_tag()
+            self.assertEqual(st, 200)
+            self.assertEqual(mine_tag(tag)[0], 304)
+            self.post("/api/faces/" + p2, {"faces": []})
+            self.assertEqual(mine_tag(tag)[0], 200)
+
+            # "Not me"
             self.as_guest()
             self.assertEqual(guest_post("/api/mine/notme", {"id": p2})[0], 404)
             self.assertEqual(guest_post("/api/mine/notme", {"id": p3})[0], 200)
-            self.assertEqual(found(), [p1])
-            selfie()
-            app.Handler.is_laptop = REAL_IS_LAPTOP
-            laptop_reads(face_vec(11, 0.005, anna))
-            self.as_guest()
-            self.assertEqual(guest_get("/api/mine")[1]["find"]["selfies"], 2)
-            selfie()
+            self.assertNotIn(p3, found())
+
+            # A full queue: "busy", with when to try again (the phone retries by itself)
+            real_max = app.SELFIES_WAITING_MAX
+            app.SELFIES_WAITING_MAX = 0
+            try:
+                st, body, retry = selfie(token=third, raw=True)
+                self.assertEqual((st, retry), (429, "10"))
+            finally:
+                app.SELFIES_WAITING_MAX = real_max
+            # A guest whose only selfie can't be used is asked to try again
+            selfie(token=third)
             app.Handler.is_laptop = REAL_IS_LAPTOP
             laptop_reads(None)
             self.as_guest()
-            mine = guest_get("/api/mine")[1]["find"]
-            self.assertEqual((mine["state"], mine["selfies"]), ("noface", 2))
-            self.assertEqual(guest_post("/api/selfie/forget", {})[1], {"state": "none", "selfies": 0})
-            self.assertEqual(found(), [])
-            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.assertEqual((find(third)["state"], find(third)["angles"]["front"]), ("retry", "noface"))
+            self.assertEqual(guest_post("/api/selfie/forget", {}, token=third)[1]["state"], "none")
 
             # Kept across a restart
-            selfie_again = selfie()
-            self.assertEqual(selfie_again[0], 200)
-            laptop_reads(anna)
+            app.Handler.is_laptop = REAL_IS_LAPTOP
             fresh = app.FaceIndex(store.root)
-            self.assertEqual((len(fresh.read) >= 3, len(fresh.guests)), (True, 1))
-            self.assertEqual([sha for _d, sha in fresh.matches(hashlib.sha256(tok.encode()).hexdigest(), 0.45)][:1], [p1])
+            owner = hashlib.sha256(tok.encode()).hexdigest()
+            self.assertEqual(sorted(fresh.guests[owner]["d"]), ["front", "left", "right"])
+            self.assertEqual(fresh.matches(owner, 0.45), store.faceidx.matches(owner, 0.45))
+
+            # Forgetting
+            self.as_guest()
+            self.assertEqual(guest_post("/api/selfie/forget", {})[1]["state"], "none")
+            self.assertEqual(found(), [])
+            app.Handler.is_laptop = REAL_IS_LAPTOP
 
             # The model files: laptop only
             st, js = self.req("GET", "/vendor/face/face-api.js")
@@ -2035,7 +2103,7 @@ class ServerTest(unittest.TestCase):
             cfg["face_search"] = False
             self.as_guest()
             self.assertEqual(guest_get("/mine/%s/photo" % p1)[0], 404)
-            self.assertEqual(guest_get("/api/mine")[1]["find"], {"on": False})
+            self.assertEqual(find(), {"on": False})
             app.Handler.is_laptop = REAL_IS_LAPTOP
             self.assertEqual(self.post("/api/faces/forget-all", {})[0], 200)
             self.assertFalse(os.path.exists(os.path.join(store.root, ".faces")))
@@ -2280,6 +2348,43 @@ class FaceMatchTest(unittest.TestCase):
         for bad in (None, "", "A" * 684, packed(v)[:-4], base64.b64encode(struct.pack("<128f", *([float("nan")] * 128))).decode(),
                     base64.b64encode(b"x" * 510).decode()):
             self.assertIsNone(app.descriptor_from(bad), bad)
+
+    def test_selfie_verdicts(self):
+        v = app.selfie_verdict
+        self.assertEqual(v(1, 0.4, 0, []), "ok")
+        self.assertEqual(v(0, 0, 0, []), "noface")
+        self.assertEqual(v(1, 0.05, 0, []), "small")
+        self.assertEqual(v(3, 0.4, 0.7, []), "many")
+        self.assertEqual(v(3, 0.4, 0.1, []), "ok")          # someone small far behind
+        self.assertEqual(v(1, 0.4, 0, [0.9, 0.3]), "ok")    # close to one of the other angles
+        self.assertEqual(v(1, 0.4, 0, [0.9, 0.8]), "mismatch")
+
+    def test_match_index_stays_the_same_as_matching_from_scratch(self):
+        root = tempfile.mkdtemp(prefix="chg-faces-")
+        try:
+            fi = app.FaceIndex(root)
+            anna = face_vec(21)
+            fi.record("a" * 64, [([0, 0, 0.1, 0.1], packed(face_vec(21, 0.005, anna)))])   # before the selfie
+            sid = fi.add_selfie("e" * 64, "front", bytes([0xFF, 0xD8, 0x00]))
+            self.assertEqual(fi.guest("e" * 64)["state"], "waiting")
+            self.assertEqual(fi.selfie_read(sid, packed(anna), 1, 0.4, 0), "ok")
+            fi.record("b" * 64, [([0, 0, 0.1, 0.1], packed(face_vec(21, 0.006, anna)))])   # after it
+            fi.record("c" * 64, [([0, 0, 0.1, 0.1], packed(face_vec(22)))])
+            self.assertEqual([sha[0] for _d, sha in fi.matches("e" * 64, 0.45)], ["a", "b"])
+            fi.record("b" * 64, [])  # read again: nobody there after all
+            self.assertEqual([sha[0] for _d, sha in fi.matches("e" * 64, 0.45)], ["a"])
+            scratch = app.match_faces(fi.guest_d["e" * 64], fi.faces, app.MATCH_KEEP)
+            self.assertEqual(fi.matches("e" * 64, app.MATCH_KEEP), scratch)
+            self.assertTrue(fi.is_match("e" * 64, "a" * 64, 0.45))
+            self.assertFalse(fi.is_match("e" * 64, "c" * 64, 0.45))
+            # guests.json from before angles (a list) still loads
+            with open(fi.guests_path, "w", encoding="utf-8") as fh:
+                json.dump({"e" * 64: {"d": [packed(anna)], "notme": []}}, fh)
+            again = app.FaceIndex(root)
+            self.assertEqual(list(again.guests["e" * 64]["d"]), ["front"])
+            self.assertEqual([sha[0] for _d, sha in again.matches("e" * 64, 0.45)], ["a"])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
 
 
 class SimilarGroupsTest(unittest.TestCase):
