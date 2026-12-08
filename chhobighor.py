@@ -195,7 +195,7 @@ GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.ht
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
                 "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html",
-                "/import": "import.html", "/welcome": "welcome.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
+                "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 

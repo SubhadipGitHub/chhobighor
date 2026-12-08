@@ -12,6 +12,9 @@
  * ours, never a guest's, so they may hold simple markup; values passed in vars
  * are escaped by I18N.html().
  *
+ * The printed table cards (/print, on the laptop) use the card_* strings
+ * through I18N.tIn(lang, key), since a card can show two languages at once.
+ *
  * Translations: please have a native speaker check them before the wedding.
  */
 (function () {
@@ -76,7 +79,21 @@
       g_save_video: "Save video",
       g_save_video_size: "Save video ({size})",
       g_save_photo: "Save to phone",
-      g_ios_tip: "Tip: press and hold the photo, then tap Save to Photos."
+      g_ios_tip: "Tip: press and hold the photo, then tap Save to Photos.",
+      // printed table cards (/print)
+      card_kicker: "Share your photos with us",
+      card_title: "Put your photos on the big screen",
+      card_join: "Join the Wi-Fi",
+      card_join_sub: "Scan with your phone’s camera",
+      card_wifi: "Wi-Fi: {name}",
+      card_pass: "Password: {pass}",
+      card_nopass: "No password",
+      card_open: "Open the page",
+      card_open_sub: "Scan, or type in any browser",
+      card_send: "Send",
+      card_send_text: "Pick your photos and videos. They go at full quality and appear on the big screen once the couple’s team has checked them.",
+      card_tip: "Phone says “no internet”? That’s fine: stay connected.",
+      card_noapp: "No app · no internet needed"
     },
 
     bn: {
@@ -175,7 +192,21 @@
       g_save_video: "ভিডিও সেভ করুন",
       g_save_video_size: "ভিডিও সেভ করুন ({size})",
       g_save_photo: "ফোনে সেভ করুন",
-      g_ios_tip: "টিপ: ছবিটা চেপে ধরে রাখুন, তারপর Save to Photos চাপুন।"
+      g_ios_tip: "টিপ: ছবিটা চেপে ধরে রাখুন, তারপর Save to Photos চাপুন।",
+      // printed table cards (/print)
+      card_kicker: "আপনার তোলা ছবি আমাদের সঙ্গে শেয়ার করুন",
+      card_title: "আপনার ছবি বড় পর্দায় দেখান",
+      card_join: "Wi-Fi-তে যুক্ত হন",
+      card_join_sub: "ফোনের ক্যামেরা দিয়ে স্ক্যান করুন",
+      card_wifi: "Wi-Fi: {name}",
+      card_pass: "পাসওয়ার্ড: {pass}",
+      card_nopass: "পাসওয়ার্ড লাগবে না",
+      card_open: "পেজটা খুলুন",
+      card_open_sub: "স্ক্যান করুন, বা যে কোনো ব্রাউজারে লিখুন",
+      card_send: "পাঠান",
+      card_send_text: "আপনার ছবি আর ভিডিও বেছে নিন। পুরো কোয়ালিটিতে চলে যাবে, আর বর-কনের লোকজন দেখে নেওয়ার পর বড় পর্দায় আসবে।",
+      card_tip: "ফোন বলছে “ইন্টারনেট নেই”? কোনো অসুবিধা নেই: যুক্ত থাকুন।",
+      card_noapp: "কোনো অ্যাপ লাগবে না · ইন্টারনেট লাগবে না"
     },
 
     hi: {
@@ -274,7 +305,21 @@
       g_save_video: "वीडियो सेव करें",
       g_save_video_size: "वीडियो सेव करें ({size})",
       g_save_photo: "फ़ोन में सेव करें",
-      g_ios_tip: "सुझाव: फ़ोटो को दबाकर रखें, फिर Save to Photos दबाएँ।"
+      g_ios_tip: "सुझाव: फ़ोटो को दबाकर रखें, फिर Save to Photos दबाएँ।",
+      // printed table cards (/print)
+      card_kicker: "अपनी खींची फ़ोटो हमारे साथ शेयर करें",
+      card_title: "अपनी फ़ोटो बड़ी स्क्रीन पर दिखाएँ",
+      card_join: "Wi-Fi से जुड़ें",
+      card_join_sub: "फ़ोन के कैमरे से स्कैन करें",
+      card_wifi: "Wi-Fi: {name}",
+      card_pass: "पासवर्ड: {pass}",
+      card_nopass: "पासवर्ड नहीं चाहिए",
+      card_open: "पेज खोलें",
+      card_open_sub: "स्कैन करें, या किसी भी ब्राउज़र में लिखें",
+      card_send: "भेजें",
+      card_send_text: "अपनी फ़ोटो और वीडियो चुनें। वे पूरी क्वालिटी में जाएँगी और दूल्हा-दुल्हन की टीम के देखने के बाद बड़ी स्क्रीन पर आएँगी।",
+      card_tip: "फ़ोन “इंटरनेट नहीं” दिखाए? कोई बात नहीं: जुड़े रहें।",
+      card_noapp: "कोई ऐप नहीं · इंटरनेट की ज़रूरत नहीं"
     }
   };
 
@@ -300,6 +345,11 @@
   }
   // Plain text: use with textContent.
   function t(key, vars) { return fill(raw(key), vars, false); }
+  // Plain text in a given language, whatever this page shows (the printed cards).
+  function tIn(l, key, vars) {
+    var s = S[valid(l) || "en"][key];
+    return fill(s == null ? (S.en[key] == null ? key : S.en[key]) : s, vars, false);
+  }
   // Counted text: key_one for 1, key_other otherwise; {n} is the count.
   function n(key, count, vars) {
     var v = {}; for (var k in vars || {}) v[k] = vars[k];
@@ -365,7 +415,7 @@
   document.head.appendChild(css);
 
   window.I18N = {
-    t: t, n: n, html: html, lang: lang, set: set, setDefault: setDefault, apply: apply, mount: mount,
+    t: t, tIn: tIn, n: n, html: html, lang: lang, set: set, setDefault: setDefault, apply: apply, mount: mount,
     locale: function () { return LOCALE[lang()]; },
     onChange: function (fn) { listeners.push(fn); },
     _strings: S  // for the tests
