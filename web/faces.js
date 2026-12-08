@@ -4,8 +4,9 @@
  * The server can't see faces; the laptop's browser can, with the vendored model
  * in /vendor/face/ (face-api.js and TensorFlow.js, loaded only when there is work).
  * The server hands out work through /api/faces/missing, leased to one page at a time:
- *  - a guest's selfie (first: someone is waiting on their phone): the largest face's
- *    128-number descriptor goes to POST /api/selfie/<id>, and the server deletes the selfie;
+ *  - a guest's selfie (queued oldest first: someone is waiting on their phone): the
+ *    largest face's 128-number descriptor, with how big it is and whether anyone else is
+ *    as close, goes to POST /api/selfie/<id>; the server judges it and deletes the selfie;
  *  - a photo: every face's box and descriptor go to POST /api/faces/<sha>.
  * Photos are read at up to 1280 px, so faces in group shots are found. Faces smaller
  * than MIN_FACE px are left out: their descriptors match the wrong people too easily.
@@ -105,7 +106,10 @@
       return faces(f, c).then(function (found) {
         if (!found.length) return post("/api/selfie/" + it.selfie, { failed: true });
         found.sort(function (a, b) { return b.detection.box.area - a.detection.box.area; });  // the guest, not a friend behind
-        return post("/api/selfie/" + it.selfie, { d: packed(found[0].descriptor) });
+        // The server judges it (selfie_verdict): face big enough, nobody else as close.
+        return post("/api/selfie/" + it.selfie, { d: packed(found[0].descriptor), faces: found.length,
+          ratio: found[0].detection.box.width / c.width,
+          second: found.length > 1 ? found[1].detection.box.area / found[0].detection.box.area : 0 });
       });
     }, function (e) {
       if (e.message === "decode") return post("/api/selfie/" + it.selfie, { failed: true });

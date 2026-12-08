@@ -50,6 +50,23 @@
   .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .sr{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
   .tile button{all:unset;position:absolute;inset:0;cursor:pointer}
+  .steps{display:flex;gap:6px;flex-wrap:wrap}
+  .steps span{padding:4px 10px;border-radius:999px;font-size:13px;font-weight:700;background:#EFE7D8;color:var(--muted)}
+  .steps span.now{background:var(--ink);color:var(--shell)}
+  .steps span.done{background:#DCEFE3;color:var(--ok)}
+  .pose{display:flex;gap:14px;align-items:center}
+  .pose svg{flex:none;width:92px;height:92px}
+  .pose b{display:block;font-size:17px;margin-bottom:4px}
+  .tips{margin:0;padding-left:18px;font-size:14px;color:var(--muted)}
+  .check{display:flex;gap:12px;align-items:center;padding:10px;border-radius:12px;background:#FFF4E0}
+  .check img{width:72px;height:96px;object-fit:cover;border-radius:8px;flex:none}
+  .angles{display:flex;flex-direction:column;gap:6px}
+  .angle{display:flex;align-items:center;gap:10px;font-size:14px}
+  .angle b{min-width:70px}
+  .angle .st{color:var(--muted);flex:1}
+  .angle.ok .st{color:var(--ok);font-weight:700}
+  .angle.bad .st{color:var(--sindoor);font-weight:600}
+  .btn.small{min-height:38px;padding:0 12px;font-size:14px;border-radius:10px}
   .viewer{position:fixed;inset:0;z-index:20;background:rgba(10,12,26,.96);display:flex;flex-direction:column;padding:12px;gap:10px}
   .viewer img{flex:1;min-height:0;width:100%;object-fit:contain}
   .viewer .row{justify-content:center}
@@ -73,14 +90,35 @@
   <section class="find" id="find" hidden aria-labelledby="findTitle">
     <h2 class="serif" id="findTitle" data-i18n="find_title">Find photos you’re in</h2>
     <div id="findStart" style="display:flex;flex-direction:column;gap:12px">
-      <p data-i18n="find_lead">Take a selfie, and the couple’s laptop looks for your face in the wedding photos.</p>
-      <label class="consent"><input type="checkbox" id="findOk"><span data-i18n="find_consent">I agree: my selfie is read on the couple’s laptop and deleted straight away. Only a code describing my face stays on that laptop, until I tap “Forget my face” or the couple deletes it after the wedding. Nothing goes on the internet.</span></label>
-      <div><label class="btn primary off" id="findTake"><span data-i18n="find_take">Take a selfie</span><input class="sr" type="file" id="findFile" accept="image/*" capture="user" disabled></label></div>
+      <p data-i18n="find_lead3">Take three quick selfies (straight, then a little to each side) and the couple’s laptop finds the wedding photos you’re in.</p>
+      <label class="consent"><input type="checkbox" id="findOk"><span data-i18n="find_consent2">I agree: my selfies are read on the couple’s laptop and deleted straight away. Only a code describing my face stays on that laptop, until I tap “Forget my face” or the couple deletes it after the wedding. Nothing goes on the internet.</span></label>
+      <div><button class="btn primary off" type="button" id="findGo" data-i18n="find_start">Start</button></div>
+    </div>
+    <div id="shoot" hidden style="display:flex;flex-direction:column;gap:12px">
+      <div class="steps" id="steps"></div>
+      <div class="pose"><svg id="poseArt" viewBox="0 0 100 100" aria-hidden="true"></svg>
+        <div><b id="poseTitle"></b>
+          <ul class="tips">
+            <li data-i18n="find_tip_light">Face a window or a light, not away from it</li>
+            <li data-i18n="find_tip_alone">Just you in the picture</li>
+            <li data-i18n="find_tip_close">Phone at arm’s length, at eye level</li>
+            <li data-i18n="find_tip_clear">No sunglasses or mask</li>
+          </ul></div></div>
+      <div class="check" id="check" hidden><img id="checkImg" alt=""><div style="display:flex;flex-direction:column;gap:8px">
+        <span id="checkMsg"></span>
+        <div class="row"><label class="btn small primary"><span data-i18n="find_again">Take it again</span><input class="sr" type="file" id="againFile" accept="image/*" capture="user"></label>
+          <button class="btn small" type="button" id="useIt" data-i18n="find_use">Use it anyway</button></div></div></div>
+      <div class="row" id="shootRow">
+        <label class="btn primary"><span data-i18n="find_take">Take a selfie</span><input class="sr" type="file" id="shootFile" accept="image/*" capture="user"></label>
+        <button class="btn link" type="button" id="skip" data-i18n="find_skip">Skip this one</button>
+      </div>
     </div>
     <p id="findMsg" aria-live="polite"></p>
+    <div class="angles" id="angles"></div>
     <div class="grid" id="foundGrid"></div>
+    <div><button class="btn small" type="button" id="moreFound" hidden data-i18n="find_more">Show more</button></div>
     <div class="row" id="findMore" hidden>
-      <label class="btn" id="findAgain"><span data-i18n="find_another">Add another selfie</span><input class="sr" type="file" id="findFile2" accept="image/*" capture="user"></label>
+      <button class="btn" type="button" id="retakeAll" data-i18n="find_retake_all">Retake all three</button>
       <button class="btn link" type="button" id="findForget" data-i18n="find_forget">Forget my face</button>
     </div>
   </section>
@@ -107,7 +145,7 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var t = I18N.t;
-  var state = { items: [], counts: null, couple: "", sig: "", find: null, findSig: "", note: "" };
+  var state = { items: [], counts: null, couple: "", sig: "", find: null, tag: "" };
 
   function paint() {
     document.title = t("mine_title") + " · " + (state.couple || "Chhobighor");
@@ -145,11 +183,18 @@
     });
   }
 
+  // Polls carry the last ETag (cache: "no-cache"): an unchanged answer is a body-less 304,
+  // and the page doesn't even parse it.
   function load() {
-    fetch("/api/mine", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    return fetch("/api/mine", { cache: "no-cache" }).then(function (r) {
+      var tag = r.headers.get("ETag");
+      if (tag && tag === state.tag) return null;
+      state.tag = tag;
+      return r.json();
+    }).then(function (j) {
+      if (!j) return;
       state.couple = j.couple || "";
-      var fsig = JSON.stringify(j.find || {});
-      if (fsig !== state.findSig) { state.findSig = fsig; state.find = j.find || null; paintFind(); }
+      state.find = j.find || null; paintFind();
       var sig = JSON.stringify(j.items.map(function (i) { return [i.id, i.state, i.thumb]; }));
       if (sig === state.sig && state.counts) return;
       state.sig = sig; state.items = j.items; state.counts = j.counts;
@@ -157,21 +202,163 @@
     }).catch(function () {});
   }
 
-  // ---- "Find me": a selfie, read on the couple's laptop, finds the photos you're in
+  // ---- "Find me": three guided selfies, read on the couple's laptop, find the photos you're in.
+  // The phone only shrinks each selfie (1024 px JPEG), checks the light and sharpness, and
+  // sends them one at a time; the laptop does the face work and says if one can't be used.
+  var ANGLES = ["front", "left", "right"], PAGE = 60;
+  var ANGLE_NAME = { front: "find_angle_front", left: "find_angle_left", right: "find_angle_right" };
+  var POSE = { front: "find_pose_front", left: "find_pose_left", right: "find_pose_right" };
+  var VERDICT = { ok: "find_v_ok", waiting: "find_v_waiting", noface: "find_v_noface", small: "find_v_small",
+                  many: "find_v_many", mismatch: "find_v_mismatch" };
+  var shoot = { steps: [], i: 0, pending: null };
+  var send = { queue: [], busy: false, note: "" };
+  var shown = PAGE;
+
+  function pose(angle) {  // a head turned the way we ask (a picture, so no words are needed)
+    var dx = angle === "left" ? -11 : angle === "right" ? 11 : 0;
+    var arrow = dx ? '<path d="M' + (50 + dx * 3.2) + ' 14 l' + (dx > 0 ? 9 : -9) + ' 0 m' + (dx > 0 ? -4 : 4) + ' -4 l' + (dx > 0 ? 4 : -4) + ' 4 l' + (dx > 0 ? -4 : 4) + ' 4" stroke="#C4402B" stroke-width="3" fill="none" stroke-linecap="round"/>' : "";
+    $("poseArt").innerHTML = '<ellipse cx="50" cy="55" rx="27" ry="33" fill="#F2D7B6" stroke="#121730" stroke-width="2.5"/>' +
+      '<circle cx="' + (40 + dx) + '" cy="50" r="3" fill="#121730"/><circle cx="' + (60 + dx) + '" cy="50" r="3" fill="#121730"/>' +
+      '<path d="M' + (50 + dx * 1.4) + ' 54 l' + (dx > 0 ? 4 : dx < 0 ? -4 : 0) + ' 9 l' + (dx > 0 ? -5 : dx < 0 ? 5 : -3) + ' 0" stroke="#121730" stroke-width="2" fill="none" stroke-linecap="round"/>' +
+      '<path d="M' + (42 + dx) + ' 72 q8 6 16 0" stroke="#121730" stroke-width="2.5" fill="none" stroke-linecap="round"/>' + arrow;
+  }
+  function paintShoot() {
+    var on = shoot.steps.length > 0 && shoot.i < shoot.steps.length;
+    $("shoot").hidden = !on;
+    if (!on) return;
+    var angle = shoot.steps[shoot.i], steps = $("steps");
+    steps.innerHTML = "";
+    shoot.steps.forEach(function (a, k) {
+      var c = document.createElement("span"); c.className = k < shoot.i ? "done" : k === shoot.i ? "now" : "";
+      c.textContent = (k < shoot.i ? "✓ " : "") + t(ANGLE_NAME[a]); steps.appendChild(c);
+    });
+    $("poseTitle").textContent = t(POSE[angle]);
+    pose(angle);
+    $("check").hidden = !shoot.pending; $("shootRow").hidden = !!shoot.pending;
+    $("skip").hidden = angle === "front" && !(state.find && state.find.angles && state.find.angles.front === "ok");
+  }
+  function startShoot(steps) { shoot = { steps: steps, i: 0, pending: null }; paintShoot(); paintFind(); $("find").scrollIntoView({ block: "start" }); }
+  function nextStep() {
+    if (shoot.pending) URL.revokeObjectURL(shoot.pending.url);
+    shoot.pending = null; shoot.i++;
+    paintShoot(); paintFind();
+  }
+
+  // The selfie made small (long edge 1024 px, JPEG), plus a quick look at it on a 256 px copy:
+  // how bright it is, and how sharp (the Laplacian in a 6x6 grid, its 4 sharpest cells).
+  function prepare(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, 1024 / Math.max(w, h));
+        var c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        var q = look(img, w, h);
+        c.toBlob(function (b) { if (b) resolve({ blob: b, url: url, q: q, small: Math.min(w, h) < 400 }); else reject(new Error("encode")); }, "image/jpeg", 0.88);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("decode")); };
+      img.src = url;
+    });
+  }
+  function look(img, w, h) {
+    var k = 256 / Math.max(w, h), cw = Math.max(24, Math.round(w * k)), ch = Math.max(24, Math.round(h * k));
+    var c = document.createElement("canvas"); c.width = cw; c.height = ch;
+    var x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, cw, ch);
+    var px = x.getImageData(0, 0, cw, ch).data, g = new Float32Array(cw * ch), sum = 0, i;
+    for (i = 0; i < cw * ch; i++) { g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]; sum += g[i]; }
+    var N = 6, cells = [];
+    for (var cy = 0; cy < N; cy++) for (var cx = 0; cx < N; cx++) {
+      var s = 0, s2 = 0, n = 0;
+      for (var y = Math.max(1, Math.floor(cy * ch / N)); y < Math.min(ch - 1, Math.floor((cy + 1) * ch / N)); y++)
+        for (var xx = Math.max(1, Math.floor(cx * cw / N)); xx < Math.min(cw - 1, Math.floor((cx + 1) * cw / N)); xx++) {
+          var o = y * cw + xx, l = 4 * g[o] - g[o - 1] - g[o + 1] - g[o - cw] - g[o + cw];
+          s += l; s2 += l * l; n++;
+        }
+      if (n) cells.push(s2 / n - (s / n) * (s / n));
+    }
+    cells.sort(function (a, b) { return b - a; });
+    var sharp = 0; cells.slice(0, 4).forEach(function (v) { sharp += v / 4; });
+    return { light: sum / (cw * ch), sharp: sharp };
+  }
+  function problem(p) {
+    if (p.small) return t("find_q_small");
+    // Measured on stand-in selfies: sharp ones 560-2000, light 100-140; blurred 24; dark 23.
+    if (p.q.light < 50) return t("find_q_dark");
+    if (p.q.sharp < 60) return t("find_q_blur");
+    return "";
+  }
+  function took(input) {
+    var file = input.files && input.files[0]; input.value = "";
+    if (!file) return;
+    prepare(file).then(function (p) {
+      p.angle = shoot.steps[shoot.i];
+      var why = problem(p);
+      if (!why) { URL.revokeObjectURL(p.url); queue(p); return nextStep(); }
+      if (shoot.pending) URL.revokeObjectURL(shoot.pending.url);
+      shoot.pending = p; $("checkImg").src = p.url; $("checkMsg").textContent = why;
+      paintShoot();
+    }, function () { send.note = t("find_error"); paintFind(); });
+  }
+  $("shootFile").addEventListener("change", function () { took(this); });
+  $("againFile").addEventListener("change", function () { took(this); });
+  $("useIt").addEventListener("click", function () { if (shoot.pending) { queue(shoot.pending); shoot.pending.url = ""; nextStep(); } });
+  $("skip").addEventListener("click", nextStep);
+
+  // Selfies go one at a time. A full queue on the laptop ("busy") or a Wi-Fi hiccup
+  // just means trying again a little later; nothing is lost.
+  function queue(p) { send.queue.push(p); pump(); }
+  function pump() {
+    if (send.busy || !send.queue.length) return paintFind();
+    send.busy = true;
+    var p = send.queue[0], tries = p.tries || 0;
+    send.note = I18N.n("find_sending_left", send.queue.length); paintFind();
+    fetch("/api/selfie", { method: "POST", body: p.blob,
+      headers: { "Content-Type": "image/jpeg", "X-Selfie-Angle": p.angle, "X-Guest-Token": window.CHG_DEVICE || "" } })
+      .then(function (r) {
+        if (r.ok) { send.queue.shift(); send.note = ""; return; }
+        if (r.status === 429) { var wait = Number(r.headers.get("Retry-After")) || 10; send.note = t("find_retrying", { s: wait }); return later(wait); }
+        send.queue.shift(); send.note = t("find_error");  // refused (e.g. Find me was switched off)
+      }, function () { p.tries = tries + 1; send.note = t("find_offline"); return later(Math.min(30, 2 << Math.min(4, tries))); })
+      .then(function () { send.busy = false; state.tag = ""; load().then(function () { soon(); pump(); }); });
+  }
+  function later(sec) { return new Promise(function (r) { setTimeout(r, sec * 1000); }); }
+
   function paintFind() {
     var f = state.find, box = $("find");
     box.hidden = !(f && f.on);
     if (box.hidden) return;
-    var st = f.state || "none", found = f.found || [];
-    $("findStart").hidden = !(st === "none" || st === "noface");
-    $("findMore").hidden = st !== "ready";
-    $("findAgain").hidden = (f.selfies || 0) >= 2;
-    var msg = state.note || (st === "waiting" ? t("find_waiting") : st === "noface" ? t("find_noface")
-      : st === "ready" ? (found.length ? I18N.n("find_found", found.length) : t("find_none")) : "");
+    var st = f.state || "none", found = f.found || [], shooting = !$("shoot").hidden;
+    $("findStart").hidden = shooting || st !== "none" || send.queue.length > 0;
+    var msg = send.note;
+    if (!msg && !shooting) {
+      msg = st === "waiting" ? (f.ahead ? I18N.n("find_queue", f.ahead) : t("find_reading"))
+        : st === "retry" ? t("find_retry")
+        : st === "ready" ? (found.length ? I18N.n("find_found", found.length) : t("find_none")) : "";
+    }
     $("findMsg").textContent = msg; $("findMsg").hidden = !msg;
+    // How each angle went, with a retake for one that couldn't be used.
+    var ab = $("angles"); ab.innerHTML = "";
+    if (!shooting && st !== "none") {
+      ANGLES.forEach(function (a) {
+        var v = (f.angles || {})[a] || "", row = document.createElement("div");
+        row.className = "angle" + (v === "ok" ? " ok" : v && v !== "waiting" ? " bad" : "");
+        var b = document.createElement("b"); b.textContent = t(ANGLE_NAME[a]); row.appendChild(b);
+        var s2 = document.createElement("span"); s2.className = "st";
+        s2.textContent = v ? t(VERDICT[v] || "find_v_noface") : "–"; row.appendChild(s2);
+        if (v !== "waiting") {
+          var btn = document.createElement("button"); btn.type = "button"; btn.className = "btn small";
+          btn.textContent = t(v ? "find_retake" : "find_add");
+          btn.addEventListener("click", function () { startShoot([a]); });
+          row.appendChild(btn);
+        }
+        ab.appendChild(row);
+      });
+    }
+    $("findMore").hidden = shooting || st === "none";
     var grid = $("foundGrid"); grid.innerHTML = "";
+    $("moreFound").hidden = !(st === "ready" && found.length > shown);
     if (st !== "ready") return;
-    found.forEach(function (it) {
+    found.slice(0, shown).forEach(function (it) {
       var tile = document.createElement("div"); tile.className = "tile";
       if (it.thumb) {
         var img = document.createElement("img"); img.alt = ""; img.loading = "lazy"; img.decoding = "async";
@@ -185,57 +372,22 @@
       grid.appendChild(tile);
     });
   }
-  function consent() {
-    var ok = $("findOk").checked;
-    $("findFile").disabled = !ok; $("findTake").classList.toggle("off", !ok);
-  }
+  $("moreFound").addEventListener("click", function () { shown += PAGE; paintFind(); });
+  function consent() { $("findGo").classList.toggle("off", !$("findOk").checked); }
   $("findOk").addEventListener("change", consent);
-
-  // The selfie is made small on the phone (long edge 1024 px, JPEG) before it goes.
-  function shrink(file) {
-    return new Promise(function (resolve, reject) {
-      var url = URL.createObjectURL(file), img = new Image();
-      img.onload = function () {
-        var k = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
-        var c = document.createElement("canvas");
-        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        c.toBlob(function (b) { if (b) resolve(b); else reject(new Error("encode")); }, "image/jpeg", 0.88);
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("decode")); };
-      img.src = url;
-    });
-  }
-  function sendSelfie(input) {
-    var file = input.files && input.files[0];
-    input.value = "";
-    if (!file) return;
-    state.note = t("find_sending"); paintFind();
-    shrink(file).then(function (blob) {
-      return fetch("/api/selfie", { method: "POST", body: blob,
-        headers: { "Content-Type": "image/jpeg", "X-Guest-Token": window.CHG_DEVICE || "" } });
-    }).then(function (r) {
-      state.note = r.ok ? "" : t(r.status === 429 ? "find_busy" : "find_error");
-      return r.ok ? r.json() : null;
-    }, function () { state.note = t("find_error"); return null; }).then(function (g) {
-      if (g && state.find) { state.find.state = g.state; state.find.selfies = g.selfies; }
-      paintFind(); soon();
-    });
-  }
-  $("findFile").addEventListener("change", function () { sendSelfie(this); });
-  $("findFile2").addEventListener("change", function () { sendSelfie(this); });
+  $("findGo").addEventListener("click", function () { if ($("findOk").checked) startShoot(ANGLES.slice()); });
+  $("retakeAll").addEventListener("click", function () { startShoot(ANGLES.slice()); });
   $("findForget").addEventListener("click", function () {
     fetch("/api/selfie/forget", { method: "POST", headers: { "Content-Type": "application/json", "X-Guest-Token": window.CHG_DEVICE || "" }, body: "{}" })
-      .then(function (r) { if (!r.ok) throw new Error(); state.note = t("find_forgot"); state.findSig = ""; $("findOk").checked = false; consent(); load(); })
-      .catch(function () { state.note = t("find_error"); paintFind(); });
+      .then(function (r) { if (!r.ok) throw new Error(); send.note = t("find_forgot"); send.queue = []; state.tag = ""; $("findOk").checked = false; consent(); load(); })
+      .catch(function () { send.note = t("find_error"); paintFind(); });
   });
 
-  // Look again quickly while the laptop reads a selfie.
+  // Look again every 3 s while the laptop reads this phone's selfies; every 15 s otherwise.
   var quick = null;
   function soon() {
     clearTimeout(quick);
-    if (state.find && state.find.state === "waiting") quick = setTimeout(function () { load(); soon(); }, 3000);
+    if (state.find && state.find.state === "waiting") quick = setTimeout(function () { load().then(soon); }, 3000);
   }
 
   var current = null;
@@ -254,16 +406,16 @@
     fetch("/api/mine/notme", { method: "POST", headers: { "Content-Type": "application/json", "X-Guest-Token": window.CHG_DEVICE || "" },
                                body: JSON.stringify({ id: id }) }).then(function () {
       if (state.find) state.find.found = (state.find.found || []).filter(function (f) { return f.id !== id; });
-      closeViewer(); state.findSig = ""; paintFind(); load();
+      closeViewer(); state.tag = ""; paintFind(); load();
     });
   });
 
   I18N.mount($("langs"));
-  I18N.onChange(function () { paint(); paintFind(); });
+  I18N.onChange(function () { paint(); paintShoot(); paintFind(); });
   fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) { I18N.setDefault(info.language); }).catch(function () {});
   load();
   if (location.hash === "#find") setTimeout(function () { $("find").scrollIntoView({ block: "start" }); }, 600);
-  setInterval(function () { if (!document.hidden) { state.note = ""; load(); } }, 15000);
+  setInterval(function () { if (!document.hidden && !send.busy) { if (!send.queue.length) send.note = ""; load().then(soon); } }, 15000);
 })();
 </script>
 </body>

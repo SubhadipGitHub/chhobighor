@@ -119,12 +119,16 @@ netsh advfirewall firewall add rule name="Chhobighor camera" dir=in action=allow
 
 ## Find me: guests find the photos they're in
 
-With **Find me** switched on (Settings, card 10), a guest opens **My photos** (or **Find photos you're in** on the send page), ticks the consent box and takes a selfie. A minute later they see the approved photos they're in, and can open each one and **Save to phone**. **Not me** hides a wrong one; **Add another selfie** (another angle) finds more; **Forget my face** deletes what was kept.
+With **Find me** switched on (Settings, card 10), a guest opens **My photos** (or **Find photos you're in** on the send page), ticks the consent box and is guided through **three quick selfies: straight, a little to the left, a little to the right**. Each step shows a small drawing of the pose and four tips (face the light, just you, phone at arm's length at eye level, no sunglasses or mask). Faces turned away in the wedding photos are found far more often with the side selfies.
+- **Checked on the phone first.** A selfie that is too dark, blurry or very small gets a "take it again" (or "use it anyway"). The check is a little arithmetic on a 256-pixel copy, so the page stays light.
+- **Checked by the laptop.** Each angle then shows ✓ Good, or why it couldn't be used, with **Retake**: no face found; face too small (hold the phone closer); someone else is in it; or it doesn't look like your other selfies (a friend took that one). Only the straight-on selfie is required.
+- **A queue, not a crowd.** Selfies go one at a time from each phone and wait in a queue on the laptop, oldest first; the phone shows how many are ahead. If the queue is full, the phone waits and tries again by itself.
+- A minute later the guest sees the approved photos they're in (60 at a time, then **Show more**), and can open each one and **Save to phone**. **Not me** hides a wrong one; **Forget my face** deletes what was kept.
 
 How it works, and what is kept:
 - Faces are read by this laptop's browser, with a face model that ships with the app (in `web/vendor/face/`). **Nothing goes on the internet**, and the phones do nothing but send the selfie.
 - **Keep Review or Library open on the laptop** (not minimised): that page reads the faces in photos as they arrive, and each guest's selfie. A hidden tab is slowed right down by the browser. Settings shows how far it has got.
-- A selfie is **deleted as soon as it has been read**. What stays on the laptop is a code describing the guest's face (128 numbers, not a picture), until they tap **Forget my face** or you press **Delete all face data** in Settings. Do that after the wedding. Backups never include any face data.
+- A selfie is **deleted as soon as it has been read**. What stays on the laptop is a code describing the guest's face (128 numbers per angle, not a picture), until they tap **Forget my face** or you press **Delete all face data** in Settings. Do that after the wedding. Backups never include any face data.
 - Guests only ever see **approved photos** they're in. In the Library, **Leave out of Find me** on any photo keeps it out of everyone's results.
 - **How close a match must be** is in Settings: 0.45 is suggested. Stricter finds fewer wrong people but can miss photos; looser finds more. Small faces in big group shots are left out because they match the wrong people too easily.
 - It is off unless you switch it on. Photos the laptop's browser can't open (HEIC on Windows, for example) can't be searched.
