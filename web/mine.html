@@ -37,7 +37,24 @@
   .empty b{display:block;color:var(--text);font-size:18px;margin-bottom:4px}
   .empty a{display:inline-flex;margin-top:12px;min-height:48px;align-items:center;padding:0 18px;border-radius:14px;background:var(--ink);color:var(--shell);font-weight:700;text-decoration:none}
   .private{font-size:13px;color:var(--muted);text-align:center;margin:8px 0 0}
-  a:focus-visible,button:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  a:focus-visible,button:focus-visible,label.btn:focus-within{outline:2px dashed var(--marigold);outline-offset:3px}
+  .find{background:#fff;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;border:2px solid var(--marigold)}
+  .find h2{margin:0;font-size:21px;font-weight:600}
+  .find p{margin:0}
+  .consent{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--muted)}
+  .consent input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--marigold)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 18px;border-radius:14px;border:2px solid var(--ink);background:#fff;color:var(--ink);font:700 16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;text-decoration:none}
+  .btn.primary{background:var(--ink);color:var(--shell)}
+  .btn.off{opacity:.45;pointer-events:none}
+  .btn.link{border-color:transparent;background:none;color:var(--muted);text-decoration:underline;font-weight:600}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .sr{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+  .tile button{all:unset;position:absolute;inset:0;cursor:pointer}
+  .viewer{position:fixed;inset:0;z-index:20;background:rgba(10,12,26,.96);display:flex;flex-direction:column;padding:12px;gap:10px}
+  .viewer img{flex:1;min-height:0;width:100%;object-fit:contain}
+  .viewer .row{justify-content:center}
+  .viewer .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
+  .viewer .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold)}
 </style>
 </head>
 <body>
@@ -53,12 +70,35 @@
 </header>
 
 <main>
+  <section class="find" id="find" hidden aria-labelledby="findTitle">
+    <h2 class="serif" id="findTitle" data-i18n="find_title">Find photos you’re in</h2>
+    <div id="findStart" style="display:flex;flex-direction:column;gap:12px">
+      <p data-i18n="find_lead">Take a selfie, and the couple’s laptop looks for your face in the wedding photos.</p>
+      <label class="consent"><input type="checkbox" id="findOk"><span data-i18n="find_consent">I agree: my selfie is read on the couple’s laptop and deleted straight away. Only a code describing my face stays on that laptop, until I tap “Forget my face” or the couple deletes it after the wedding. Nothing goes on the internet.</span></label>
+      <div><label class="btn primary off" id="findTake"><span data-i18n="find_take">Take a selfie</span><input class="sr" type="file" id="findFile" accept="image/*" capture="user" disabled></label></div>
+    </div>
+    <p id="findMsg" aria-live="polite"></p>
+    <div class="grid" id="foundGrid"></div>
+    <div class="row" id="findMore" hidden>
+      <label class="btn" id="findAgain"><span data-i18n="find_another">Add another selfie</span><input class="sr" type="file" id="findFile2" accept="image/*" capture="user"></label>
+      <button class="btn link" type="button" id="findForget" data-i18n="find_forget">Forget my face</button>
+    </div>
+  </section>
   <div class="sum" id="sum" aria-live="polite"></div>
   <p class="note" id="hiddenNote" hidden data-i18n="mine_hidden_note">The couple keeps every photo, but not all of them go on the screen.</p>
   <div class="grid" id="grid"></div>
   <div class="empty" id="empty" hidden><b data-i18n="mine_empty_title">Nothing from this phone yet</b><span data-i18n="mine_empty_text">Photos you send from this phone show up here, with whether they’re on the big screen.</span><br><a href="/" data-i18n="send_photos">Send photos</a></div>
   <p class="private" data-i18n="mine_private">Only this phone can see this list.</p>
 </main>
+
+<div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Photo">
+  <img id="vImg" alt="">
+  <div class="row">
+    <a class="btn primary" id="vSave" href="#" download data-i18n="find_save">Save to phone</a>
+    <button class="btn" type="button" id="vNotMe" data-i18n="find_notme">Not me</button>
+    <button class="btn" type="button" id="vClose" data-i18n="find_close">Close</button>
+  </div>
+</div>
 
 <script src="/i18n.js"></script>
 <script src="/device.js"></script>
@@ -67,7 +107,7 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var t = I18N.t;
-  var state = { items: [], counts: null, couple: "", sig: "" };
+  var state = { items: [], counts: null, couple: "", sig: "", find: null, findSig: "", note: "" };
 
   function paint() {
     document.title = t("mine_title") + " · " + (state.couple || "Chhobighor");
@@ -108,6 +148,8 @@
   function load() {
     fetch("/api/mine", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       state.couple = j.couple || "";
+      var fsig = JSON.stringify(j.find || {});
+      if (fsig !== state.findSig) { state.findSig = fsig; state.find = j.find || null; paintFind(); }
       var sig = JSON.stringify(j.items.map(function (i) { return [i.id, i.state, i.thumb]; }));
       if (sig === state.sig && state.counts) return;
       state.sig = sig; state.items = j.items; state.counts = j.counts;
@@ -115,11 +157,113 @@
     }).catch(function () {});
   }
 
+  // ---- "Find me": a selfie, read on the couple's laptop, finds the photos you're in
+  function paintFind() {
+    var f = state.find, box = $("find");
+    box.hidden = !(f && f.on);
+    if (box.hidden) return;
+    var st = f.state || "none", found = f.found || [];
+    $("findStart").hidden = !(st === "none" || st === "noface");
+    $("findMore").hidden = st !== "ready";
+    $("findAgain").hidden = (f.selfies || 0) >= 2;
+    var msg = state.note || (st === "waiting" ? t("find_waiting") : st === "noface" ? t("find_noface")
+      : st === "ready" ? (found.length ? I18N.n("find_found", found.length) : t("find_none")) : "");
+    $("findMsg").textContent = msg; $("findMsg").hidden = !msg;
+    var grid = $("foundGrid"); grid.innerHTML = "";
+    if (st !== "ready") return;
+    found.forEach(function (it) {
+      var tile = document.createElement("div"); tile.className = "tile";
+      if (it.thumb) {
+        var img = document.createElement("img"); img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+        img.src = "/mine/" + it.id + "/thumb"; tile.appendChild(img);
+      } else {
+        var ph = document.createElement("span"); ph.className = "ph"; ph.textContent = t("thumb_photo"); tile.appendChild(ph);
+      }
+      var b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-label", t("find_tile"));
+      b.addEventListener("click", function () { openViewer(it); });
+      tile.appendChild(b);
+      grid.appendChild(tile);
+    });
+  }
+  function consent() {
+    var ok = $("findOk").checked;
+    $("findFile").disabled = !ok; $("findTake").classList.toggle("off", !ok);
+  }
+  $("findOk").addEventListener("change", consent);
+
+  // The selfie is made small on the phone (long edge 1024 px, JPEG) before it goes.
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { if (b) resolve(b); else reject(new Error("encode")); }, "image/jpeg", 0.88);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("decode")); };
+      img.src = url;
+    });
+  }
+  function sendSelfie(input) {
+    var file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+    state.note = t("find_sending"); paintFind();
+    shrink(file).then(function (blob) {
+      return fetch("/api/selfie", { method: "POST", body: blob,
+        headers: { "Content-Type": "image/jpeg", "X-Guest-Token": window.CHG_DEVICE || "" } });
+    }).then(function (r) {
+      state.note = r.ok ? "" : t(r.status === 429 ? "find_busy" : "find_error");
+      return r.ok ? r.json() : null;
+    }, function () { state.note = t("find_error"); return null; }).then(function (g) {
+      if (g && state.find) { state.find.state = g.state; state.find.selfies = g.selfies; }
+      paintFind(); soon();
+    });
+  }
+  $("findFile").addEventListener("change", function () { sendSelfie(this); });
+  $("findFile2").addEventListener("change", function () { sendSelfie(this); });
+  $("findForget").addEventListener("click", function () {
+    fetch("/api/selfie/forget", { method: "POST", headers: { "Content-Type": "application/json", "X-Guest-Token": window.CHG_DEVICE || "" }, body: "{}" })
+      .then(function (r) { if (!r.ok) throw new Error(); state.note = t("find_forgot"); state.findSig = ""; $("findOk").checked = false; consent(); load(); })
+      .catch(function () { state.note = t("find_error"); paintFind(); });
+  });
+
+  // Look again quickly while the laptop reads a selfie.
+  var quick = null;
+  function soon() {
+    clearTimeout(quick);
+    if (state.find && state.find.state === "waiting") quick = setTimeout(function () { load(); soon(); }, 3000);
+  }
+
+  var current = null;
+  function openViewer(it) {
+    current = it;
+    $("vImg").src = "/mine/" + it.id + "/photo";
+    $("vSave").href = "/mine/" + it.id + "/photo?dl=1";
+    $("viewer").hidden = false; $("vClose").focus();
+  }
+  function closeViewer() { $("viewer").hidden = true; $("vImg").removeAttribute("src"); current = null; }
+  $("vClose").addEventListener("click", closeViewer);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("viewer").hidden) closeViewer(); });
+  $("vNotMe").addEventListener("click", function () {
+    if (!current) return;
+    var id = current.id;
+    fetch("/api/mine/notme", { method: "POST", headers: { "Content-Type": "application/json", "X-Guest-Token": window.CHG_DEVICE || "" },
+                               body: JSON.stringify({ id: id }) }).then(function () {
+      if (state.find) state.find.found = (state.find.found || []).filter(function (f) { return f.id !== id; });
+      closeViewer(); state.findSig = ""; paintFind(); load();
+    });
+  });
+
   I18N.mount($("langs"));
-  I18N.onChange(paint);
+  I18N.onChange(function () { paint(); paintFind(); });
   fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) { I18N.setDefault(info.language); }).catch(function () {});
   load();
-  setInterval(function () { if (!document.hidden) load(); }, 15000);
+  if (location.hash === "#find") setTimeout(function () { $("find").scrollIntoView({ block: "start" }); }, 600);
+  setInterval(function () { if (!document.hidden) { state.note = ""; load(); } }, 15000);
 })();
 </script>
 </body>

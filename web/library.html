@@ -221,6 +221,7 @@
     <div class="note" id="lbNote"></div>
     <button class="btn" type="button" id="lbAudio" hidden></button>
     <button class="btn" type="button" id="lbCover" hidden></button>
+    <button class="btn" type="button" id="lbFind" hidden></button>
     <button class="btn" type="button" id="lbFav"></button>
   </div>
 </div>
@@ -698,6 +699,12 @@
     cv.setAttribute("aria-pressed", String(isCover));
     cv.classList.toggle("primary", isCover);
     cv.title = isCover ? "Click to remove it as the cover" : "The picture at the top of the guests’ gallery";
+    var fm = $("lbFind");
+    fm.hidden = it.kind === "video" || !(state.data || {}).find_me;
+    fm.textContent = it.nofind ? "Left out of Find me" : "In Find me";
+    fm.setAttribute("aria-pressed", String(!!it.nofind));
+    fm.title = it.nofind ? "Guests won’t find this photo with a selfie. Click to put it back."
+                         : "Guests in this photo can find it with a selfie. Click to leave it out.";
     var au = $("lbAudio");
     au.hidden = it.kind !== "video";
     if (it.kind === "video") {
@@ -717,6 +724,14 @@
     var it = state.cache[state.order[state.open]]; if (!it) return;
     setFav([it.id], !it.favourite, $("lbFav"));
   }
+  $("lbFind").addEventListener("click", function () {
+    var it = state.cache[state.order[state.open]]; if (!it) return;
+    var want = !it.nofind;
+    UI.busy($("lbFind"), post("/api/items/update", { ids: [it.id], nofind: want })).then(function () {
+      UI.toast(want ? "Left out of Find me: guests won’t find this photo with a selfie" : "Back in Find me");
+      return load(false);
+    }).catch(function () {});
+  });
   $("lbAudio").addEventListener("click", function () {
     var it = state.cache[state.order[state.open]]; if (!it) return;
     var want = it.audio === "music" ? "own" : "music";
@@ -889,5 +904,6 @@
 })();
 </script>
 <script src="/thumbs.js"></script>
+<script src="/faces.js"></script>
 </body>
 </html>

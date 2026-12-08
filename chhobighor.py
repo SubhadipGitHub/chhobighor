@@ -11,12 +11,14 @@ Python standard library only: no pip installs, works offline.
 """
 
 import argparse
+import base64
 import datetime as dt
 import hashlib
 import hmac
 import html
 import ipaddress
 import json
+import math
 import mimetypes
 import operator
 import os
@@ -80,6 +82,8 @@ DEFAULT_CONFIG = {
     "ftp_from": "",                # shown as the sender, e.g. the photographer's name
     "ftp_event": "",               # event for photos not in a folder named after one
     "ftp_dest": "approved",        # approved (straight to the wall) or review
+    "face_search": False,          # "Find me": guests find photos they're in with a selfie
+    "face_match": 45,              # how close a face must be to the selfie (distance x 100; lower is stricter)
 }
 
 INDEX_FORMAT = 1
@@ -100,9 +104,9 @@ INT_RANGES = {
     "max_file_mb": (10, 4096), "wall_photo_seconds": (3, 60), "wall_video_max_seconds": (5, 600),
     "moment_gap_minutes": (5, 480), "gallery_zip_max_mb": (50, 4096), "wall_collage_every": (0, 50),
     "music_volume": (0, 100), "video_volume": (0, 100), "album_target": (0, 1000),
-    "ftp_port": (1025, 65535),
+    "ftp_port": (1025, 65535), "face_match": (35, 60),
 }
-BOOLS = ("wall_captions", "wall_sound", "music_shuffle", "ftp_enabled")
+BOOLS = ("wall_captions", "wall_sound", "music_shuffle", "ftp_enabled", "face_search")
 FTP_TEXT = ("ftp_user", "ftp_password", "ftp_from", "ftp_event", "ftp_dest")
 FOLDER_KEYS = ("backup_folder", "music_folder")  # checked (and created if missing) when saved
 EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame", "guest_language",
@@ -249,6 +253,19 @@ THUMB_RE = re.compile(r"^/thumb/([0-9a-f]{64})$")
 QUALITY_RE = re.compile(r"^/api/quality/([0-9a-f]{64})$")
 THUMB_POST_RE = re.compile(r"^/api/thumbs/([0-9a-f]{64})(/failed)?$")
 MINE_RE = re.compile(r"^/mine/([0-9a-f]{64})/thumb$")
+FIND_RE = re.compile(r"^/mine/([0-9a-f]{64})/photo$")   # a photo "Find me" matched: only that guest's matches
+FACES_RE = re.compile(r"^/api/faces/([0-9a-f]{64})$")
+SELFIE_RE = re.compile(r"^/api/selfie/([0-9a-f]{32})(\.jpg)?$")
+FACE_VENDOR_RE = re.compile(r"^/vendor/face/([a-z0-9_.-]+)$")
+# The face model, vendored from @vladmandic/face-api 1.7.15 (MIT): web/vendor/face/
+FACE_FILES = ("face-api.js", "ssd_mobilenetv1_model-weights_manifest.json", "ssd_mobilenetv1_model.bin",
+              "face_landmark_68_model-weights_manifest.json", "face_landmark_68_model.bin",
+              "face_recognition_model-weights_manifest.json", "face_recognition_model.bin")
+FACE_LEASE_SECONDS = 180    # a laptop page reading a photo's faces (the first also loads the model)
+FACES_PER_PHOTO = 60
+SELFIES_PER_GUEST = 2       # a second selfie (another angle) helps; a third replaces the oldest
+SELFIE_MAX = 3 * 1024 * 1024
+SELFIES_WAITING_MAX = 50
 # "My photos": each phone keeps a random id (web/device.js: localStorage, mirrored in
 # this cookie so <img> requests carry it). Sidecars keep only its SHA-256 ("owners").
 DEVICE_COOKIE = "chg_dev"
@@ -271,7 +288,7 @@ GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.ht
                "/mine": "mine.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
-                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html",
+                "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/faces.js": "faces.js", "/setup": "setup.html",
                 "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/mine": "mine.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/device.js": "device.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
@@ -981,6 +998,275 @@ def event_for(rel_path, events, fallback):
         if part.strip().lower() in lower:
             return lower[part.strip().lower()]
     return fallback
+
+
+def descriptor_from(text):
+    """A face descriptor as faces.js sends it (128 float32, little-endian, base64),
+    as a tuple of numbers; None if it isn't one."""
+    if not isinstance(text, str) or len(text) != 684:
+        return None
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except ValueError:
+        return None
+    if len(raw) != 512:
+        return None
+    d = struct.unpack("<128f", raw)
+    return d if all(math.isfinite(x) and -10 < x < 10 for x in d) else None
+
+
+def match_faces(selfies, faces, threshold):
+    """[(distance, sha)] for photos with a face closer than `threshold` (Euclidean) to any
+    of a guest's selfie descriptors, closest first. `faces` is {sha: [descriptor, ...]}.
+    math.dist is C: about 10 ms for 9,000 faces."""
+    out = []
+    for sha, ds in faces.items():
+        best = min((math.dist(sd, d) for sd in selfies for d in ds), default=None)
+        if best is not None and best < threshold:
+            out.append((round(best, 4), sha))
+    out.sort()
+    return out
+
+
+class FaceIndex:
+    """Faces found in photos, and guests' selfie descriptors, for "Find me".
+
+    The laptop browser reads faces (web/faces.js); nothing here looks at pixels.
+    - Photo faces: one line per photo in <data>/.faces/faces.jsonl, appended as photos
+      are read ({"id", "f": [{"b": box, "d": descriptor}]}), so startup reads one file.
+    - A selfie waits as <data>/.selfies/<sid>.jpg (and .json naming the phone) only until
+      the laptop has read it, then is deleted. What stays is <data>/.selfies/guests.json:
+      per phone hash, up to SELFIES_PER_GUEST descriptors and the photos it said "not me" to.
+    Neither folder is ever served to phones or backed up. forget_all() deletes both."""
+
+    def __init__(self, root):
+        self.dir = os.path.join(root, ".faces")
+        self.log = os.path.join(self.dir, "faces.jsonl")
+        self.selfie_dir = os.path.join(root, ".selfies")
+        self.guests_path = os.path.join(self.selfie_dir, "guests.json")
+        self.lock = threading.Lock()
+        self.faces = {}       # sha -> [descriptor] (photos with at least one face)
+        self.boxes = {}       # sha -> number of faces found
+        self.read = set()     # photos whose faces are known (also those with none)
+        self.failed = set()   # the laptop browser couldn't decode these
+        self.leases = {}      # sha or sid -> lease expiry
+        self.guests = {}      # phone hash -> {"d": [base64], "notme": [sha]}
+        self.guest_d = {}     # phone hash -> [descriptor]
+        self.waiting = {}     # sid -> {"owner", "at"}: selfies not read yet
+        self.noface = set()   # phones whose last selfie showed no clear face
+        self.version = 0
+        self.cache = {}       # (phone hash) -> (key, matches)
+        self._load()
+
+    def _load(self):
+        try:
+            with open(self.log, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        continue  # a line cut short by a crash
+                    sha = rec.get("id") if isinstance(rec, dict) else None
+                    if not isinstance(sha, str) or not SHA_RE.match(sha) or not isinstance(rec.get("f"), list):
+                        continue
+                    ds = [descriptor_from(f.get("d")) for f in rec["f"] if isinstance(f, dict)]
+                    self._put(sha, [d for d in ds if d])
+        except OSError:
+            pass
+        try:
+            with open(self.guests_path, "r", encoding="utf-8") as fh:
+                saved = json.load(fh)
+            for owner, g in (saved.items() if isinstance(saved, dict) else ()):
+                if not SHA_RE.match(owner) or not isinstance(g, dict):
+                    continue
+                d = [x for x in g.get("d", []) if descriptor_from(x)][-SELFIES_PER_GUEST:]
+                notme = [x for x in g.get("notme", []) if isinstance(x, str) and SHA_RE.match(x)]
+                if d:
+                    self.guests[owner] = {"d": d, "notme": notme}
+                    self.guest_d[owner] = [descriptor_from(x) for x in d]
+        except (OSError, ValueError):
+            pass
+        try:  # selfies that came in before a restart and weren't read yet
+            for name in os.listdir(self.selfie_dir):
+                sid = name[:-4]
+                if name.endswith(".jpg") and re.match(r"^[0-9a-f]{32}$", sid):
+                    try:
+                        with open(os.path.join(self.selfie_dir, sid + ".json"), "r", encoding="utf-8") as fh:
+                            owner = json.load(fh).get("owner", "")
+                    except (OSError, ValueError, AttributeError):
+                        owner = ""
+                    if isinstance(owner, str) and SHA_RE.match(owner):
+                        self.waiting[sid] = {"owner": owner, "at": os.path.getmtime(os.path.join(self.selfie_dir, name))}
+                    else:
+                        self._drop_selfie(sid)
+        except OSError:
+            pass
+
+    def _put(self, sha, ds):
+        self.read.add(sha)
+        self.boxes[sha] = len(ds)
+        if ds:
+            self.faces[sha] = ds
+        else:
+            self.faces.pop(sha, None)
+
+    def _save_guests(self):
+        os.makedirs(self.selfie_dir, exist_ok=True)
+        write_json(self.guests_path, self.guests, compact=True)
+
+    def _drop_selfie(self, sid):
+        for ext in (".jpg", ".json"):
+            try:
+                os.remove(os.path.join(self.selfie_dir, sid + ext))
+            except OSError:
+                pass
+
+    # -- photos
+    def record(self, sha, faces):
+        """Store the faces found in a photo: [(box, descriptor text)]."""
+        line = json.dumps({"id": sha, "f": [{"b": b, "d": d} for b, d in faces]}, separators=(",", ":"))
+        with self.lock:
+            os.makedirs(self.dir, exist_ok=True)
+            with open(self.log, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+            self._put(sha, [descriptor_from(d) for _b, d in faces])
+            self.leases.pop(sha, None)
+            self.version += 1
+
+    def fail(self, sha):
+        with self.lock:
+            self.failed.add(sha)
+            self.leases.pop(sha, None)
+
+    def wanted(self, photos, limit):
+        """Work for a laptop page: waiting selfies first (a guest is looking at their
+        phone), then photos from `photos` ([(priority..., sha)], sorted) not read yet."""
+        now, out = time.time(), []
+        with self.lock:
+            for sid, w in sorted(self.waiting.items(), key=lambda kv: kv[1]["at"]):
+                if len(out) >= limit:
+                    break
+                if self.leases.get(sid, 0) < now:
+                    self.leases[sid] = now + FACE_LEASE_SECONDS
+                    out.append({"selfie": sid, "url": "/api/selfie/%s.jpg" % sid})
+            todo = [p[-1] for p in photos if p[-1] not in self.read and p[-1] not in self.failed]
+            for sha in todo:
+                if len(out) >= limit:
+                    break
+                if self.leases.get(sha, 0) < now:
+                    self.leases[sha] = now + FACE_LEASE_SECONDS
+                    out.append({"id": sha, "url": "/media/" + sha})
+            return out, len(todo)
+
+    def stats(self):
+        with self.lock:
+            return {"read": len(self.read), "faces": sum(self.boxes.values()), "failed": len(self.failed),
+                    "guests": len(self.guests), "waiting": len(self.waiting)}
+
+    # -- selfies
+    def add_selfie(self, owner, data):
+        """Keep a guest's selfie until the laptop reads it. Returns the selfie id, or None if too many wait."""
+        with self.lock:
+            for sid in [k for k, w in self.waiting.items() if w["owner"] == owner]:  # a newer one replaces it
+                self.waiting.pop(sid)
+                self._drop_selfie(sid)
+            if len(self.waiting) >= SELFIES_WAITING_MAX:
+                return None
+            sid = secrets.token_hex(16)
+            os.makedirs(self.selfie_dir, exist_ok=True)
+            with open(os.path.join(self.selfie_dir, sid + ".jpg"), "wb") as fh:
+                fh.write(data)
+            write_json(os.path.join(self.selfie_dir, sid + ".json"), {"owner": owner})
+            self.waiting[sid] = {"owner": owner, "at": time.time()}
+            self.noface.discard(owner)
+            return sid
+
+    def selfie_path(self, sid):
+        with self.lock:
+            return os.path.join(self.selfie_dir, sid + ".jpg") if sid in self.waiting else None
+
+    def selfie_read(self, sid, descriptor):
+        """The laptop read a selfie: keep its descriptor (or note there was no clear
+        face) and delete the photo. False if it wasn't waiting."""
+        with self.lock:
+            w = self.waiting.pop(sid, None)
+            self.leases.pop(sid, None)
+            self._drop_selfie(sid)
+            if not w:
+                return False
+            owner = w["owner"]
+            if descriptor is None:
+                self.noface.add(owner)
+                return True
+            g = self.guests.setdefault(owner, {"d": [], "notme": []})
+            g["d"] = (g["d"] + [descriptor])[-SELFIES_PER_GUEST:]
+            self.guest_d[owner] = [descriptor_from(x) for x in g["d"]]
+            self.noface.discard(owner)
+            self.version += 1
+            self._save_guests()
+            return True
+
+    def guest(self, owner):
+        """{"state": none|waiting|noface|ready, "selfies": n} for this phone."""
+        with self.lock:
+            n = len(self.guests.get(owner, {}).get("d", []))
+            if any(w["owner"] == owner for w in self.waiting.values()):
+                state = "waiting"
+            elif owner in self.noface:
+                state = "noface"
+            else:
+                state = "ready" if n else "none"
+            return {"state": state, "selfies": n}
+
+    def not_me(self, owner, sha):
+        with self.lock:
+            g = self.guests.get(owner)
+            if not g:
+                return False
+            if sha not in g["notme"]:
+                g["notme"].append(sha)
+                self.version += 1
+                self._save_guests()
+            return True
+
+    def forget(self, owner):
+        """Everything kept about this phone's face."""
+        with self.lock:
+            for sid in [k for k, w in self.waiting.items() if w["owner"] == owner]:
+                self.waiting.pop(sid)
+                self._drop_selfie(sid)
+            self.noface.discard(owner)
+            self.cache.pop(owner, None)
+            if self.guests.pop(owner, None) is not None:
+                self.guest_d.pop(owner, None)
+                self.version += 1
+                self._save_guests()
+
+    def forget_all(self):
+        """Delete every face: guests' and those found in photos (they are read again if
+        Find me stays on)."""
+        with self.lock:
+            for d in (self.selfie_dir, self.dir):
+                shutil.rmtree(d, ignore_errors=True)
+            self.faces, self.boxes, self.read, self.failed, self.leases = {}, {}, set(), set(), {}
+            self.guests, self.guest_d, self.waiting, self.noface, self.cache = {}, {}, {}, set(), {}
+            self.version += 1
+
+    def matches(self, owner, threshold):
+        """[(distance, sha)] of photos with this guest's face, minus their "not me"s."""
+        with self.lock:
+            ds = self.guest_d.get(owner)
+            if not ds:
+                return []
+            key = (self.version, threshold)
+            hit = self.cache.get(owner)
+            if hit and hit[0] == key:
+                return hit[1]
+            faces, notme = dict(self.faces), set(self.guests[owner]["notme"])
+        found = [m for m in match_faces(ds, faces, threshold) if m[1] not in notme]
+        with self.lock:
+            self.cache[owner] = (key, found)
+        return found
 
 
 class FolderImport:
@@ -2107,6 +2393,7 @@ class Store:
         self.thumb_failed = set()      # the laptop browser couldn't decode these (e.g. HEIC)
         self.measure_leases = {}       # sha -> lease expiry (a page is measuring its preview)
         self.measure_failed = set()
+        self.faceidx = FaceIndex(self.root)
         self.settings_path = os.path.join(self.root, "settings.json")
         self.cover_path = os.path.join(self.root, "cover.jpg")  # the gallery cover, drawn by the laptop browser
         self.likes_path = os.path.join(self.root, "likes.json")
@@ -2282,6 +2569,7 @@ class Store:
             "blurry": isinstance(m.get("sharp"), (int, float)) and m["sharp"] < BLUR_LIMIT,
             # videos only: "own" plays the video's sound on the wall, "music" keeps the playlist going
             "audio": "music" if m.get("audio") == "music" else "own",
+            "nofind": bool(m.get("nofind")),            # left out of guests' "Find me"
         }
 
     def list(self, status):
@@ -2316,8 +2604,9 @@ class Store:
         by_id = {p["id"]: p for p in shown}
 
         def item_sig(p):
-            return hashlib.sha1(("%d|%d|%s|%s|%s|%s|%s|%d" % (
-                p["favourite"], p["thumb"], p["audio"], p["guest"], p["event"], p["taken_at"], p["note"], p["likes"]
+            return hashlib.sha1(("%d|%d|%s|%s|%s|%s|%s|%d|%d" % (
+                p["favourite"], p["thumb"], p["audio"], p["guest"], p["event"], p["taken_at"], p["note"], p["likes"],
+                p["nofind"]
             )).encode("utf-8")).hexdigest()[:8]
 
         def section(key, ids, start="", end=""):
@@ -2466,6 +2755,44 @@ class Store:
                     self.measure_leases[sha] = now + THUMB_LEASE_SECONDS
                     out.append({"id": sha, "url": "/thumb/" + sha, "kind": "photo", "measure": True})
         return out, left
+
+    def faces_wanted(self, limit=2):
+        """Selfies and photos for a laptop page to read faces in: approved photos first."""
+        with self.lock:
+            photos = sorted((it["meta"]["status"] != "approved", it["meta"].get("received_at", ""), sha)
+                            for sha, it in self.items.items()
+                            if it["meta"]["status"] != "rejected"
+                            and os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT)
+        return self.faceidx.wanted(photos, limit)
+
+    def findable(self, it):
+        """May "Find me" show this item? Approved photos the couple hasn't left out."""
+        return it["meta"]["status"] == "approved" and not it["meta"].get("nofind") \
+            and os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT
+
+    def found(self, owner, threshold):
+        """The photos "Find me" found this phone's guest in, best match first."""
+        if not owner:
+            return []
+        hits = self.faceidx.matches(owner, threshold)
+        with self.lock:
+            out = []
+            for _dist, sha in hits:
+                it = self.items.get(sha)
+                if it and self.findable(it):
+                    m = it["meta"]
+                    out.append({"id": sha, "kind": "photo", "ext": os.path.splitext(it["path"])[1].lower(),
+                                "thumb": sha in self.thumbs, "event": m.get("event", ""),
+                                "taken_at": m.get("taken_at", "")})
+        return out
+
+    def found_item(self, owner, sha, threshold):
+        """(path, meta) if this photo is one of this guest's matches, else None."""
+        if not any(f["id"] == sha for f in self.found(owner, threshold)):
+            return None
+        with self.lock:
+            it = self.items.get(sha)
+            return (it["path"], dict(it["meta"])) if it else None
 
     def set_quality(self, sha, sharp, dhash, colors):
         """Store a photo's measurements (see BLUR_LIMIT) in its sidecar. False if unknown."""
@@ -2700,7 +3027,7 @@ class Store:
         self.changed()
         return True
 
-    def update(self, ids, favourite=None, event=None, audio=None):
+    def update(self, ids, favourite=None, event=None, audio=None, nofind=None):
         """Mark favourites, change the event and/or choose a video's sound on the wall
         ("own" or "music"). An approved item whose event changes is refiled into
         library/<new event>/. Returns (changed, missing, failed)."""
@@ -2720,6 +3047,10 @@ class Store:
                     new["audio"] = "music"
                 elif audio == "own":
                     new.pop("audio", None)
+                if nofind is True:
+                    new["nofind"] = True
+                elif nofind is False:
+                    new.pop("nofind", None)
                 folder = self.dest_folder(new, new["status"])
                 if event is not None and os.path.normcase(os.path.dirname(it["path"])) != os.path.normcase(folder):
                     ok = self._relocate(it, folder, new)
@@ -3053,6 +3384,51 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def face_threshold(self):
+        return int(self.app["config"].get("face_match", DEFAULT_CONFIG["face_match"])) / 100
+
+    def send_face_file(self, name):
+        """The vendored face model (laptop only). Cached for an hour: 13 MB, read again only by a new page."""
+        if name not in FACE_FILES:
+            return self.send_json(404, {"error": "Not found"})
+        try:
+            with open(os.path.join(WEB_DIR, "vendor", "face", name), "rb") as fh:
+                data = fh.read()
+        except OSError:
+            return self.send_json(404, {"error": "Not found"})
+        ext = os.path.splitext(name)[1]
+        self.send_response(200)
+        self.send_header("Content-Type", {".js": "text/javascript; charset=utf-8", ".json": "application/json"}.get(
+            ext, "application/octet-stream"))
+        self.send_header("Cache-Control", "max-age=3600")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def handle_selfie(self):
+        """A guest's selfie for "Find me": kept only until the laptop has read it."""
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if not self.app["config"].get("face_search"):
+            if 0 < length <= SELFIE_MAX:
+                self.rfile.read(length)
+            return self.send_json(404, {"error": "Find me is off."})
+        owner = self.device_owner()
+        if ctype != "image/jpeg" or length <= 0 or length > SELFIE_MAX or not owner:
+            if 0 < length <= SELFIE_MAX:
+                self.rfile.read(length)
+            return self.send_json(400, {"error": "Send the selfie as a JPEG up to 3 MB, from the wedding page."})
+        data = self.rfile.read(length)
+        if len(data) != length or not data.startswith(b"\xff\xd8"):
+            return self.send_json(400, {"error": "Not a JPEG."})
+        if not self.app["store"].faceidx.add_selfie(owner, data):
+            return self.send_json(429, {"error": "Busy: try again in a minute."})
+        return self.send_json(200, self.app["store"].faceidx.guest(owner))
+
     def send_media(self, path, download_name=None, cache=True):
         """Stream a photo or video with HTTP Range support (video seeking needs it).
 
@@ -3328,7 +3704,8 @@ class Handler(BaseHTTPRequestHandler):
                                         "wifi_name": cfg["wifi_name"],
                                         "max_file_mb": cfg["max_file_mb"],
                                         "language": cfg.get("guest_language", "en"),
-                                        "gallery": store.settings["guest_gallery"] != "off"})
+                                        "gallery": store.settings["guest_gallery"] != "off",
+                                        "find_me": bool(cfg.get("face_search"))})
         # -- guest gallery (phones and laptop alike; only what the gallery setting allows)
         if path == "/api/gallery":
             tag, unchanged = self.fresh_etag()
@@ -3349,14 +3726,31 @@ class Handler(BaseHTTPRequestHandler):
             owner = self.device_owner()
             items = store.mine(owner)
             counts = {k: sum(1 for i in items if i["state"] == k) for k in ("waiting", "wall", "hidden")}
+            find = {"on": bool(cfg.get("face_search"))}
+            if find["on"] and owner:
+                find.update(store.faceidx.guest(owner), found=store.found(owner, self.face_threshold()))
             return self.send_json(200, {"items": items, "counts": counts, "couple": cfg["couple"],
-                                        "known": bool(owner)})
+                                        "known": bool(owner), "find": find})
         m = MINE_RE.match(path)
         if m:
-            found = store.mine_thumb(self.device_owner(), m.group(1))
+            owner, sha = self.device_owner(), m.group(1)
+            found = store.mine_thumb(owner, sha)
+            if not found and cfg.get("face_search") and sha in store.thumbs \
+                    and store.found_item(owner, sha, self.face_threshold()):
+                found = store.thumb_path(sha)
             if not found:
                 return self.send_json(404, {"error": "Not found"})
             return self.send_media(found, cache=False)
+        m = FIND_RE.match(path)
+        if m:  # a photo "Find me" found this guest in: only theirs, only while it's on
+            found = store.found_item(self.device_owner(), m.group(1), self.face_threshold()) \
+                if cfg.get("face_search") else None
+            if not found:
+                return self.send_json(404, {"error": "Not found"})
+            media, meta = found
+            want_file = parse_qs(url.query).get("dl") == ["1"]
+            name = download_name(meta, os.path.splitext(media)[1].lower(), cfg["couple"]) if want_file else None
+            return self.send_media(media, download_name=name, cache=False)
         if path == "/g/cover.jpg":
             if not store.cover():
                 return self.send_json(404, {"error": "No cover"})
@@ -3432,7 +3826,7 @@ class Handler(BaseHTTPRequestHandler):
                                               int(cfg["moment_gap_minutes"]))
                 body.update(counts=store.counts(), events=cfg["events"], albums=store.albums(),
                             settings=dict(store.settings), cover_ok=bool(store.cover(open_only=False)),
-                            album_target=int(cfg.get("album_target", 0)))
+                            album_target=int(cfg.get("album_target", 0)), find_me=bool(cfg.get("face_search")))
                 return self.send_json(200, body, etag=tag)
             if path == "/api/music":
                 cache = music_tracks(self.app, 0 if parse_qs(url.query).get("fresh") == ["1"] else 20.0)
@@ -3445,6 +3839,25 @@ class Handler(BaseHTTPRequestHandler):
                 if not song:
                     return self.send_json(404, {"error": "Not found"})
                 return self.send_media(song, cache=False)
+            if path == "/api/faces/missing":
+                if not cfg.get("face_search"):
+                    return self.send_json(200, {"off": True, "items": [], "left": 0})
+                items, left = store.faces_wanted()
+                return self.send_json(200, {"off": False, "items": items, "left": left})
+            if path == "/api/faces/status":
+                with store.lock:
+                    photos = sum(1 for it in store.items.values() if it["meta"]["status"] != "rejected"
+                                 and os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT)
+                return self.send_json(200, dict(store.faceidx.stats(), on=bool(cfg.get("face_search")), photos=photos))
+            m = SELFIE_RE.match(path)
+            if m and m.group(2):
+                found = store.faceidx.selfie_path(m.group(1))
+                if not found or not os.path.exists(found):
+                    return self.send_json(404, {"error": "Not found"})
+                return self.send_media(found, cache=False)
+            m = FACE_VENDOR_RE.match(path)
+            if m:
+                return self.send_face_file(m.group(1))
             if path == "/api/ftp":
                 body = self.app["ftp"].snapshot()
                 body["addresses"] = local_ipv4s()
@@ -3552,6 +3965,63 @@ class Handler(BaseHTTPRequestHandler):
             if res is None:
                 return self.send_json(404, {"error": "Not in the gallery."})
             return self.send_json(200, {"id": sha, "liked": res[0], "likes": res[1]})
+        # -- "Find me": a guest's selfie, forgetting it, and "not me"
+        if path == "/api/selfie":
+            return self.handle_selfie()
+        if path in ("/api/selfie/forget", "/api/mine/notme"):
+            body = self.read_json()
+            body = body if isinstance(body, dict) else {}
+            owner, store = self.device_owner(), self.app["store"]
+            if not owner:
+                return self.send_json(400, {"error": "Open this from the wedding page."})
+            if path == "/api/selfie/forget":
+                store.faceidx.forget(owner)
+                return self.send_json(200, store.faceidx.guest(owner))
+            sha = body.get("id")
+            if not self.app["config"].get("face_search") or not isinstance(sha, str) or not SHA_RE.match(sha) \
+                    or not store.found_item(owner, sha, self.face_threshold()):
+                return self.send_json(404, {"error": "Not one of your photos."})
+            store.faceidx.not_me(owner, sha)
+            return self.send_json(200, {"ok": True})
+        m = SELFIE_RE.match(path)
+        if m and not m.group(2) and self.is_laptop():  # the laptop read a selfie
+            body = self.read_json()
+            body = body if isinstance(body, dict) else {}
+            d = descriptor_from(body.get("d"))
+            if d is None and not body.get("failed"):
+                return self.send_json(400, {"error": "Send d (a face descriptor) or failed."})
+            if not self.app["store"].faceidx.selfie_read(m.group(1), body.get("d") if d else None):
+                return self.send_json(404, {"error": "No such selfie."})
+            return self.send_json(200, {"ok": True})
+        m = FACES_RE.match(path)
+        if m and self.is_laptop():  # the faces the laptop found in a photo
+            body = self.read_json()
+            body = body if isinstance(body, dict) else {}
+            store, sha = self.app["store"], m.group(1)
+            if sha not in store.items:
+                return self.send_json(404, {"error": "Unknown photo."})
+            if body.get("failed") is True:
+                store.faceidx.fail(sha)
+                return self.send_json(200, {"ok": True})
+            faces = body.get("faces")
+            clean = []
+            if isinstance(faces, list) and len(faces) <= FACES_PER_PHOTO:
+                for f in faces:
+                    b = f.get("b") if isinstance(f, dict) else None
+                    if not (isinstance(b, list) and len(b) == 4 and all(
+                            isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x <= 1 for x in b)) \
+                            or descriptor_from(f.get("d")) is None:
+                        break
+                    clean.append(([round(x, 4) for x in b], f["d"]))
+                else:
+                    store.faceidx.record(sha, clean)
+                    return self.send_json(200, {"ok": True, "faces": len(clean)})
+            return self.send_json(400, {"error": "Send faces: [{b: [x, y, w, h] from 0 to 1, d}] (at most %d), or failed."
+                                                  % FACES_PER_PHOTO})
+        if path == "/api/faces/forget-all" and self.is_laptop():
+            self.read_json()
+            self.app["store"].faceidx.forget_all()
+            return self.send_json(200, {"ok": True})
         if path == "/api/welcome":  # a phone's sign-in window: "I've seen the page"
             self.read_json()
             self.mark_welcomed()
@@ -3685,12 +4155,16 @@ class Handler(BaseHTTPRequestHandler):
             if not valid_ids(ids):
                 return self.send_json(400, {"error": "Need ids (list of SHA-256)."})
             fav, event, audio = body.get("favourite"), body.get("event"), body.get("audio")
+            nofind = body.get("nofind")
             if (fav is not None and not isinstance(fav, bool)) or \
                (event is not None and (not isinstance(event, str) or len(event) > 40)) or \
-               (audio is not None and audio not in ("own", "music")) or (fav is None and event is None and audio is None):
-                return self.send_json(400, {"error": "Send favourite (true/false), event (text) and/or audio (own/music)."})
+               (audio is not None and audio not in ("own", "music")) or \
+               (nofind is not None and not isinstance(nofind, bool)) or \
+               (fav is None and event is None and audio is None and nofind is None):
+                return self.send_json(400, {"error": "Send favourite (true/false), event (text), audio (own/music) "
+                                                     "and/or nofind (true/false)."})
             changed, missing, failed = self.app["store"].update(ids, fav, event.strip() if event is not None else None,
-                                                                audio)
+                                                                audio, nofind)
             return self.send_json(200, {"changed": changed, "missing": missing, "failed": failed})
         if path == "/api/items/details" and self.is_laptop():
             body = self.read_json()

@@ -107,7 +107,18 @@
       mine_hidden_other: "{n} not shown",
       st_wall: "On the big screen",
       st_waiting: "Waiting",
-      st_hidden: "Not shown"
+      st_hidden: "Not shown",
+      // "Find me" (on /mine)
+      find_sending: "Sending your selfie…",
+      find_waiting: "Looking for you in the photos… This takes a minute.",
+      find_noface: "We couldn’t see one face clearly. Try again in good light, with just you in the picture.",
+      find_found_one: "You’re in 1 photo. Tap it to see it and save it.",
+      find_found_other: "You’re in {n} photos. Tap one to see it and save it.",
+      find_none: "No photos with you yet. New photos are checked as they come in, so look again later.",
+      find_forgot: "Done: your face isn’t kept any more.",
+      find_error: "That didn’t work. Check you’re on the wedding Wi‑Fi and try again.",
+      find_busy: "Lots of selfies right now. Try again in a minute.",
+      find_tile: "Photo with you"
     },
 
     bn: {
@@ -240,7 +251,27 @@
       mine_empty_title: "এই ফোন থেকে এখনও কিছু আসেনি",
       mine_empty_text: "এই ফোন থেকে পাঠানো ছবি এখানে দেখা যাবে, সঙ্গে সেগুলো বড় পর্দায় উঠল কিনা।",
       mine_private: "এই তালিকা শুধু এই ফোনেই দেখা যায়।",
-      see_mine: "আপনার কোন ছবি পর্দায় উঠল দেখুন"
+      see_mine: "আপনার কোন ছবি পর্দায় উঠল দেখুন",
+      find_title: "আপনি যে ছবিগুলোতে আছেন, খুঁজে নিন",
+      find_card: "একটা সেলফি দিয়ে",
+      find_lead: "একটা সেলফি তুলুন, বর-কনের ল্যাপটপ বিয়ের ছবিগুলোতে আপনার মুখ খুঁজে দেবে।",
+      find_consent: "আমি রাজি: আমার সেলফি বর-কনের ল্যাপটপে দেখা হবে এবং সঙ্গে সঙ্গে মুছে ফেলা হবে। শুধু আমার মুখের একটা সংকেত ওই ল্যাপটপে থাকবে, যতক্ষণ না আমি “আমার মুখ ভুলে যান” চাপি বা বিয়ের পরে বর-কনে সেটা মুছে দেন। ইন্টারনেটে কিছুই যায় না।",
+      find_take: "সেলফি তুলুন",
+      find_another: "আরেকটা সেলফি দিন",
+      find_forget: "আমার মুখ ভুলে যান",
+      find_save: "ফোনে রাখুন",
+      find_notme: "এটা আমি নই",
+      find_close: "বন্ধ করুন",
+      find_sending: "আপনার সেলফি পাঠানো হচ্ছে…",
+      find_waiting: "ছবিগুলোতে আপনাকে খোঁজা হচ্ছে… এক মিনিট লাগবে।",
+      find_noface: "একটা মুখ পরিষ্কার দেখা গেল না। ভালো আলোয়, শুধু নিজের ছবি তুলে আবার চেষ্টা করুন।",
+      find_found_one: "আপনি 1টি ছবিতে আছেন। দেখতে আর ফোনে রাখতে ছবিটায় চাপুন।",
+      find_found_other: "আপনি {n}টি ছবিতে আছেন। দেখতে আর ফোনে রাখতে যেকোনো ছবিতে চাপুন।",
+      find_none: "এখনও আপনার কোনো ছবি পাওয়া যায়নি। নতুন ছবি এলে সেগুলোও দেখা হয়, তাই পরে আবার দেখুন।",
+      find_forgot: "হয়ে গেছে: আপনার মুখ আর রাখা হচ্ছে না।",
+      find_error: "হল না। বিয়ের ওয়াই-ফাইতে আছেন কিনা দেখে আবার চেষ্টা করুন।",
+      find_busy: "এখন অনেক সেলফি আসছে। এক মিনিট পরে আবার চেষ্টা করুন।",
+      find_tile: "আপনার ছবি"
     },
 
     hi: {
@@ -373,7 +404,27 @@
       mine_empty_title: "इस फ़ोन से अभी कुछ नहीं आया",
       mine_empty_text: "इस फ़ोन से भेजी गई फ़ोटो यहाँ दिखेंगी, साथ में यह भी कि वे बड़ी स्क्रीन पर हैं या नहीं।",
       mine_private: "यह सूची सिर्फ़ इसी फ़ोन पर दिखती है।",
-      see_mine: "देखें आपकी कौन-सी फ़ोटो स्क्रीन पर हैं"
+      see_mine: "देखें आपकी कौन-सी फ़ोटो स्क्रीन पर हैं",
+      find_title: "वे फ़ोटो ढूँढें जिनमें आप हैं",
+      find_card: "एक सेल्फ़ी से",
+      find_lead: "एक सेल्फ़ी लें, और दूल्हा-दुल्हन का लैपटॉप शादी की फ़ोटो में आपका चेहरा ढूँढेगा।",
+      find_consent: "मैं सहमत हूँ: मेरी सेल्फ़ी दूल्हा-दुल्हन के लैपटॉप पर देखी जाएगी और तुरंत मिटा दी जाएगी। मेरे चेहरे का सिर्फ़ एक कोड उसी लैपटॉप पर रहेगा, जब तक मैं “मेरा चेहरा भूल जाएँ” न दबाऊँ या शादी के बाद दूल्हा-दुल्हन उसे मिटा न दें। इंटरनेट पर कुछ नहीं जाता।",
+      find_take: "सेल्फ़ी लें",
+      find_another: "एक और सेल्फ़ी जोड़ें",
+      find_forget: "मेरा चेहरा भूल जाएँ",
+      find_save: "फ़ोन में सेव करें",
+      find_notme: "यह मैं नहीं हूँ",
+      find_close: "बंद करें",
+      find_sending: "आपकी सेल्फ़ी भेजी जा रही है…",
+      find_waiting: "फ़ोटो में आपको ढूँढा जा रहा है… एक मिनट लगेगा।",
+      find_noface: "एक चेहरा साफ़ नहीं दिखा। अच्छी रोशनी में, सिर्फ़ अपनी फ़ोटो लेकर फिर से कोशिश करें।",
+      find_found_one: "आप 1 फ़ोटो में हैं। देखने और सेव करने के लिए उस पर टैप करें।",
+      find_found_other: "आप {n} फ़ोटो में हैं। देखने और सेव करने के लिए किसी पर भी टैप करें।",
+      find_none: "अभी तक आपकी कोई फ़ोटो नहीं मिली। नई फ़ोटो आने पर वे भी देखी जाती हैं, इसलिए बाद में फिर देखें।",
+      find_forgot: "हो गया: आपका चेहरा अब नहीं रखा जा रहा।",
+      find_error: "नहीं हो पाया। देखें कि आप शादी के वाई-फ़ाई पर हैं, फिर से कोशिश करें।",
+      find_busy: "अभी बहुत सारी सेल्फ़ी आ रही हैं। एक मिनट बाद फिर कोशिश करें।",
+      find_tile: "आपकी फ़ोटो"
     }
   };
 

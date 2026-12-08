@@ -2,10 +2,12 @@
 
 import datetime as dt
 import ftplib
+import base64
 import hashlib
 import io
 import http.client
 import json
+import math
 import os
 import shutil
 import socket
@@ -25,6 +27,18 @@ CFG = dict(app.DEFAULT_CONFIG, couple="Sneha & Subhadip", events=["Haldi", "Biba
 ANDROID_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 REAL_IS_LAPTOP = app.Handler.is_laptop
 IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+
+
+def face_vec(seed, noise=0.0, base=None):
+    """A made-up 128-number face descriptor. Same seed, small noise: the same person."""
+    rnd = __import__("random").Random(seed)
+    v = list(base) if base else [rnd.uniform(-0.12, 0.12) for _ in range(128)]
+    n = __import__("random").Random(seed * 7919 + 1)
+    return tuple(x + n.uniform(-noise, noise) for x in v)
+
+
+def packed(vec):
+    return base64.b64encode(struct.pack("<128f", *vec)).decode()
 
 
 def jpeg_with_exif(when, big_endian=False, tag=0x9003, filler=2048):
@@ -1886,6 +1900,154 @@ class ServerTest(unittest.TestCase):
             app.Handler.is_laptop = REAL_IS_LAPTOP
             self.ftp_off()
 
+    # -- "Find me"
+    def test_find_me_flow(self):
+        cfg, store = self.app["config"], self.store
+        tok, other = "findme-phone-a-0123456789", "findme-phone-b-0123456789"
+        as_phone = {"X-Guest-Token": tok}
+        anna = face_vec(11)
+
+        def guest_get(path, token=tok):
+            return self.req("GET", path, headers={"X-Guest-Token": token})
+
+        def guest_post(path, payload, token=tok):
+            return self.req("POST", path, body=json.dumps(payload).encode(),
+                            headers={"Content-Type": "application/json", "X-Guest-Token": token})
+
+        def selfie(token=tok, data=None):
+            return self.req("POST", "/api/selfie", body=data or (b"\xff\xd8" + os.urandom(3000)),
+                            headers={"Content-Type": "image/jpeg", "X-Guest-Token": token})
+
+        def laptop_reads(vec):  # the laptop page reads the waiting selfie
+            work = self.req("GET", "/api/faces/missing")[1]["items"]
+            sel = [w for w in work if "selfie" in w]
+            self.assertTrue(sel, work)
+            st, img = self.req("GET", sel[0]["url"])
+            self.assertEqual(st, 200)
+            self.assertEqual(self.post("/api/selfie/" + sel[0]["selfie"],
+                                       {"d": packed(vec)} if vec else {"failed": True})[0], 200)
+            return sel[0]["selfie"]
+
+        def found(token=tok):
+            return [f["id"] for f in guest_get("/api/mine", token)[1]["find"].get("found", [])]
+
+        try:
+            # Off: nothing to do, nothing for guests
+            self.assertTrue(self.req("GET", "/api/faces/missing")[1]["off"])
+            self.as_guest()
+            self.assertEqual(selfie()[0], 404)
+            self.assertFalse(guest_get("/api/info")[1]["find_me"])
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            cfg.update(face_search=True, face_match=45)
+
+            p1, p2, p3 = (self.upload(jpeg_with_exif("2026:11:22 18:0%d:00" % i) + os.urandom(64), name="f%d.jpg" % i)
+                          for i in (1, 2, 3))
+            self.move([p1, p2], "approved")
+            work = self.req("GET", "/api/faces/missing")[1]
+            self.assertFalse(work["off"])
+            self.assertTrue(all(w["url"] == "/media/" + w["id"] for w in work["items"]))
+            shown = {w["id"] for w in work["items"]}
+            again = {w["id"] for w in self.req("GET", "/api/faces/missing")[1]["items"]}
+            self.assertFalse(shown & again)  # leased to the first page
+            box = [0.1, 0.2, 0.1, 0.15]
+            self.assertEqual(self.post("/api/faces/" + p1, {"faces": [{"b": box, "d": packed(face_vec(11, 0.004, anna))}]})[0], 200)
+            self.assertEqual(self.post("/api/faces/" + p2, {"faces": [{"b": box, "d": packed(face_vec(99))}]})[0], 200)
+            self.assertEqual(self.post("/api/faces/" + p3, {"faces": [{"b": box, "d": packed(face_vec(11, 0.006, anna))},
+                                                                      {"b": box, "d": packed(face_vec(5))}]})[0], 200)
+            for bad in ({"faces": [{"b": [0, 0, 2, 1], "d": packed(anna)}]}, {"faces": [{"b": box, "d": "AAAA"}]},
+                        {"faces": "x"}, {}, {"faces": [{"b": box, "d": packed(anna)}] * 61}):
+                self.assertEqual(self.post("/api/faces/" + p1, bad)[0], 400, bad)
+            self.assertEqual(self.post("/api/faces/" + "0" * 64, {"faces": []})[0], 404)
+            st = self.req("GET", "/api/faces/status")[1]
+            self.assertEqual((st["read"] >= 3, st["faces"] >= 4, st["on"]), (True, True, True), st)
+
+            # A guest takes a selfie; the laptop reads it and the selfie is deleted.
+            self.as_guest()
+            self.assertTrue(guest_get("/api/info")[1]["find_me"])
+            self.assertEqual(guest_get("/api/mine")[1]["find"], {"on": True, "state": "none", "selfies": 0, "found": []})
+            self.assertEqual(self.req("POST", "/api/selfie", body=b"\xff\xd8xx", headers={"Content-Type": "image/jpeg"})[0], 400)
+            self.assertEqual(selfie(data=b"GIF89a....")[0], 400)
+            self.assertEqual(selfie()[1]["state"], "waiting")
+            self.assertEqual(guest_get("/api/mine")[1]["find"]["state"], "waiting")
+            self.assertEqual(self.req("GET", "/api/faces/missing")[0], 404)
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            sid = laptop_reads(face_vec(11, 0.005, anna))
+            self.assertFalse(os.path.exists(os.path.join(store.root, ".selfies", sid + ".jpg")))
+            self.assertEqual(self.req("GET", "/api/selfie/%s.jpg" % sid)[0], 404)
+            self.as_guest()
+            mine = guest_get("/api/mine")[1]["find"]
+            self.assertEqual((mine["state"], mine["selfies"]), ("ready", 1))
+            self.assertEqual(found(), [p1])  # p2 is someone else; p3 isn't approved yet
+            st, body = self.req("GET", "/mine/%s/photo?dl=1" % p1, headers=as_phone)
+            self.assertEqual(st, 200)
+            self.assertEqual(hashlib.sha256(body).hexdigest(), p1)
+            for path, token in (("/mine/%s/photo" % p2, tok), ("/mine/%s/photo" % p1, other), ("/mine/%s/photo" % p3, tok)):
+                self.assertEqual(guest_get(path, token)[0], 404, path)
+            self.assertEqual(found(other), [])
+
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.move([p3], "approved")
+            self.assertEqual(sorted(found()), sorted([p1, p3]))
+            self.assertEqual(self.post("/api/items/update", {"ids": [p3], "nofind": True})[0], 200)
+            self.assertEqual(found(), [p1])  # the couple left it out
+            self.assertEqual(self.post("/api/items/update", {"ids": [p3], "nofind": "yes"})[0], 400)
+            self.post("/api/items/update", {"ids": [p3], "nofind": False})
+
+            # "Not me", a second selfie, a selfie with no face, forgetting
+            self.as_guest()
+            self.assertEqual(guest_post("/api/mine/notme", {"id": p2})[0], 404)
+            self.assertEqual(guest_post("/api/mine/notme", {"id": p3})[0], 200)
+            self.assertEqual(found(), [p1])
+            selfie()
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            laptop_reads(face_vec(11, 0.005, anna))
+            self.as_guest()
+            self.assertEqual(guest_get("/api/mine")[1]["find"]["selfies"], 2)
+            selfie()
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            laptop_reads(None)
+            self.as_guest()
+            mine = guest_get("/api/mine")[1]["find"]
+            self.assertEqual((mine["state"], mine["selfies"]), ("noface", 2))
+            self.assertEqual(guest_post("/api/selfie/forget", {})[1], {"state": "none", "selfies": 0})
+            self.assertEqual(found(), [])
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+
+            # Kept across a restart
+            selfie_again = selfie()
+            self.assertEqual(selfie_again[0], 200)
+            laptop_reads(anna)
+            fresh = app.FaceIndex(store.root)
+            self.assertEqual((len(fresh.read) >= 3, len(fresh.guests)), (True, 1))
+            self.assertEqual([sha for _d, sha in fresh.matches(hashlib.sha256(tok.encode()).hexdigest(), 0.45)][:1], [p1])
+
+            # The model files: laptop only
+            st, js = self.req("GET", "/vendor/face/face-api.js")
+            self.assertEqual(st, 200)
+            self.assertEqual(self.req("GET", "/vendor/face/LICENSE")[0], 404)
+            self.as_guest()
+            self.assertEqual(self.req("GET", "/vendor/face/face-api.js")[0], 404)
+            self.assertEqual(self.req("POST", "/api/faces/" + p1, body=b"{}", headers={"Content-Type": "application/json"})[0], 404)
+            self.assertEqual(self.req("POST", "/api/faces/forget-all", body=b"{}", headers={"Content-Type": "application/json"})[0], 404)
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+
+            # Switched off: guests get nothing; Delete all face data
+            cfg["face_search"] = False
+            self.as_guest()
+            self.assertEqual(guest_get("/mine/%s/photo" % p1)[0], 404)
+            self.assertEqual(guest_get("/api/mine")[1]["find"], {"on": False})
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.assertEqual(self.post("/api/faces/forget-all", {})[0], 200)
+            self.assertFalse(os.path.exists(os.path.join(store.root, ".faces")))
+            self.assertFalse(os.path.exists(os.path.join(store.root, ".selfies")))
+            st = self.req("GET", "/api/faces/status")[1]
+            self.assertEqual((st["read"], st["faces"], st["guests"]), (0, 0, 0))
+            self.assertEqual(self.post("/api/config", {"face_match": 70})[0], 400)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            cfg.update(face_search=False, face_match=45)
+            store.faceidx.forget_all()
+
     def test_pick_folder_uses_the_laptops_picker(self):
         real = self.app["pick_folder"]
         try:
@@ -2040,6 +2202,28 @@ class FirstRunTest(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class FaceMatchTest(unittest.TestCase):
+    def test_match_faces_finds_the_same_face_closest_first(self):
+        anna, ben = face_vec(1), face_vec(2)
+        faces = {"a" * 64: [face_vec(1, 0.004, anna)], "b" * 64: [ben],
+                 "c" * 64: [ben, face_vec(1, 0.008, anna)], "d" * 64: []}
+        hits = app.match_faces([anna], faces, 0.45)
+        self.assertEqual([sha[0] for _d, sha in hits], ["a", "c"])
+        self.assertLess(hits[0][0], hits[1][0])
+        self.assertGreater(math.dist(anna, ben), 0.45)  # different people really are apart
+        self.assertEqual(app.match_faces([ben], faces, 0.01), [(0.0, "b" * 64), (0.0, "c" * 64)])  # both have Ben
+        self.assertEqual(app.match_faces([], faces, 0.5), [])
+
+    def test_descriptors_are_checked(self):
+        v = face_vec(3)
+        back = app.descriptor_from(packed(v))
+        self.assertEqual(len(back), 128)
+        self.assertAlmostEqual(back[5], v[5], places=5)
+        for bad in (None, "", "A" * 684, packed(v)[:-4], base64.b64encode(struct.pack("<128f", *([float("nan")] * 128))).decode(),
+                    base64.b64encode(b"x" * 510).decode()):
+            self.assertIsNone(app.descriptor_from(bad), bad)
 
 
 class SimilarGroupsTest(unittest.TestCase):
