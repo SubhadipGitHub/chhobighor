@@ -41,7 +41,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
    - **Guest override.** Each guest page has a small language switch. The guest's choice is saved in `localStorage` as `chg-lang` and beats the Settings default.
    - **Not in scope.** Laptop screens stay in English.
    - **Tests.** English stays the default, so the copy tests (`Who’s sending?`) still pass. Add tests for the key and for `/api/info`. A native speaker checks the translations before release.
-2. **Printable table cards** (S). A laptop page, `/print` *(new)*, reuses `share.html` and `web/vendor/qrcode.js`:
+2. **Printable table cards** (S) — **done** (`feat/print-cards`). A laptop page, `/print` *(new)*, reuses `share.html` and `web/vendor/qrcode.js`:
    - A4 poster, A5 card and folded tent card, laid out with `@media print`;
    - both QR codes, the couple's names, and three short steps in the guest page language.
 3. **Gallery cover, date and theme** (S–M)

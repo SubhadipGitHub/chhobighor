@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print cards · Chhobighor</title>
+<link rel="stylesheet" href="/ui.css">
+<style>
+  :root{--ink:#121730;--card:#1B2242;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#C4402B;--shell:#F7F1E6;--muted:#B9BCD6;--ok:#7FD69B;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+        --print-font:"Segoe UI","Nirmala UI","Noto Sans","Noto Sans Bengali","Noto Sans Devanagari",system-ui,sans-serif}
+  [hidden]{display:none!important}
+  *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 var(--font)}
+  .serif{font-family:Georgia,"Times New Roman",serif}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
+  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 var(--font);text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+  .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
+  :focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  .controls{max-width:880px;margin:0 auto;padding:22px 20px 8px;display:flex;flex-direction:column;gap:14px}
+  h1.page{margin:0;font-size:30px;font-weight:600}
+  .sub{margin:0;color:var(--muted)}
+  .row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+  .seg{display:flex;flex-wrap:wrap;gap:8px}
+  .seg button{min-height:44px;padding:6px 14px;border-radius:12px;border:2px solid rgba(247,241,230,.15);background:var(--card);color:var(--shell);font:600 14px/1.3 var(--font);text-align:left;cursor:pointer}
+  .seg button small{display:block;font-weight:500;color:var(--muted)}
+  .seg button[aria-checked=true]{border-color:var(--marigold)}
+  label.f{display:flex;align-items:center;gap:8px;font-weight:600}
+  select{height:44px;padding:0 10px;border-radius:12px;border:1px solid rgba(247,241,230,.22);background:var(--card);color:var(--shell);font:15px var(--font)}
+  label.tick{display:flex;align-items:center;gap:8px;cursor:pointer}
+  label.tick input{width:20px;height:20px;accent-color:var(--marigold)}
+  .note{padding:12px 16px;border-radius:14px;background:var(--card);font-size:14px}
+  .note.warn{background:#3A2A1A;color:#FFD7A0}
+  .note.err{background:#3D1F22;color:#FFB3A6}
+  .note.ok{color:var(--ok)}
+  .note a{color:inherit}
+  #sheets{padding:12px 0 60px}
+
+  /* ---- the printed sheet: A4, in real millimetres */
+  .sheet{width:210mm;height:297mm;margin:0 auto 12mm;background:#fff;color:var(--ink);position:relative;overflow:hidden;
+         display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.45);font-family:var(--print-font)}
+  .panel{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center}
+  .panel::before{content:"";position:absolute;border:.7mm solid var(--marigold);border-radius:5mm;pointer-events:none}
+  .panel .kick{color:#A35F00;font-weight:600}
+  .panel .couple{font-family:Georgia,"Times New Roman",var(--print-font);font-weight:600;line-height:1.1;margin:0}
+  .panel .title{font-weight:600}
+  .panel .en{display:block;font-weight:500;color:#5A5F78}
+  .steps{display:grid;width:100%;flex:1;min-height:0;align-content:center}
+  .step{display:flex;flex-direction:column;align-items:center;min-width:0}
+  .num{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:var(--sindoor);color:#fff;font-weight:800;flex:none}
+  .lbl{font-weight:700;line-height:1.2}
+  .qr{background:#fff}
+  .qr svg{display:block;width:100%;height:100%}
+  .big{font-weight:700;word-break:break-all;line-height:1.25}
+  .small{color:#4A4F66;line-height:1.3}
+  .text{line-height:1.4}
+  .tip{color:#4A4F66;line-height:1.35}
+  .foot{display:flex;align-items:center;gap:2mm;color:#4A4F66}
+  .foot b{font-family:Georgia,serif;color:var(--ink)}
+
+  /* Poster: one panel, two codes side by side, step 3 underneath */
+  .sheet.poster .panel{flex:1;padding:20mm 18mm 14mm}
+  .sheet.poster .panel::before{inset:8mm}
+  .poster .kick{font-size:15pt}
+  .poster .couple{font-size:36pt;margin-top:2mm}
+  .poster .title{font-size:19pt;margin-top:3mm}
+  .poster .title .en{font-size:13pt}
+  .poster .steps{grid-template-columns:1fr 1fr;gap:10mm 12mm;margin-top:10mm}
+  .poster .step.send{grid-column:1 / -1;flex-direction:row;align-items:flex-start;gap:5mm;text-align:left;padding:0 6mm}
+  .poster .num{width:11mm;height:11mm;font-size:15pt}
+  .poster .lbl{font-size:16pt;margin-top:3mm}
+  .poster .lbl .en{font-size:11pt}
+  .poster .qr{width:68mm;height:68mm;margin-top:4mm}
+  .poster .small{font-size:11pt}
+  .poster .big{font-size:14pt;margin-top:2mm}
+  .poster .text{font-size:13pt}
+  .poster .text .en,.poster .tip .en{font-size:10.5pt}
+  .poster .tip{font-size:12pt;margin-top:2mm}
+  .poster .send .lbl{margin-top:0}
+  .poster .foot{font-size:11pt;margin-top:6mm}
+  .poster .foot svg{width:7mm;height:7mm}
+
+  /* Half sheet (A5 landscape): cards and the table tent */
+  .sheet.two .panel{height:148.5mm;flex:none;padding:10mm 12mm 8mm}
+  .sheet.two .panel::before{inset:5mm}
+  .two .kick{font-size:10pt}
+  .two .couple{font-size:21pt;margin-top:.5mm}
+  .two .title{font-size:12pt;margin-top:1mm}
+  .two .title .en{font-size:9pt}
+  .two .steps{grid-template-columns:1fr 1fr 1.15fr;gap:5mm;margin-top:4mm}
+  .two .num{width:6.5mm;height:6.5mm;font-size:10pt}
+  .two .lbl{font-size:10.5pt;margin-top:1.5mm}
+  .two .lbl .en{font-size:8pt}
+  .two .qr{width:42mm;height:42mm;margin-top:2mm}
+  .two .small{font-size:8pt}
+  .two .big{font-size:9pt;margin-top:1mm}
+  .two .step.send{text-align:left;align-items:flex-start;justify-content:center}
+  .two .text{font-size:9.5pt;margin-top:2mm}
+  .two .text .en,.two .tip .en{font-size:7.5pt}
+  .two .tip{font-size:8.5pt;margin-top:2mm}
+  .two .foot{font-size:8pt;margin-top:3mm}
+  .two .foot svg{width:5mm;height:5mm}
+  /* The line between the halves: cut (cards) or fold (tent). */
+  .guide{position:absolute;left:0;right:0;top:148.5mm;height:0;border-top:.3mm dashed #9A9EB5}
+  .guide span{position:absolute;right:6mm;top:-2.2mm;padding:0 1.5mm;background:#fff;color:#9A9EB5;font:7pt var(--print-font)}
+  .tent .guide{border-top-style:dotted}
+  /* Folded into a tent, the far side would be upside down: turn the top half round. */
+  .tent .panel:first-child{transform:rotate(180deg)}
+
+  @page{size:A4 portrait;margin:0}
+  @media print{
+    html,body{background:#fff}
+    .no-print{display:none!important}
+    #sheets{padding:0}
+    .sheet{margin:0;box-shadow:none;break-after:page}
+  }
+</style>
+</head>
+<body>
+<header class="no-print">
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
+    <b>chhobighor</b>
+  </div>
+  <nav aria-label="Laptop screens">
+    <a class="btn" href="/setup" data-icon="settings">Settings</a>
+    <a class="btn" href="/check" data-icon="wifi">Network check</a>
+    <button class="btn primary" type="button" id="print" data-icon="print">Print</button>
+  </nav>
+</header>
+
+<div class="controls no-print">
+  <div>
+    <h1 class="page serif">Table cards</h1>
+    <p class="sub">Cards for the tables and the entrance: guests scan them to join the Wi-Fi and send photos, without waiting for the TV.</p>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="Layout" id="layouts">
+    <button type="button" role="radio" data-layout="poster">Poster<small>1 per A4 sheet</small></button>
+    <button type="button" role="radio" data-layout="cards">Cards<small>2 per A4, cut in half</small></button>
+    <button type="button" role="radio" data-layout="tent">Table tent<small>A4, fold in half to stand up</small></button>
+  </div>
+  <div class="row">
+    <label class="f">Language
+      <select id="lang">
+        <option value="en">English</option>
+        <option value="bn" lang="bn">বাংলা (Bengali)</option>
+        <option value="hi" lang="hi">हिन्दी (Hindi)</option>
+      </select>
+    </label>
+    <label class="tick" id="enRow"><input type="checkbox" id="withEn"> English underneath</label>
+  </div>
+  <div class="note" id="howto"></div>
+  <div class="note" id="netNote" role="status">Looking for the network…</div>
+</div>
+
+<div id="sheets"></div>
+
+<script src="/i18n.js"></script>
+<script src="/vendor/qrcode.js"></script>
+<script src="/ui.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var STORE = "chg-print";
+  var HOWTO = {
+    poster: "Print on A4 at 100% (Actual size) with headers and footers off. Stand it at the entrance or next to the TV.",
+    cards: "Print on A4 at 100% (Actual size) with headers and footers off, then cut along the dashed line. Thick paper or card works best.",
+    tent: "Print on A4 at 100% (Actual size) with headers and footers off, then fold along the dotted line, printed side out. It stands on a table and reads from both sides."
+  };
+  var state = { layout: "cards", lang: "", withEn: true, net: null, key: "" };
+  try { var saved = JSON.parse(localStorage.getItem(STORE) || "{}"); if (saved.layout) state.layout = saved.layout; if (saved.lang) state.lang = saved.lang; if (typeof saved.withEn === "boolean") state.withEn = saved.withEn; } catch (e) {}
+  function remember() { try { localStorage.setItem(STORE, JSON.stringify({ layout: state.layout, lang: state.lang, withEn: state.withEn })); } catch (e) {} }
+
+  function wifiEscape(s) { return String(s).replace(/([\\;,:"])/g, "\\$1"); }
+  function svgFor(text) {
+    var q = qrcode(0, "M");
+    q.addData(text);
+    q.make();
+    var n = q.getModuleCount(), m = 3, size = n + m * 2, parts = [];
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) parts.push("M" + (c + m) + " " + (r + m) + "h1v1h-1z");
+    return '<svg viewBox="0 0 ' + size + " " + size + '" shape-rendering="crispEdges" aria-hidden="true"><rect width="100%" height="100%" fill="#fff"/><path fill="#121730" d="' + parts.join("") + '"/></svg>';
+  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  // A line in the card's language, with the English underneath when asked for.
+  function line(tag, cls, key, vars) {
+    var e = el(tag, cls, I18N.tIn(state.lang, key, vars));
+    if (state.withEn && state.lang !== "en") e.appendChild(el("span", "en", I18N.tIn("en", key, vars)));
+    return e;
+  }
+
+  function panel(net) {
+    var L = state.lang, p = el("section", "panel");
+    p.setAttribute("lang", L);
+    p.appendChild(el("div", "kick", I18N.tIn(L, "card_kicker")));
+    p.appendChild(el("h2", "couple", net.couple || ""));
+    p.appendChild(line("div", "title", "card_title"));
+    var steps = el("div", "steps");
+    var wifi = "WIFI:T:" + (net.wifi_password ? "WPA" : "nopass") + ";S:" + wifiEscape(net.wifi_name) + ";" + (net.wifi_password ? "P:" + wifiEscape(net.wifi_password) + ";" : "") + ";";
+    var url = (net.guest_url || "").replace(/\/$/, "");
+    [
+      { n: 1, key: "card_join", sub: "card_join_sub", qr: wifi,
+        big: I18N.tIn(L, "card_wifi", { name: net.wifi_name }),
+        small: net.wifi_password ? I18N.tIn(L, "card_pass", { pass: net.wifi_password }) : I18N.tIn(L, "card_nopass") },
+      { n: 2, key: "card_open", sub: "card_open_sub", qr: net.guest_url, big: url }
+    ].forEach(function (s) {
+      var st = el("div", "step");
+      st.appendChild(el("div", "num", String(s.n)));
+      st.appendChild(line("div", "lbl", s.key));
+      var q = el("div", "qr");
+      if (s.qr) q.innerHTML = svgFor(s.qr);
+      st.appendChild(q);
+      st.appendChild(el("div", "small", I18N.tIn(L, s.sub)));
+      st.appendChild(el("div", "big", s.big));
+      if (s.small) st.appendChild(el("div", "small", s.small));
+      steps.appendChild(st);
+    });
+    var send = el("div", "step send");
+    send.appendChild(el("div", "num", "3"));
+    var body = el("div");
+    body.appendChild(line("div", "lbl", "card_send"));
+    body.appendChild(line("div", "text", "card_send_text"));
+    body.appendChild(line("div", "tip", "card_tip"));
+    send.appendChild(body);
+    steps.appendChild(send);
+    p.appendChild(steps);
+    var foot = el("div", "foot");
+    foot.innerHTML = '<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg><b>chhobighor</b>';
+    foot.appendChild(document.createTextNode(" · " + I18N.tIn(L, "card_noapp")));
+    p.appendChild(foot);
+    return p;
+  }
+
+  function render() {
+    Array.prototype.forEach.call(document.querySelectorAll("#layouts button"), function (b) {
+      b.setAttribute("aria-checked", String(b.dataset.layout === state.layout));
+      b.tabIndex = b.dataset.layout === state.layout ? 0 : -1;
+    });
+    $("lang").value = state.lang;
+    $("withEn").checked = state.withEn;
+    $("enRow").hidden = state.lang === "en";
+    $("howto").textContent = HOWTO[state.layout];
+    var box = $("sheets"); box.innerHTML = "";
+    if (!state.net) return;
+    var sheet = el("div", "sheet " + (state.layout === "poster" ? "poster" : "two " + state.layout));
+    sheet.appendChild(panel(state.net));
+    if (state.layout !== "poster") {
+      sheet.appendChild(panel(state.net));
+      var g = el("div", "guide");
+      g.appendChild(el("span", "", state.layout === "tent" ? "fold here" : "✂ cut here"));
+      sheet.appendChild(g);
+    }
+    box.appendChild(sheet);
+  }
+
+  function netNote(net) {
+    var n = $("netNote"), url = (net.guest_url || "").replace(/\/$/, "");
+    n.innerHTML = "";
+    if (!net.guest_url) {
+      n.className = "note err";
+      n.textContent = "No network yet, so the cards have no address. Turn on the laptop’s hotspot (or join the router), and this page fills it in by itself.";
+    } else if (net.mode !== "laptop-hotspot") {
+      n.className = "note warn";
+      n.textContent = "The address " + url + " comes from the network the laptop is on now. A router or phone hotspot can give the laptop a different address on the day, and then printed cards point nowhere. Print them on the day, on that network, or use the laptop’s own hotspot, whose address doesn’t change.";
+    } else {
+      n.className = "note ok";
+      n.textContent = "Address " + url + ": the laptop’s own hotspot, which keeps this address. ";
+    }
+    var a = el("a", "", "Check the Wi-Fi name and password in Settings");
+    a.href = "/setup";
+    n.appendChild(document.createTextNode(" "));
+    n.appendChild(a);
+    n.appendChild(document.createTextNode(": they must match the hotspot exactly."));
+  }
+
+  function load() {
+    return Promise.all([
+      fetch("/api/net", { cache: "no-store" }).then(function (r) { return r.json(); }),
+      state.lang ? null : fetch("/api/config", { cache: "no-store" }).then(function (r) { return r.json(); })
+    ]).then(function (res) {
+      var net = res[0];
+      if (!state.lang) state.lang = (res[1] && res[1].config && res[1].config.guest_language) || "en";
+      var key = JSON.stringify([net.couple, net.wifi_name, net.wifi_password, net.guest_url, net.mode]);
+      if (key === state.key) return;
+      state.key = key; state.net = net;
+      netNote(net);
+      render();
+    }).catch(function () {
+      $("netNote").className = "note err";
+      $("netNote").textContent = "The app isn’t responding. Is it still running?";
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("#layouts button"), function (b) {
+    b.addEventListener("click", function () { state.layout = b.dataset.layout; remember(); render(); });
+    b.addEventListener("keydown", function (e) {
+      var all = Array.prototype.slice.call(document.querySelectorAll("#layouts button")), i = all.indexOf(b), j = -1;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") j = (i + 1) % all.length;
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") j = (i + all.length - 1) % all.length;
+      if (j >= 0) { e.preventDefault(); all[j].click(); all[j].focus(); }
+    });
+  });
+  $("lang").addEventListener("change", function () { state.lang = $("lang").value; remember(); render(); });
+  $("withEn").addEventListener("change", function () { state.withEn = $("withEn").checked; remember(); render(); });
+  $("print").addEventListener("click", function () { window.print(); });
+
+  render();
+  load();
+  // The address and Wi-Fi details can change (hotspot turned on, Settings saved): keep the cards current.
+  setInterval(function () { if (!document.hidden) load(); }, 10000);
+})();
+</script>
+</body>
+</html>

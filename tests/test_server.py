@@ -702,6 +702,16 @@ class ServerTest(unittest.TestCase):
             self.assertIn(b'id="langs"', body, page)
         self.assertIn(b"Who\xe2\x80\x99s sending?", self.req("GET", "/")[1])  # English stays in the HTML
 
+    def test_print_cards_page_is_laptop_only(self):
+        st, body = self.req("GET", "/print")
+        self.assertEqual(st, 200)
+        self.assertIn(b"<title>Print cards", body)
+        for src in (b"/i18n.js", b"/vendor/qrcode.js", b"/ui.js"):
+            self.assertIn(b'<script src="' + src + b'"></script>', body)
+        self.assertIn(b"@page{size:A4", body)
+        self.as_guest()
+        self.assertEqual(self.req("GET", "/print")[0], 404)  # it carries the Wi-Fi password
+
     def test_album_never_invents_a_guest_name(self):
         sha = self.upload(os.urandom(3000), name="nameless.jpg", guest="")
         st, res = self.post("/api/export", {"ids": [sha], "name": "Nameless"})
@@ -1642,7 +1652,7 @@ process.stdout.write(JSON.stringify(out));
 class PageScriptTest(unittest.TestCase):
     """The pages' JavaScript parses, and every language has every string."""
 
-    PAGES = ("guest.html", "welcome.html", "gallery.html")
+    PAGES = ("guest.html", "welcome.html", "gallery.html", "print.html")
 
     @staticmethod
     def page(name):
@@ -1716,6 +1726,7 @@ class PageScriptTest(unittest.TestCase):
         for name in self.PAGES:
             page = self.page(name)
             used = re.findall(r'(?:\bt|I18N\.t)\(\s*"(\w+)"', page) + re.findall(r'I18N\.html\([^,]+,\s*"(\w+)"', page)
+            used += re.findall(r'I18N\.tIn\([^,]+,\s*"(\w+)"', page)  # the printed cards
             self.assertTrue(used, name)
             for key in used:
                 self.assertIn(key, S["en"], "%s uses %s" % (name, key))

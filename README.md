@@ -70,6 +70,15 @@ Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall show
 
 Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR, **M** sound on/off, **F** full screen.
 
+**Table cards.** Guests don't have to find the TV to join: print cards for the tables and the entrance. Open **Print cards** (on the Network check page, or Settings → **Guests' phones**) and choose:
+- **Poster:** one per A4 sheet;
+- **Cards:** two per A4, cut in half;
+- **Table tent:** A4 folded in half; it stands up and reads from both sides.
+
+Each card has the Wi-Fi QR code with its name and password, the page's QR code and address, and three short steps. They're in the guest page language, with English underneath if you like. Print on A4 at 100% (Actual size) with headers and footers off.
+
+**Print them with the laptop on the network you'll use on the day.** The address on the card is the laptop's address on that network. The laptop's own Windows hotspot always keeps `192.168.137.1`, but a router or phone hotspot may hand out a different one, so the page warns you. Re-print if you change the Wi-Fi name or password.
+
 ## Importing from the laptop
 
 **Import** in the top bar adds photos and videos that are on (or plugged into) the laptop: a camera's memory card, a phone connected by USB, or the photographer's drive. There are two ways:
@@ -225,6 +234,7 @@ web/thumbs.js        makes small previews in the laptop's browser
 web/ui.js, ui.css    shared laptop-screen kit: icons, messages, loading spinners, the background-work pill
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)
+web/print.html       printable table cards: poster, cards, table tent (laptop only)
 web/check.html       the network check / phone test page (laptop only)
 web/vendor/          QR code library (MIT, Kazuhiko Arase)
 tests/               python -m unittest discover -s tests
