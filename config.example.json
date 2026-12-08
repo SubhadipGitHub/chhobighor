@@ -19,5 +19,6 @@
   "wall_sound": true,
   "music_volume": 60,
   "video_volume": 100,
-  "music_shuffle": true
+  "music_shuffle": true,
+  "guest_language": "en"
 }

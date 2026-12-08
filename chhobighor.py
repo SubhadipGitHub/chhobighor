@@ -64,6 +64,7 @@ DEFAULT_CONFIG = {
     "music_volume": 60,
     "video_volume": 100,
     "music_shuffle": True,
+    "guest_language": "en",        # guests' phone pages open in this language; each guest can switch
 }
 
 INDEX_FORMAT = 1
@@ -73,6 +74,7 @@ MUSIC_EXT = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".o
              ".oga": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac",
              ".weba": "audio/webm"}
 FRAMES = ("none", "classic", "polaroid", "custom")
+LANGUAGES = ("en", "bn", "hi")    # English, Bengali, Hindi: web/i18n.js has the guest pages' text
 FRAME_MAX = 10 * 1024 * 1024
 
 # What the setup screen may change, and the allowed values. Port and folder need
@@ -84,7 +86,7 @@ INT_RANGES = {
 }
 BOOLS = ("wall_captions", "wall_sound", "music_shuffle")
 FOLDER_KEYS = ("backup_folder", "music_folder")  # checked (and created if missing) when saved
-EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame") + FOLDER_KEYS + BOOLS + tuple(INT_RANGES)
+EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame", "guest_language") + FOLDER_KEYS + BOOLS + tuple(INT_RANGES)
 
 
 def validate_config(body):
@@ -130,6 +132,10 @@ def validate_config(body):
         if body["wall_frame"] not in FRAMES:
             errors.append("Frame must be one of: %s." % ", ".join(FRAMES))
         clean["wall_frame"] = body["wall_frame"]
+    if "guest_language" in body:
+        if body["guest_language"] not in LANGUAGES:
+            errors.append("Guest page language must be one of: %s." % ", ".join(LANGUAGES))
+        clean["guest_language"] = body["guest_language"]
     for key in FOLDER_KEYS:  # checked further (created, writable) when saved
         if key in body:
             v = body[key]
@@ -190,7 +196,7 @@ LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.h
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
                 "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/setup": "setup.html",
                 "/import": "import.html", "/welcome": "welcome.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
-VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
+VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg"}
 
 
 # ---------------------------------------------------------------- helpers
@@ -2347,6 +2353,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"couple": cfg["couple"], "events": cfg["events"],
                                         "wifi_name": cfg["wifi_name"],
                                         "max_file_mb": cfg["max_file_mb"],
+                                        "language": cfg.get("guest_language", "en"),
                                         "gallery": store.settings["guest_gallery"] != "off"})
         # -- guest gallery (phones and laptop alike; only what the gallery setting allows)
         if path == "/api/gallery":

@@ -47,6 +47,8 @@ If any of the app's folders are deleted while it's running, they're recreated th
 - **Your own frame** keeps its shape on any screen (bars instead of stretching), and the wall finds its see-through window and fits photos inside it. Make the window a clear rectangle in the middle of the PNG.
 - When a photo would sit under the caption or the QR card, it moves to the free space above them or between them.
 
+**Language on guests' phones:** in Settings → **Guests' phones**, choose English, বাংলা (Bengali) or हिन्दी (Hindi). The send page, the welcome page and the gallery open in that language. Each guest can switch on their own phone with the buttons at the top of the page, and the phone remembers their choice. The laptop screens stay in English.
+
 **Captions:** under each photo the wall shows the guest's name, event and message. Untick **Show captions on the TV** in Settings to show photos only. A photo sent without a name or message never gets a caption: no "A guest" placeholder. In Polaroid style its card just keeps a blank white strip.
 
 Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall shows a **collage**: 3 or 4 photos from the same event, taken close together, with the guests' names.
@@ -216,6 +218,7 @@ web/review.html      review and approve screen (laptop only)
 web/library.html     library: moments, guests, favourites, album export, gallery switch (laptop only)
 web/gallery.html     the guests' gallery (phones, when opened)
 web/setup.html       first-run setup and Settings (laptop only)
+web/i18n.js          the guest pages' English, Bengali and Hindi text
 web/import.html      import photos and videos from the laptop (laptop only)
 web/welcome.html     the page phones open by themselves when they join (auto-open)
 web/thumbs.js        makes small previews in the laptop's browser
