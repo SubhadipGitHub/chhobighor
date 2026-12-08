@@ -68,6 +68,12 @@ Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall show
 3. As photos arrive, approve them on the Review screen. Approve with the tick on each tile, or open a photo and press **A** to approve, **R** to reject or **→** for the next one. Select several to approve them at once. **Undo** appears for a few seconds after each action.
 4. The wall shows new approvals next, then loops through everything. Taking a photo off the wall (or rejecting it) removes it from the TV within a few seconds.
 
+**Blurry and look-alike photos.** While Review or Library is open, the laptop checks each photo, with no internet and nothing to install. Two buttons appear above the photos when there's something to show:
+- **Looks blurry** shows photos that came out soft or shaky. Photos where something is sharp, say a face against a soft background, aren't flagged.
+- **Similar** groups near-identical photos taken within two minutes of each other: bursts, or the same shot sent twice. Each group starts with its sharpest photo, marked **Sharpest**. **Keep the sharpest, reject the rest** rejects the others in one click, and **Undo** brings them back.
+
+Photos only, not videos. A photo is grouped only if it matches every photo in the group, in both shape and colour, so a different picture is never swept in. Photos received before this existed are checked from their small previews, a few a second.
+
 Wall keys: **Space** pause, **← →** previous/next, **Q** hide the corner QR, **M** sound on/off, **F** full screen.
 
 **Table cards.** Guests don't have to find the TV to join: print cards for the tables and the entrance. Open **Print cards** (on the Network check page, or Settings → **Guests' phones**) and choose:

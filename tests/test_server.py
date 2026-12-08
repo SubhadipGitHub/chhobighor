@@ -558,7 +558,61 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/thumbs/%s/failed" % heic, {})[0], 200)
         todo, _ = self.store.thumbs_wanted(limit=100000)
         self.assertNotIn(heic, [i["id"] for i in todo])
-        self.assertNotIn(sha, [i["id"] for i in todo])
+        self.assertNotIn(sha, [i["id"] for i in todo if not i.get("measure")])  # (it may still be measured)
+
+    # -- smart review (1.2)
+    def test_preview_carries_measurements(self):
+        jpeg = b"\xff\xd8" + os.urandom(3000) + b"\xff\xd9"
+        soft = self.upload(name="soft.jpg")
+        crisp = self.upload(name="crisp.jpg")
+        hdrs = {"Content-Type": "image/jpeg", "X-Sharp": "12.5", "X-DHash": "f0f0f0f0f0f0f0f0", "X-Colors": "80" * 48}
+        self.assertEqual(self.req("POST", "/api/thumbs/" + soft, body=jpeg, headers=hdrs)[0], 200)
+        hdrs.update({"X-Sharp": "880", "X-DHash": "f0f0f0f0f0f0f0f1", "X-Colors": "82" * 48})  # the same shot
+        self.assertEqual(self.req("POST", "/api/thumbs/" + crisp, body=jpeg, headers=hdrs)[0], 200)
+        meta = self.store.items[soft]["meta"]
+        self.assertEqual((meta["sharp"], meta["dhash"], meta["colors"]), (12.5, "f0f0f0f0f0f0f0f0", "80" * 48))
+        with open(self.store.items[soft]["path"] + ".json", encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["dhash"], "f0f0f0f0f0f0f0f0")  # in the sidecar, so it survives
+        body = self.req("GET", "/api/items?status=review")[1]
+        by = {i["id"]: i for i in body["items"]}
+        self.assertTrue(by[soft]["blurry"])
+        self.assertFalse(by[crisp]["blurry"])
+        self.assertIn({"ids": [crisp, soft], "best": crisp}, body["similar"])  # sharpest first
+        # Garbage measurements are ignored; the preview is still saved.
+        other = self.upload(name="other.jpg")
+        bad = {"Content-Type": "image/jpeg", "X-Sharp": "lots", "X-DHash": "xyz", "X-Colors": "80"}
+        self.assertEqual(self.req("POST", "/api/thumbs/" + other, body=jpeg, headers=bad)[0], 200)
+        self.assertTrue(self.store.public(other, self.store.items[other])["thumb"])
+        self.assertNotIn("dhash", self.store.items[other]["meta"])
+
+    def test_old_previews_are_measured_later(self):
+        jpeg = b"\xff\xd8" + os.urandom(3000) + b"\xff\xd9"
+        old = self.upload(name="before-1.2.jpg")
+        clip = self.upload(mp4_with_creation(dt.datetime(2026, 2, 3, tzinfo=dt.timezone.utc)), name="old-clip.mp4")
+        for sha in (old, clip):
+            self.assertEqual(self.req("POST", "/api/thumbs/" + sha, body=jpeg, headers={"Content-Type": "image/jpeg"})[0], 200)
+        self.store.measure_leases.clear()
+        todo = {i["id"]: i for i in self.store.thumbs_wanted(limit=100000)[0]}
+        self.assertEqual(todo[old], {"id": old, "url": "/thumb/" + old, "kind": "photo", "measure": True})
+        self.assertNotIn(clip, todo)  # videos aren't measured
+        self.assertNotIn(old, {i["id"] for i in self.store.thumbs_wanted(limit=100000)[0]})  # leased
+        good = {"sharp": 300, "dhash": "0123456789abcdef", "colors": "ab" * 48}
+        for body in (dict(good, sharp="x"), dict(good, dhash="f" * 15), dict(good, sharp=True),
+                     dict(good, colors="ab" * 47), {"sharp": 5, "dhash": "f" * 16}, {}):
+            self.assertEqual(self.post("/api/quality/" + old, body)[0], 400, body)
+        self.assertEqual(self.post("/api/quality/" + "e" * 64, good)[0], 404)
+        self.assertEqual(self.post("/api/quality/" + clip, good)[0], 404)
+        self.assertEqual(self.post("/api/quality/" + old, good)[0], 200)
+        self.assertEqual(self.store.items[old]["meta"]["dhash"], "0123456789abcdef")
+        failing = self.upload(name="cannot-open.jpg")
+        self.req("POST", "/api/thumbs/" + failing, body=jpeg, headers={"Content-Type": "image/jpeg"})
+        self.assertEqual(self.post("/api/quality/" + failing, {"failed": True})[0], 200)
+        self.store.measure_leases.clear()
+        todo = {i["id"] for i in self.store.thumbs_wanted(limit=100000)[0]}
+        self.assertNotIn(old, todo)      # measured
+        self.assertNotIn(failing, todo)  # not retried
+        self.as_guest()
+        self.assertEqual(self.post("/api/quality/" + old, good)[0], 404)
 
     def test_gallery_zip_has_only_that_events_photos(self):
         photos = [os.urandom(4000), os.urandom(4100)]
@@ -1536,6 +1590,57 @@ class FirstRunTest(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class SimilarGroupsTest(unittest.TestCase):
+    """similar_groups(): near-identical photos taken close together."""
+
+    @staticmethod
+    def item(i, h, at, sharp=None, color=0x80):
+        return {"id": "id%d" % i, "dhash": "%016x" % h, "colors": "%02x" % color * 48,
+                "taken_at": "2026-12-14T18:%s" % at, "sharp": sharp}
+
+    def test_bursts_group_sharpest_first(self):
+        base = 0x0123456789ABCDEF
+        items = [self.item(1, base, "00:00", 50), self.item(2, base ^ 0b11111, "00:20", 900),  # 5 bits apart
+                 self.item(3, base ^ (0b11111 << 20), "01:30", 300, color=0x86),  # 10 bits from #2, 5 from #1
+                 self.item(4, base, "09:00", 999)]                     # same picture, 9 minutes later: not
+        self.assertEqual(app.similar_groups(items), [{"ids": ["id2", "id3", "id1"], "best": "id2"}])
+
+    def test_different_photos_and_missing_data(self):
+        base = 0xFFFF0000FFFF0000
+        items = [self.item(1, base, "00:00"), self.item(2, base ^ 0xFFF, "00:05"),  # 12 bits: different
+                 {"id": "nohash", "dhash": "", "colors": "80" * 48, "taken_at": "2026-12-14T18:00:01"},
+                 {"id": "nocolors", "dhash": "%016x" % base, "taken_at": "2026-12-14T18:00:02"},
+                 {"id": "badtime", "dhash": "%016x" % base, "colors": "80" * 48, "taken_at": "?"},
+                 self.item(3, 0, "00:10")]
+        self.assertEqual(app.similar_groups(items), [])
+        self.assertEqual(app.similar_groups(items, max_bits=12), [{"ids": ["id1", "id2"], "best": "id1"}])
+
+    def test_same_layout_different_colours_is_not_similar(self):
+        # Two scenes whose light and dark parts line up share a dHash, but not their colours.
+        items = [self.item(1, 0x0F0F0F0F0F0F0F0F, "00:00", 900, color=0x30),
+                 self.item(2, 0x0F0F0F0F0F0F0F0F, "00:05", 100, color=0x50)]  # 32 apart on average
+        self.assertEqual(app.similar_groups(items), [])
+
+    def test_long_bursts_split_into_groups_of_twenty(self):
+        items = [self.item(i, 0x1234, "00:%02d" % i, float(i)) for i in range(25)]
+        sizes = [len(g["ids"]) for g in app.similar_groups(items)]
+        self.assertEqual(sizes, [app.SIMILAR_MAX, 5])
+
+    def test_no_chaining(self):
+        # A~B and B~C, but A and C differ: "reject the rest" must never take C with A.
+        a = 0
+        items = [self.item(1, a, "00:00", 500), self.item(2, a ^ 0x3F, "00:10", 400),        # 6 bits
+                 self.item(3, a ^ 0x3F ^ (0x3F << 30), "00:20", 300)]                         # 6 from #2, 12 from #1
+        self.assertEqual(app.similar_groups(items), [{"ids": ["id1", "id2"], "best": "id1"}])
+
+    def test_unmeasured_sharpness_ranks_last_and_groups_are_in_time_order(self):
+        a, b = 0xAAAAAAAAAAAAAAAA, 0x5555555555555555
+        items = [self.item(1, b, "05:00", None), self.item(2, b, "05:10", 3.0),
+                 self.item(3, a, "01:00", 10.0), self.item(4, a, "01:05", 20.0)]
+        self.assertEqual(app.similar_groups(items),
+                         [{"ids": ["id4", "id3"], "best": "id4"}, {"ids": ["id2", "id1"], "best": "id2"}])
 
 
 class HelperTest(unittest.TestCase):
