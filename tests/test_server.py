@@ -723,6 +723,8 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(body["groups"][0]["sections"][0]["ids"], [p1])
             self.assertEqual(self.req("GET", "/api/library/sections?view=nope")[0], 400)
             self.assertEqual(self.post("/api/items/details", {"ids": [p1]})[1]["items"][0]["likes"], 1)
+            wall = {i["id"]: i["likes"] for i in self.req("GET", "/api/wall")[1]["items"]}
+            self.assertEqual(wall[p1], 1)  # the wall's collages favour loved photos
         finally:
             app.Handler.is_laptop = REAL_IS_LAPTOP
             self.store.likes.clear()

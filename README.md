@@ -51,7 +51,7 @@ If any of the app's folders are deleted while it's running, they're recreated th
 
 **Captions:** under each photo the wall shows the guest's name, event and message. Untick **Show captions on the TV** in Settings to show photos only. A photo sent without a name or message never gets a caption: no "A guest" placeholder. In Polaroid style its card just keeps a blank white strip.
 
-Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall shows a **collage**: 3 or 4 photos from the same event, taken close together, with the guests' names.
+Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall shows a **collage**: 3 or 4 photos from the same event, taken close together, with the guests' names. Photos guests gave hearts to in the gallery are chosen to start a collage more often (a photo with 5 hearts is 6 times as likely as one with none).
 
 ### Music and sound on the TV
 
