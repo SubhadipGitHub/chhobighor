@@ -44,7 +44,7 @@ Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding
 2. **Printable table cards** (S) — **done** (`feat/print-cards`). A laptop page, `/print` *(new)*, reuses `share.html` and `web/vendor/qrcode.js`:
    - A4 poster, A5 card and folded tent card, laid out with `@media print`;
    - both QR codes, the couple's names, and three short steps in the guest page language.
-3. **Gallery cover, date and theme** (S–M)
+3. **Gallery cover, date and theme** (S–M) — **done** (`feat/gallery-cover-theme`)
    - New config keys `event_date` *(new)* and `gallery_theme` *(new)*: `ivory`, `light` or `dark`.
    - A "Set as gallery cover" action in the Library lightbox stores the cover's id in `settings.json`, as `Store.set_gallery()` does for the mode.
    - `Store.gallery()` sends the cover only while that item is approved.

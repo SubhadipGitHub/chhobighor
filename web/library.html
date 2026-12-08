@@ -50,6 +50,9 @@
   .gqr{width:132px;height:132px;flex:none;background:var(--shell);border-radius:12px;padding:6px}
   .gqr svg{width:100%;height:100%;display:block}
   .gqr[hidden]{display:none}
+  .gcover{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+  .gcover img{width:64px;height:44px;object-fit:cover;border-radius:6px;background:var(--dusk)}
+  .gcover .warn{color:#FFD7A0}
   .bk-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .bk-row select{min-width:280px;max-width:100%}
   .track{height:8px;border-radius:8px;background:var(--dusk);overflow:hidden}
@@ -163,6 +166,7 @@
         <button type="button" data-mode="favourites" aria-pressed="false">★ Favourites only</button>
         <button type="button" data-mode="all" aria-pressed="false">All approved</button>
       </div>
+      <div class="gcover" id="gCover"></div>
       <p id="gWhere" hidden>Open on a phone: <span class="url" id="gUrl"></span></p>
       <span class="state" id="gThumbs"></span>
     </div>
@@ -211,6 +215,7 @@
   <div class="lb-bot">
     <div class="note" id="lbNote"></div>
     <button class="btn" type="button" id="lbAudio" hidden></button>
+    <button class="btn" type="button" id="lbCover" hidden></button>
     <button class="btn" type="button" id="lbFav"></button>
   </div>
 </div>
@@ -653,6 +658,13 @@
     $("lbNote").textContent = it.note ? "“" + it.note + "”" : "";
     $("lbFav").textContent = (it.favourite ? "★ Starred" : "☆ Star") + "  "; var k = document.createElement("kbd"); k.textContent = "S"; $("lbFav").appendChild(k);
     $("lbFav").classList.toggle("primary", it.favourite);
+    var cv = $("lbCover"), isCover = (state.settings || {}).gallery_cover === it.id;
+    cv.hidden = it.kind === "video" || !canShow(it);
+    cv.innerHTML = UI.icon("image");
+    cv.appendChild(document.createTextNode(isCover ? " Gallery cover ✓" : " Set as gallery cover"));
+    cv.setAttribute("aria-pressed", String(isCover));
+    cv.classList.toggle("primary", isCover);
+    cv.title = isCover ? "Click to remove it as the cover" : "The picture at the top of the guests’ gallery";
     var au = $("lbAudio");
     au.hidden = it.kind !== "video";
     if (it.kind === "video") {
@@ -679,6 +691,38 @@
       UI.toast(want === "music" ? "This video now plays silently under the wall music" : "This video now plays its own sound on the wall");
       return load(false);
     }).catch(function () {});
+  });
+  // The gallery cover: drawn here at up to 1600 px, so phones never load the full-size original for it.
+  function drawCover(url) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image(); img.decoding = "async";
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(function (b) { if (b) resolve(b); else reject(new Error("Couldn’t draw that photo.")); }, "image/jpeg", 0.85);
+      };
+      img.onerror = function () { reject(new Error("This browser can’t open that photo.")); };
+      img.src = url;
+    });
+  }
+  function coverSet(j, msg) { state.settings = j.settings; renderGallery(); if (state.open >= 0) openAt(state.open); UI.toast(msg); load(false); }
+  function setCover(it) {
+    return drawCover(it.url).then(function (blob) {
+      return fetch("/api/gallery/cover", { method: "POST", headers: { "Content-Type": "image/jpeg", "X-Item-Id": it.id }, body: blob });
+    }).then(function (r) {
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Couldn’t set the cover."); return j; });
+    }).then(function (j) {
+      coverSet(j, (state.settings.guest_gallery === "off") ? "Gallery cover set. Guests see it once the gallery is open." : "Gallery cover set");
+    }, function (e) { UI.toast(e.message, { type: "err" }); });
+  }
+  function removeCover(btn) {
+    return UI.busy(btn, post("/api/gallery/cover/remove", {})).then(function (j) { coverSet(j, "Gallery cover removed"); }).catch(function () {});
+  }
+  $("lbCover").addEventListener("click", function () {
+    var it = state.cache[state.order[state.open]]; if (!it) return;
+    if ((state.settings || {}).gallery_cover === it.id) removeCover($("lbCover"));
+    else UI.busy($("lbCover"), setCover(it));
   });
   $("lbClose").addEventListener("click", closeLb);
   $("lbPrev").addEventListener("click", function () { openAt(state.open - 1); });
@@ -711,6 +755,20 @@
       ? "Open: guests see " + plural(shown, mode === "all" ? "approved item" : "favourite") + ". Notes to the couple and phone details are never shown."
       : "Let guests on the wedding Wi-Fi browse and save approved photos on their phones. Notes to the couple and phone details are never shown.";
     $("gWhere").hidden = !on || !galleryUrl; $("gQr").hidden = !on || !galleryUrl;
+    var box = $("gCover"), sha = (state.settings && state.settings.gallery_cover) || "";
+    if (box.dataset.sha === sha + "|" + j.cover_ok) return;
+    box.dataset.sha = sha + "|" + j.cover_ok; box.innerHTML = "";
+    if (!sha) { box.textContent = "No cover photo yet: open a photo and click Set as gallery cover."; return; }
+    var img = document.createElement("img"); img.alt = "Gallery cover"; img.src = "/thumb/" + sha;
+    img.onerror = function () { img.onerror = null; img.src = "/media/" + sha; };
+    box.appendChild(img);
+    var s = document.createElement("span");
+    if (j.cover_ok === false) { s.className = "warn"; s.textContent = "The cover photo is off the wall, so guests see no cover. Choose another."; }
+    else s.textContent = "Cover photo at the top of the gallery.";
+    box.appendChild(s);
+    var b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.textContent = "Remove cover";
+    b.addEventListener("click", function () { removeCover(b); });
+    box.appendChild(b);
   }
   Array.prototype.forEach.call(document.querySelectorAll("#gMode button"), function (b) {
     b.addEventListener("click", function () {

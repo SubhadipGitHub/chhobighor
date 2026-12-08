@@ -702,6 +702,76 @@ class ServerTest(unittest.TestCase):
             self.assertIn(b'id="langs"', body, page)
         self.assertIn(b"Who\xe2\x80\x99s sending?", self.req("GET", "/")[1])  # English stays in the HTML
 
+    def test_gallery_date_and_look(self):
+        for bad in ({"event_date": "2026-13-01"}, {"event_date": "14/12/2026"}, {"event_date": "1999-12-14"},
+                    {"event_date": 20261214}, {"event_date": None}, {"gallery_theme": "neon"}, {"gallery_theme": ""}):
+            self.assertEqual(self.post("/api/config", bad)[0], 400, bad)
+        st, g = self.req("GET", "/api/gallery")
+        self.assertEqual((g["date"], g["theme"]), ("", "ivory"))  # defaults
+        try:
+            st, body = self.post("/api/config", {"event_date": "2026-12-14", "gallery_theme": "dark"})
+            self.assertEqual(st, 200, body)
+            self.as_guest()
+            for mode in ("off", "all"):
+                self.store.settings["guest_gallery"] = mode
+                st, g = self.req("GET", "/api/gallery")
+                self.assertEqual((g["date"], g["theme"]), ("2026-12-14", "dark"), mode)
+            self.assertEqual(self.post("/api/config", {"event_date": ""})[0], 404)  # guests can't change it
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.app["config"].update(event_date="", gallery_theme="ivory")
+
+    def test_gallery_cover(self):
+        photo = self.upload(b"\xff\xd8" + os.urandom(6000), name="cover-me.jpg")
+        video = self.upload(mp4_with_creation(dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc)), name="clip.mp4")
+        waiting = self.upload(b"\xff\xd8" + os.urandom(5000), name="not-yet.jpg")
+        self.move([photo, video], "approved")
+        jpeg = b"\xff\xd8" + os.urandom(3000) + b"\xff\xd9"
+
+        def set_cover(sha, body=jpeg, ctype="image/jpeg"):
+            return self.req("POST", "/api/gallery/cover", body=body,
+                            headers={"Content-Type": ctype, "X-Item-Id": sha})
+        try:
+            self.assertEqual(set_cover(photo, ctype="image/png")[0], 400)
+            self.assertEqual(set_cover(photo, body=b"GIF89a" + os.urandom(100))[0], 400)
+            self.assertEqual(set_cover("nope")[0], 400)
+            self.assertEqual(set_cover("0" * 64)[0], 404)
+            self.assertEqual(set_cover(video)[0], 409)    # a photo, not a video
+            self.assertEqual(set_cover(waiting)[0], 409)  # only approved photos
+            st, body = set_cover(photo)
+            self.assertEqual((st, body["settings"]["gallery_cover"]), (200, photo))
+            with open(os.path.join(self.tmp, "settings.json"), encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["gallery_cover"], photo)  # survives a restart
+            self.assertTrue(self.req("GET", "/api/library/sections")[1]["cover_ok"])
+
+            self.as_guest()
+            self.assertEqual(set_cover(photo)[0], 404)  # guests can't set it
+            self.assertNotIn("cover", self.req("GET", "/api/gallery")[1])  # gallery closed: no cover
+            self.assertEqual(self.req("GET", "/g/cover.jpg")[0], 404)
+            self.store.settings["guest_gallery"] = "all"
+            g = self.req("GET", "/api/gallery")[1]
+            self.assertTrue(g["cover"].startswith("/g/cover.jpg?v="), g["cover"])
+            st, hdrs, data = self.raw("GET", "/g/cover.jpg")
+            self.assertEqual((st, data, hdrs["cache-control"]), (200, jpeg, "no-store"))
+
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.move([photo], "review")  # taken off the wall: the cover goes with it
+            self.assertFalse(self.req("GET", "/api/library/sections")[1]["cover_ok"])
+            self.as_guest()
+            self.assertEqual(self.req("GET", "/api/gallery")[1]["cover"], "")
+            self.assertEqual(self.req("GET", "/g/cover.jpg")[0], 404)
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.move([photo], "approved")
+            self.assertEqual(self.req("GET", "/g/cover.jpg")[0], 200)  # back on the wall, back as cover
+
+            st, body = self.post("/api/gallery/cover/remove", {})
+            self.assertEqual((st, body["settings"]["gallery_cover"]), (200, ""))
+            self.assertEqual(self.req("GET", "/g/cover.jpg")[0], 404)
+            self.assertFalse(os.path.exists(os.path.join(self.tmp, "cover.jpg")))
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.store.clear_cover()
+
     def test_print_cards_page_is_laptop_only(self):
         st, body = self.req("GET", "/print")
         self.assertEqual(st, 200)

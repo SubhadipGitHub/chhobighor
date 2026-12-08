@@ -65,6 +65,8 @@ DEFAULT_CONFIG = {
     "video_volume": 100,
     "music_shuffle": True,
     "guest_language": "en",        # guests' phone pages open in this language; each guest can switch
+    "event_date": "",              # optional, YYYY-MM-DD: shown on the guest gallery
+    "gallery_theme": "ivory",      # the guest gallery's look: ivory, light or dark
 }
 
 INDEX_FORMAT = 1
@@ -75,6 +77,8 @@ MUSIC_EXT = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".o
              ".weba": "audio/webm"}
 FRAMES = ("none", "classic", "polaroid", "custom")
 LANGUAGES = ("en", "bn", "hi")    # English, Bengali, Hindi: web/i18n.js has the guest pages' text
+GALLERY_THEMES = ("ivory", "light", "dark")
+COVER_MAX = 3 * 1024 * 1024        # the gallery cover the laptop browser draws (about 1600 px)
 FRAME_MAX = 10 * 1024 * 1024
 
 # What the setup screen may change, and the allowed values. Port and folder need
@@ -86,7 +90,8 @@ INT_RANGES = {
 }
 BOOLS = ("wall_captions", "wall_sound", "music_shuffle")
 FOLDER_KEYS = ("backup_folder", "music_folder")  # checked (and created if missing) when saved
-EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame", "guest_language") + FOLDER_KEYS + BOOLS + tuple(INT_RANGES)
+EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame", "guest_language",
+            "event_date", "gallery_theme") + FOLDER_KEYS + BOOLS + tuple(INT_RANGES)
 
 
 def validate_config(body):
@@ -132,6 +137,21 @@ def validate_config(body):
         if body["wall_frame"] not in FRAMES:
             errors.append("Frame must be one of: %s." % ", ".join(FRAMES))
         clean["wall_frame"] = body["wall_frame"]
+    if "event_date" in body:
+        v = body["event_date"]
+        ok = v == ""
+        if isinstance(v, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", v):
+            try:
+                ok = 2000 <= dt.date.fromisoformat(v).year <= 2100
+            except ValueError:
+                ok = False
+        if not ok:
+            errors.append("Wedding date: a date like 2026-12-14, or empty.")
+        clean["event_date"] = v
+    if "gallery_theme" in body:
+        if body["gallery_theme"] not in GALLERY_THEMES:
+            errors.append("Gallery look must be one of: %s." % ", ".join(GALLERY_THEMES))
+        clean["gallery_theme"] = body["gallery_theme"]
     if "guest_language" in body:
         if body["guest_language"] not in LANGUAGES:
             errors.append("Guest page language must be one of: %s." % ", ".join(LANGUAGES))
@@ -1407,7 +1427,8 @@ class Store:
         self.thumb_leases = {}         # sha -> lease expiry (a laptop page is making its preview)
         self.thumb_failed = set()      # the laptop browser couldn't decode these (e.g. HEIC)
         self.settings_path = os.path.join(self.root, "settings.json")
-        self.settings = {"guest_gallery": (defaults or {}).get("guest_gallery", "off")}
+        self.cover_path = os.path.join(self.root, "cover.jpg")  # the gallery cover, drawn by the laptop browser
+        self.settings = {"guest_gallery": (defaults or {}).get("guest_gallery", "off"), "gallery_cover": ""}
         if self.settings["guest_gallery"] not in GALLERY_MODES:
             self.settings["guest_gallery"] = "off"
         try:
@@ -1415,6 +1436,8 @@ class Store:
                 saved = json.load(fh)
             if isinstance(saved, dict) and saved.get("guest_gallery") in GALLERY_MODES:
                 self.settings["guest_gallery"] = saved["guest_gallery"]
+            if isinstance(saved, dict) and SHA_RE.match(str(saved.get("gallery_cover", ""))):
+                self.settings["gallery_cover"] = saved["gallery_cover"]
         except (OSError, ValueError):
             pass
         self.max_bytes = max_bytes
@@ -1646,6 +1669,50 @@ class Store:
             self.ensure_dirs()
             write_json(self.settings_path, self.settings)
             self.changed()
+
+    def set_cover(self, sha, data):
+        """Make an approved photo the gallery cover. `data` is the JPEG the laptop
+        browser drew from it. Returns an error message, or None."""
+        with self.lock:
+            it = self.items.get(sha)
+            if not it:
+                return "Unknown item."
+            if it["meta"]["status"] != "approved":
+                return "Only a photo on the wall can be the cover."
+            if os.path.splitext(it["path"])[1].lower() in VIDEO_EXT:
+                return "Choose a photo for the cover, not a video."
+        self.ensure_dirs()
+        tmp = self.cover_path + ".tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        replace_retry(tmp, self.cover_path)
+        with self.lock:
+            self.settings["gallery_cover"] = sha
+            write_json(self.settings_path, self.settings)
+            self.changed()
+        return None
+
+    def clear_cover(self):
+        with self.lock:
+            self.settings["gallery_cover"] = ""
+            self.ensure_dirs()
+            write_json(self.settings_path, self.settings)
+            self.changed()
+        try:
+            os.remove(self.cover_path)
+        except OSError:
+            pass
+
+    def cover(self, open_only=True):
+        """The cover's id while guests may see it: the gallery is open and the photo
+        is still approved (a photo taken off the wall takes the cover with it).
+        open_only=False skips the gallery check (the Library shows the cover either way)."""
+        with self.lock:
+            sha = self.settings.get("gallery_cover", "")
+            it = self.items.get(sha) if sha else None
+            if not it or it["meta"]["status"] != "approved" or (open_only and self.settings["guest_gallery"] == "off"):
+                return ""
+        return sha if os.path.exists(self.cover_path) else ""
 
     # -- previews: made by a laptop browser (stdlib can't decode JPEG), stored as .thumbs/<sha>.jpg
     def thumb_path(self, sha):
@@ -2175,6 +2242,28 @@ class Handler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, ValueError):
             return None
 
+    def handle_cover(self):
+        """The Library posts the gallery cover: a JPEG it drew from an approved photo
+        (X-Item-Id says which), so phones never download the full-size original for it."""
+        store = self.app["store"]
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        sha = self.headers.get("X-Item-Id", "")
+        if ctype != "image/jpeg" or length <= 0 or length > COVER_MAX or not SHA_RE.match(sha):
+            if 0 < length <= COVER_MAX:
+                self.rfile.read(length)
+            return self.send_json(400, {"error": "Send the cover as a JPEG up to 3 MB, with X-Item-Id."})
+        data = self.rfile.read(length)
+        if len(data) != length or not data.startswith(b"\xff\xd8"):
+            return self.send_json(400, {"error": "Not a JPEG."})
+        problem = store.set_cover(sha, data)
+        if problem:
+            return self.send_json(404 if problem == "Unknown item." else 409, {"error": problem})
+        return self.send_json(200, {"settings": dict(store.settings)})
+
     def handle_thumb(self, sha, failed):
         """A laptop page posts a JPEG preview it drew on a canvas, or reports it couldn't."""
         store = self.app["store"]
@@ -2361,11 +2450,18 @@ class Handler(BaseHTTPRequestHandler):
             if unchanged:
                 return
             mode = store.settings["guest_gallery"]
+            look = {"couple": cfg["couple"], "date": cfg.get("event_date", ""),
+                    "theme": cfg.get("gallery_theme", "ivory")}
             if mode == "off":
-                return self.send_json(200, {"enabled": False, "couple": cfg["couple"]}, etag=tag)
-            return self.send_json(200, {"enabled": True, "mode": mode, "couple": cfg["couple"],
-                                        "events": cfg["events"], "items": store.gallery(),
-                                        "zip_max_mb": cfg["gallery_zip_max_mb"]}, etag=tag)
+                return self.send_json(200, dict(look, enabled=False), etag=tag)
+            cover = store.cover()
+            return self.send_json(200, dict(look, enabled=True, mode=mode, events=cfg["events"],
+                                            items=store.gallery(), zip_max_mb=cfg["gallery_zip_max_mb"],
+                                            cover=("/g/cover.jpg?v=" + cover[:12]) if cover else ""), etag=tag)
+        if path == "/g/cover.jpg":
+            if not store.cover():
+                return self.send_json(404, {"error": "No cover"})
+            return self.send_media(store.cover_path, cache=False)
         if path == "/g/zip":
             return self.send_gallery_zip((parse_qs(url.query, keep_blank_values=True).get("event") or [None])[0])
         m = GALLERY_RE.match(path)
@@ -2436,7 +2532,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = store.library_sections(view, q.get("fav") == ["1"], (q.get("event") or [None])[0],
                                               int(cfg["moment_gap_minutes"]))
                 body.update(counts=store.counts(), events=cfg["events"], albums=store.albums(),
-                            settings=dict(store.settings))
+                            settings=dict(store.settings), cover_ok=bool(store.cover(open_only=False)))
                 return self.send_json(200, body, etag=tag)
             if path == "/api/music":
                 cache = music_tracks(self.app, 0 if parse_qs(url.query).get("fresh") == ["1"] else 20.0)
@@ -2622,6 +2718,12 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             self.app["config_version"] = self.app.get("config_version", 0) + 1
             return self.send_json(200, {"ok": True})
+        if path == "/api/gallery/cover" and self.is_laptop():
+            return self.handle_cover()
+        if path == "/api/gallery/cover/remove" and self.is_laptop():
+            self.read_json()
+            self.app["store"].clear_cover()
+            return self.send_json(200, {"settings": dict(self.app["store"].settings)})
         if path == "/api/settings" and self.is_laptop():
             body = self.read_json()
             mode = body.get("guest_gallery") if isinstance(body, dict) else None
