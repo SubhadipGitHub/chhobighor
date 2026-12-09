@@ -105,18 +105,24 @@ body.g *{box-sizing:border-box}
   padding:8px 18px calc(22px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px;transform:translateY(24px);transition:transform .28s var(--ease)}
 .g-sheet-wrap.show .g-sheet{transform:none}
 .g-sheet::before{content:"";align-self:center;width:44px;height:5px;border-radius:5px;background:var(--line);margin-bottom:4px}
+/* a tall sheet scrolls; its parts never squash to fit a small phone (iPhone SE) */
+.g-sheet>*{flex-shrink:0}
 .g-sheet-head{display:flex;align-items:center;gap:12px}
 .g-sheet-head b{flex:1;font:400 22px/1.2 var(--display);color:var(--kajal)}
 .g-tip{padding:12px 14px;border-radius:14px;background:#fff;font-size:14px;box-shadow:0 1px 0 var(--line)}
 .g-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .g-find{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:#fff;box-shadow:0 1px 0 var(--line)}
 .g-find span{flex:1;font-size:14px;font-weight:600}
-.g-find .g-btn{width:auto;min-height:40px;padding:0 14px;font-size:14px}
+.g-find .g-btn{width:auto;min-height:44px;padding:0 14px;font-size:14px}
 
 /* The first-visit tour */
 .g-onb{position:fixed;inset:0;z-index:50;background:var(--shola);display:flex;flex-direction:column}
 .g-onb-body:focus{outline:none}
-.g-onb-body{flex:1;overflow:auto;display:flex;flex-direction:column;justify-content:center;gap:16px;width:100%;max-width:520px;margin:0 auto;padding:24px 22px}
+.g-onb-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:16px;width:100%;max-width:520px;margin:0 auto;padding:24px 22px}
+/* centred with auto margins, not justify-content: when a step is taller than a small phone it scrolls from its top */
+.g-onb-body>*{flex-shrink:0}
+.g-onb-body>:first-child{margin-top:auto}
+.g-onb-body>:last-child{margin-bottom:auto}
 .g-onb-body.in>*{animation:g-in .45s var(--ease) both}
 .g-onb-body.in>*:nth-child(2){animation-delay:.05s} .g-onb-body.in>*:nth-child(3){animation-delay:.1s}
 .g-onb-body.in>*:nth-child(4){animation-delay:.15s} .g-onb-body.in>*:nth-child(5){animation-delay:.2s}
