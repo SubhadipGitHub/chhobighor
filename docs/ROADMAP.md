@@ -130,7 +130,7 @@ What changed from the plan below, after checking the model on its demo photos:
     - Move `packLayout()` from `wall.html` into a shared `web/layout.js`.
     - A laptop page, `/album` *(new)*, lays spreads out from the favourites, with swap and lock.
     - It prints through the browser (`@page` presets), or renders 300-dpi JPEGs into `albums/<name>/spreads/`.
-21. **Highlight reel** (L) — **done** (`feat/highlight-reel`). Photos are shown whole (a slow zoom inside the frame instead of a Ken Burns crop). A reel per guest isn't done yet.
+21. **Highlight reel** (L) — **done** (`feat/highlight-reel`). Photos are shown whole (a slow zoom inside the frame instead of a Ken Burns crop). A reel per guest is done too (`feat/guest-reels`): of the photos a person is in (People) or a guest sent, one at a time or all in a row into `albums/Guest reels/`.
     - The laptop browser draws a Ken Burns slideshow on a canvas with the music track and records it with `MediaRecorder`: MP4 when `isTypeSupported('video/mp4')`, otherwise WebM.
     - It offers 16:9 for the TV and 9:16 for phones, and saves into `albums/`.
     - A reel for each guest can follow once 1.3 exists.

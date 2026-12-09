@@ -183,12 +183,14 @@ Previews and exported albums are not backed up; they can be made again from the 
 
 ## Highlight reel: a slideshow video
 
-**Highlight reel** (in the Library's albums strip, or `/reel`) makes a video of your ★ favourite photos, on this laptop, with no internet:
+**Highlight reel** (in the Library's albums strip, or `/reel`) makes a video of your ★ favourite photos, or of one guest, on this laptop, with no internet:
 - a title card (your names and the date), each photo in turn, whole, over a blurred copy of itself with a slow zoom and crossfades, and a closing card ("Thank you for celebrating with us"; change any of the words);
 - a song from the music folder in Settings, faded in and out (a short song repeats), or no music;
 - **16:9 for the TV** or **9:16 for phones**, 1080p or 720p, 2 to 5 seconds per photo.
 
 **Preview** plays it on the page. **Record and save** records it in real time, so it takes as long as the reel, and **keep the window in front** meanwhile (a hidden window stops drawing). It is saved as `albums\<name>\<name> 16x9.mp4` (or `9x16`); a browser that can't record MP4 saves WebM instead. The video may open with the title card held still for a few seconds while the laptop's video encoder starts. Photos this laptop's browser can't open (HEIC on Windows) are left out.
+
+**A reel for each guest.** Under **Photos**, choose a person from **People** (the photos they're in) or a guest (the photos they sent); the **Reel** button on a person's or a guest's group in the Library opens it ready. **At most** keeps it short (20 photos is about a minute): ★ favourites and photos guests loved go in first, and the rest are picked evenly through the day. To make them all at once, **A reel for each guest** records one for everyone in People (or everyone who sent photos) with at least 3, 5 or 10 photos, one after another, into `albums\Guest reels\` as `Riya 9x16.mp4` and so on: the name and date under each guest's name, your song, and the shape chosen above (9:16 suits phones). The page shows how long it will take in all; keep the window in front until it's done, or **Stop**. Then send each guest theirs after the wedding.
 
 ## Sharing with guests: the gallery
 

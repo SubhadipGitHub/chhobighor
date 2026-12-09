@@ -2319,9 +2319,11 @@ class ServerTest(unittest.TestCase):
     def test_highlight_reel_is_saved_into_albums(self):
         video = os.urandom(300000)
 
-        def send(data=video, ctype="video/mp4", name="Riya & Arun highlights", shape="16x9"):
-            return self.req("POST", "/api/reel", body=data,
-                            headers={"Content-Type": ctype, "X-Reel-Name": quote(name), "X-Reel-Shape": shape})
+        def send(data=video, ctype="video/mp4", name="Riya & Arun highlights", shape="16x9", album=None):
+            headers = {"Content-Type": ctype, "X-Reel-Name": quote(name), "X-Reel-Shape": shape}
+            if album is not None:
+                headers["X-Reel-Album"] = quote(album)
+            return self.req("POST", "/api/reel", body=data, headers=headers)
         try:
             st, page = self.req("GET", "/reel")
             self.assertEqual(st, 200)
@@ -2338,7 +2340,15 @@ class ServerTest(unittest.TestCase):
             with open(path, "rb") as fh:
                 self.assertEqual(fh.read(), b"newer")
             self.assertIn(body["album"], self.store.albums())
-            for bad in ({"ctype": "video/avi"}, {"shape": "4x3"}, {"name": ""}, {"name": "x" * 61}, {"data": b""}):
+            # A reel for each guest: one folder, a file per guest
+            self.assertEqual(send(data=b"riya", name="Riya", shape="9x16", album="Guest reels")[1],
+                             {"album": "Guest reels", "file": "Riya 9x16.mp4"})
+            self.assertEqual(send(data=b"mashi", name="Mashi/Ma", shape="9x16", album="Guest reels")[1]["file"], "Mashi_Ma 9x16.mp4")
+            self.assertEqual(sorted(os.listdir(os.path.join(self.store.root, "albums", "Guest reels"))),
+                             ["Mashi_Ma 9x16.mp4", "Riya 9x16.mp4"])
+            self.assertEqual(send(album="")[1]["album"], "Riya _ Arun highlights")  # empty: its own folder, as before
+            for bad in ({"ctype": "video/avi"}, {"shape": "4x3"}, {"name": ""}, {"name": "x" * 61}, {"data": b""},
+                        {"album": "x" * 61}):
                 self.assertEqual(send(**bad)[0], 400, bad)
             self.as_guest()
             self.assertEqual(self.req("GET", "/reel")[0], 404)
@@ -2346,6 +2356,7 @@ class ServerTest(unittest.TestCase):
         finally:
             app.Handler.is_laptop = REAL_IS_LAPTOP
             shutil.rmtree(os.path.join(self.store.root, "albums", "Riya _ Arun highlights"), ignore_errors=True)
+            shutil.rmtree(os.path.join(self.store.root, "albums", "Guest reels"), ignore_errors=True)
 
     def test_status_for_the_top_bar(self):
         sha = self.upload(name="status.jpg")
