@@ -6,6 +6,12 @@
  *   UI.api(url[, body][, opts])     fetch JSON (POST when body given); errors become toasts
  *   UI.activity()                   started automatically: a pill while an import or backup runs,
  *                                   or a quiet one while a folder is watched
+ *   UI.shell()                      started automatically: <header id="shell"> becomes the top bar
+ *                                   (laal-paar band, brand, screens, More, Open TV wall), with
+ *                                   <body data-page="review|library|..."> marking the current screen
+ *   UI.status(fn)                   /api/status every 6 s while visible (counts, backup, Find me
+ *                                   queue, address...): the Review badge, and pages that listen
+ *   <p data-more="How this works">  becomes a small "?" button that opens the paragraph as a popover
  */
 (function () {
   "use strict";
@@ -39,7 +45,13 @@
     print: '<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v7H7z"/>',
     qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2M18 18h2v2M14 18h2M18 14h2"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>'
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.6M12 17h.01"/>',
+    more: '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+    camera: '<path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
+    face: '<circle cx="12" cy="10" r="3.4"/><path d="M6 19.5c1.3-2.9 3.4-4.3 6-4.3s4.7 1.4 6 4.3"/><path d="M3 7.5v-3A1.5 1.5 0 0 1 4.5 3h3M16.5 3h3A1.5 1.5 0 0 1 21 4.5v3M21 16.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M7.5 21h-3A1.5 1.5 0 0 1 3 19.5v-3"/>'
   };
   var FILLED = { play: 1 };
 
@@ -190,8 +202,97 @@
     });
   }
 
-  window.UI = { icon: icon, decorate: decorate, toast: toast, busy: busy, api: api, activity: activity };
+
+  // ---- the top bar: the same on every laptop screen (<header id="shell">)
+  var MARK = '<svg class="ui-mark" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#C4302B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#F2A93B" stroke-width="7" stroke-linecap="round"/></svg>';
+  var SCREENS = [["review", "/review", "check", "Review"], ["library", "/library", "grid", "Library"],
+                 ["import", "/import", "upload", "Import"], ["check", "/check", "wifi", "Network"],
+                 ["setup", "/setup", "settings", "Settings"]];
+  var MORE = [["album", "/album", "image", "Album pages", 0], ["reel", "/reel", "video", "Highlight reel", 0],
+              ["share", "/share", "qr", "Join screen (QR codes)", 1], ["print", "/print", "print", "Print table cards", 1]];
+  function link(sc, here, cls) {
+    return '<a class="' + cls + '" href="' + sc[1] + '"' + (sc[4] ? ' target="_blank" rel="noopener"' : "") +
+      (sc[0] === here ? ' aria-current="page"' : "") + ' title="' + sc[3] + '">' + icon(sc[2]) + "<span>" + sc[3] + "</span>" +
+      (sc[0] === "review" ? '<b class="ui-badge" id="shellBadge" hidden></b>' : "") + "</a>";
+  }
+  function shell() {
+    var h = document.getElementById("shell");
+    if (!h) return;
+    var here = (document.body && document.body.getAttribute("data-page")) || "";
+    var inMore = MORE.some(function (m) { return m[0] === here; });
+    h.className = "ui-shell";
+    h.innerHTML = '<div class="laalpaar" aria-hidden="true"></div><div class="ui-bar">' +
+      '<a class="ui-brand" href="/review" title="Chhobighor">' + MARK + '<span class="ui-word"><b>Chhobighor</b><small lang="bn">ছবিঘর</small></span></a>' +
+      '<nav id="nav" aria-label="Laptop screens">' + SCREENS.map(function (sc) { return link(sc, here, "ui-tab"); }).join("") +
+      '<div class="ui-more"><button type="button" class="ui-tab" id="shellMore" aria-haspopup="true" aria-expanded="false"' +
+      (inMore ? ' aria-current="page"' : "") + ">" + icon("more") + "<span>More</span></button>" +
+      '<div class="ui-menu" id="shellMenu" hidden>' + MORE.map(function (sc) { return link(sc, here, "ui-item"); }).join("") + "</div></div></nav>" +
+      '<a class="ui-wall" href="/wall" target="_blank" rel="noopener">' + icon("tv") + "<span>Open TV wall</span></a>" +
+      '<button type="button" class="ui-menubtn" id="shellBurger" aria-label="All screens" aria-expanded="false">' + icon("menu") + "</button></div>";
+    var more = document.getElementById("shellMore"), menu = document.getElementById("shellMenu");
+    function openMenu(on) { menu.hidden = !on; more.setAttribute("aria-expanded", String(on)); }
+    more.addEventListener("click", function (e) { e.stopPropagation(); openMenu(menu.hidden); });
+    document.addEventListener("click", function (e) { if (!menu.hidden && !menu.contains(e.target)) openMenu(false); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { openMenu(false); h.classList.remove("open"); } });
+    var burger = document.getElementById("shellBurger");
+    burger.addEventListener("click", function () {
+      var on = !h.classList.contains("open");
+      h.classList.toggle("open", on); burger.setAttribute("aria-expanded", String(on));
+    });
+    status(function (st) {
+      var b = document.getElementById("shellBadge"), n = (st.counts || {}).review || 0;
+      if (!b) return;
+      b.hidden = !n; b.textContent = n > 99 ? "99+" : String(n);
+      b.title = n + (n === 1 ? " photo or video" : " photos and videos") + " to review";
+    });
+  }
+
+  // ---- /api/status for the top bar and whoever listens (one poll for the page)
+  var statusFns = [], statusTimer = null, lastStatus = null;
+  function status(fn) {
+    statusFns.push(fn);
+    if (lastStatus) { try { fn(lastStatus); } catch (e) {} }
+    if (statusFns.length === 1) pollStatus();
+  }
+  function pollStatus() {
+    clearTimeout(statusTimer);
+    if (document.hidden) { statusTimer = setTimeout(pollStatus, 6000); return; }
+    fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (st) {
+      lastStatus = st;
+      statusFns.forEach(function (fn) { try { fn(st); } catch (e) {} });
+    }).catch(function () {}).then(function () { statusTimer = setTimeout(pollStatus, 6000); });
+  }
+
+  // ---- <p data-more="Label">: long help tucked behind a small button, shown as a popover
+  var openPop = null;
+  function closePop() { if (openPop) { openPop.btn.setAttribute("aria-expanded", "false"); openPop.box.hidden = true; openPop = null; } }
+  function helpers(root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll("[data-more]:not([data-mored])"), function (el, k) {
+      el.setAttribute("data-mored", "");
+      var id = el.id || ("more" + Math.random().toString(36).slice(2, 8));
+      el.id = id;
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.className = "ui-q"; btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", id);
+      btn.innerHTML = icon("help") + "<span>" + (el.getAttribute("data-more") || "More about this") + "</span>";
+      el.parentNode.insertBefore(btn, el);
+      el.classList.add("ui-pop"); el.hidden = true; el.setAttribute("role", "note");
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var was = openPop && openPop.box === el;
+        closePop();
+        if (was) return;
+        el.hidden = false; btn.setAttribute("aria-expanded", "true"); openPop = { btn: btn, box: el };
+      });
+    });
+  }
+  document.addEventListener("click", function (e) { if (openPop && !openPop.box.contains(e.target)) closePop(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && openPop) { var b = openPop.btn; closePop(); b.focus(); } });
+
+  window.UI = { icon: icon, decorate: decorate, toast: toast, busy: busy, api: api, activity: activity,
+                status: status, helpers: helpers };
+  shell();
   decorate();
+  helpers();
   activity();
   document.addEventListener("visibilitychange", function () { if (!document.hidden) activity(); });
 })();

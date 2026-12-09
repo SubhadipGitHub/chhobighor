@@ -38,9 +38,10 @@
 [hidden]{display:none!important}
 
 /* The laal paar: red, a row of gold dots, and the gold thread near its edge */
+/* fixed colours: the band is the same red everywhere, even where a page lightens --sindoor for dark backgrounds */
 .laalpaar{height:12px;flex:none;background:
-  radial-gradient(circle at 7px 4.5px,var(--marigold) 0 1.3px,transparent 1.7px) 0 0/14px 9px repeat-x,
-  linear-gradient(to bottom,var(--sindoor) 0 9px,var(--marigold) 9px 10.4px,var(--sindoor) 10.4px 12px)}
+  radial-gradient(circle at 7px 4.5px,#F2A93B 0 1.3px,transparent 1.7px) 0 0/14px 9px repeat-x,
+  linear-gradient(to bottom,#C4302B 0 9px,#F2A93B 9px 10.4px,#C4302B 10.4px 12px)}
 
 /* ---- guests' phone pages (body.g) ---- */
 body.g{margin:0;background:var(--shola);color:var(--text);font:16px/1.5 var(--body);-webkit-text-size-adjust:100%;

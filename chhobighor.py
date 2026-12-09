@@ -4149,6 +4149,16 @@ class Handler(BaseHTTPRequestHandler):
                 if m.group(1) not in store.thumbs:
                     return self.send_json(404, {"error": "No preview yet"})
                 return self.send_media(store.thumb_path(m.group(1)))
+            if path == "/api/status":
+                # The laptop's top bar and Review overview, every few seconds: counts only, no lists.
+                bk, imp, ips = self.app["backup"], self.app["importer"].snapshot(), local_ipv4s()
+                last = (bk.last or {}).get("finished_at", "")
+                return self.send_json(200, {
+                    "counts": store.counts(), "gallery": store.settings["guest_gallery"],
+                    "backup": {"pending": bk.pending(), "last": last, "running": bool(bk.snapshot().get("running"))},
+                    "find_me": bool(cfg.get("face_search")), "selfies_waiting": store.faceidx.stats()["waiting"],
+                    "watching": bool(imp.get("running") and imp.get("watch")), "camera": self.app["ftp"].snapshot()["running"],
+                    "address": "%s:%d" % (ips[0], self.app["port"]) if ips else "", "version": VERSION})
             if path == "/api/backup":
                 bk, chosen = self.app["backup"], cfg.get("backup_folder")
                 if parse_qs(url.query).get("state") == ["1"]:  # the activity pill: no drive scan

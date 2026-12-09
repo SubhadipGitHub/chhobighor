@@ -12,10 +12,6 @@
   *{box-sizing:border-box}
   html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 var(--font)}
   .serif{font-family:Georgia,"Times New Roman",serif}
-  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
-  .brand{display:flex;align-items:center;gap:10px}
-  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
-  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
   a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 var(--font);text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
   .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
   .btn.small{min-height:34px;padding:0 12px;font-size:13px;border-radius:10px}
@@ -93,21 +89,8 @@
   .gpv.dark b{background:#0B0E1F}
 </style>
 </head>
-<body>
-<header>
-  <div class="brand">
-    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
-    <b>chhobighor</b>
-  </div>
-  <nav aria-label="Laptop screens" id="nav">
-    <a class="btn" href="/review" data-icon="check">Review</a>
-    <a class="btn" href="/library" data-icon="grid">Library</a>
-    <a class="btn" href="/import" data-icon="upload">Import</a>
-    <a class="btn" href="/check" data-icon="wifi">Network check</a>
-    <a class="btn" href="/setup" aria-current="page" data-icon="settings">Settings</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
-  </nav>
-</header>
+<body data-page="setup">
+<header id="shell"></header>
 
 <main>
   <div>
@@ -166,7 +149,7 @@
         <option value="hi" lang="hi">हिन्दी (Hindi)</option>
       </select>
     </label>
-    <p class="help">The send page, the welcome page and the gallery open in this language. Each guest can still switch to English, বাংলা or हिन्दी at the top of the page, and their phone remembers it.</p>
+    <p class="help" data-more="How guests switch language">The send page, the welcome page and the gallery open in this language. Each guest can still switch to English, বাংলা or हिन्दी at the top of the page, and their phone remembers it.</p>
     <div><a class="btn small" href="/print" target="_blank" rel="noopener" data-icon="print">Print table cards</a></div>
     <p class="help" style="margin-top:6px"><b>Gallery look</b>: the page guests browse and save photos from. Choose its cover photo in the <b>Library</b>: open a photo and click <b>Set as gallery cover</b>.</p>
     <div class="frames" role="radiogroup" aria-label="Gallery look" id="themes">
@@ -216,7 +199,7 @@
       </div>
       <label class="tick"><input type="checkbox" id="music_shuffle">
         <span><b>Shuffle the songs</b><br><span class="help">Otherwise they play in name order (01 First dance.mp3, 02 …).</span></span></label>
-      <p class="help" style="margin-top:8px">Videos play their own sound: the music fades out and comes back after. For a video that should play silently under the music, open it in the <b>Library</b> and choose <b>On the wall: music keeps playing</b>.</p>
+      <p class="help" style="margin-top:8px" data-more="Video sound on the wall">Videos play their own sound: the music fades out and comes back after. For a video that should play silently under the music, open it in the <b>Library</b> and choose <b>On the wall: music keeps playing</b>.</p>
     </div>
   </section>
 
@@ -230,11 +213,11 @@
     <div class="row">
       <label class="f">Photos in the album (0 = no target) <input type="number" id="album_target" min="0" max="1000"></label>
     </div>
-    <p class="help">If your printed album has a set number of photos, the Library counts your ★ favourites against it: “36 / 40”.</p>
+    <p class="help" data-more="What the album target does">If your printed album has a set number of photos, the Library counts your ★ favourites against it: “36 / 40”.</p>
     <div class="info">
       <span>Port</span><span id="port"></span>
     </div>
-    <p class="help">The port is read when the app starts: change it in config.json, then restart.</p>
+    <p class="help" data-more="Changing the port">The port is read when the app starts: change it in config.json, then restart.</p>
   </section>
 
   <section class="card" aria-labelledby="h6">
@@ -245,13 +228,13 @@
       <button class="btn small" type="button" id="browseData" data-icon="folder">Browse…</button>
       <button class="btn small" type="button" id="useData">Use this folder</button></span>
     </label>
-    <p class="help" id="dataHelp">Created automatically if it doesn’t exist, together with its <code>library</code>, <code>_review</code> and <code>_rejected</code> folders. Switching takes effect at once. Photos already in the old folder stay there: copy them across first if you want them in the new one.</p>
+    <p class="help" id="dataHelp" data-more="About the data folder">Created automatically if it doesn’t exist, together with its <code>library</code>, <code>_review</code> and <code>_rejected</code> folders. Switching takes effect at once. Photos already in the old folder stay there: copy them across first if you want them in the new one.</p>
     <div class="row" id="dataSuggest"></div>
     <label class="f">Backup folder (optional)
       <span class="pw"><input type="text" id="backupFolder" spellcheck="false" autocomplete="off" placeholder="e.g. E:\Wedding backup">
       <button class="btn small" type="button" id="browseBackup" data-icon="folder">Browse…</button></span>
     </label>
-    <p class="help">Where <b>Back up</b> in the Library copies everything to; created automatically. Best on a USB stick or external drive, so the photos survive if this laptop doesn’t. Saved with <b>Save settings</b>.</p>
+    <p class="help" data-more="About backups">Where <b>Back up</b> in the Library copies everything to; created automatically. Best on a USB stick or external drive, so the photos survive if this laptop doesn’t. Saved with <b>Save settings</b>.</p>
     <p class="warn" id="backupWarn" hidden>That folder is on a drive inside this laptop: if the laptop is lost or broken, the backup goes with it.</p>
     <div class="row" id="backupSuggest"></div>
   </section>
@@ -277,7 +260,7 @@
           <select id="ftpDest"><option value="approved">Straight to the library and TV</option><option value="review">To Review first</option></select>
         </label>
       </div>
-      <p class="help">A photo the camera sends into a folder named after an event (“Haldi”) goes to that event; others go to the event chosen here. RAW files are left out, so set the camera to send JPEGs. If the camera can’t connect, allow ports <span id="ftpPorts">2121–2141</span> in Windows Firewall (see the README).</p>
+      <p class="help" data-more="Events, RAW files and the firewall">A photo the camera sends into a folder named after an event (“Haldi”) goes to that event; others go to the event chosen here. RAW files are left out, so set the camera to send JPEGs. If the camera can’t connect, allow ports <span id="ftpPorts">2121–2141</span> in Windows Firewall (see the README).</p>
     </div>
   </section>
 
@@ -290,7 +273,7 @@
       <label class="f">How close a face must be to the selfie
         <span class="pw"><input type="range" id="face_match" min="35" max="60" step="1"><output id="face_match_out" class="help"></output></span>
       </label>
-      <p class="help">Stricter finds fewer wrong people but can miss some photos; looser finds more. A guest can tap <b>Not me</b> on a wrong one, and in the Library any photo can be left out of Find me.</p>
+      <p class="help" data-more="Choosing how close">Stricter finds fewer wrong people but can miss some photos; looser finds more. A guest can tap <b>Not me</b> on a wrong one, and in the Library any photo can be left out of Find me.</p>
       <div><button class="btn small" type="button" id="faceForget">Delete all face data</button></div>
       <p class="help">After the wedding, delete everyone’s face data: guests’ selfie codes and the faces found in photos.</p>
     </div>

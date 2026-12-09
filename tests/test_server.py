@@ -2216,6 +2216,24 @@ class ServerTest(unittest.TestCase):
             app.Handler.is_laptop = REAL_IS_LAPTOP
             shutil.rmtree(os.path.join(self.store.root, "albums", "Riya _ Arun highlights"), ignore_errors=True)
 
+    def test_status_for_the_top_bar(self):
+        sha = self.upload(name="status.jpg")
+        st, body = self.req("GET", "/api/status")
+        self.assertEqual(st, 200)
+        self.assertGreaterEqual(body["counts"]["review"], 1)
+        self.assertEqual(sorted(body), ["address", "backup", "camera", "counts", "find_me", "gallery",
+                                        "selfies_waiting", "version", "watching"])
+        self.assertEqual(sorted(body["backup"]), ["last", "pending", "running"])
+        self.assertGreaterEqual(body["backup"]["pending"], 1)
+        self.assertEqual((body["gallery"], body["find_me"], body["camera"], body["version"]), ("off", False, False, app.VERSION))
+        for page in ("/review", "/library", "/import", "/setup", "/check", "/album", "/reel"):
+            html = self.req("GET", page)[1]
+            self.assertIn(b'<header id="shell"></header>', html, page)  # the shared top bar (ui.js)
+            self.assertIn(b'data-page="', html, page)
+        self.move([sha], "rejected")
+        self.as_guest()
+        self.assertEqual(self.req("GET", "/api/status")[0], 404)
+
     def test_pick_folder_uses_the_laptops_picker(self):
         real = self.app["pick_folder"]
         try:
