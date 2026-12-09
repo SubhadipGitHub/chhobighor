@@ -67,6 +67,14 @@ The first time a phone opens the page it gets a short **welcome tour**: the coup
 
 After that every guest page has the couple's names at the top with a **help** button (?) and the guest's **profile** (their initial), and four tabs at the bottom: **Send**, **My photos**, **Find me** (when it's on) and **Gallery** (when it's open). The profile holds the guest's name (sent with every photo, so they never type it again), their language, their Find me selfies (set up, update or forget), and the tour again. The name and language stay on that phone; nothing about it is online.
 
+## The laptop screens
+
+Every laptop screen has the same bar at the top: **Review** (with a gold count of what's waiting), **Library**, **Import**, **Network** and **Settings**, a **More** menu for Album pages, Highlight reel, the join screen and table cards, and **Open TV wall**. On a small window it folds into a menu button.
+
+**Review** opens with an at-a-glance row: whether everything is backed up (red after an hour without a backup), whether the guest gallery is open, the Find me selfie queue, the address phones open, and the watch folder or camera receiver when they run. Each tile takes you to where it's handled. Colours mean the same everywhere: gold is waiting, green is on the big screen or done, red needs you, grey is not shown.
+
+Longer explanations in Settings and Import are behind small **?** buttons, so the screens show what you need first.
+
 ## On the day
 
 1. Start the app (below). The **Review** screen opens in the laptop's browser.

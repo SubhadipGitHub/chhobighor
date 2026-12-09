@@ -1,5 +1,69 @@
-/* Chhobighor laptop UI kit: icons, toasts, spinners, skeletons, the activity pill.
-   Shared by the laptop pages (review, library, import, setup, check). Offline: no fonts or CDNs. */
+@import url(/brand.css);
+/* Chhobighor laptop UI kit: the top bar, help buttons, icons, toasts, spinners, skeletons,
+   the activity pill. Shared by the laptop screens; the brand (colours, laal-paar, title
+   fonts) comes from brand.css. Offline: the fonts are vendored. */
+
+/* Titles in the brand's display face (pages mark them .serif) */
+.serif{font-family:var(--display)!important;font-weight:400!important;letter-spacing:.006em}
+h1.serif{font-size:36px!important;line-height:1.1!important}
+
+/* ---- the top bar (UI.shell) */
+.ui-shell{position:sticky;top:0;z-index:40;display:block;padding:0;background:rgba(18,23,48,.95);border-bottom:1px solid rgba(247,241,230,.08);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.ui-bar{display:flex;align-items:center;gap:12px;max-width:1600px;margin:0 auto;padding:8px 20px;min-height:62px}
+.ui-brand{display:flex;align-items:center;gap:10px;flex:none;color:#F7F1E6;text-decoration:none}
+.ui-mark{width:36px;height:36px;flex:none}
+.ui-word{display:flex;flex-direction:column;line-height:1}
+.ui-word b{font:400 23px/1 var(--display);letter-spacing:.01em}
+.ui-word small{font:15px/1.15 "Galada",var(--body);color:var(--marigold)}
+#nav{display:flex;align-items:center;gap:2px;margin-left:14px;flex:1;min-width:0}
+.ui-tab{position:relative;min-height:44px;padding:0 13px;border:0;border-radius:12px;background:transparent;color:#B9BCD6;font:600 14px/1 var(--body);
+  text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
+.ui-tab:hover{background:rgba(247,241,230,.06);color:#F7F1E6}
+.ui-tab[aria-current=page]{background:#242C52;color:#F7F1E6}
+.ui-tab[aria-current=page]::after{content:"";position:absolute;left:12px;right:12px;bottom:5px;height:2px;border-radius:2px;background:var(--sindoor)}
+.ui-badge{min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:var(--marigold);color:var(--kajal);font:800 12px/20px var(--body);text-align:center;animation:ui-fade .25s ease-out both}
+.ui-more{position:relative}
+.ui-menu{position:absolute;top:calc(100% + 6px);left:0;min-width:250px;padding:6px;border-radius:14px;background:#1B2242;border:1px solid rgba(247,241,230,.12);
+  box-shadow:0 18px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:2px;z-index:50;animation:ui-up .18s ease-out both}
+.ui-item{min-height:42px;padding:0 12px;border-radius:10px;display:flex;align-items:center;gap:10px;color:#E9E2D4;text-decoration:none;font:600 14px var(--body)}
+.ui-item:hover,.ui-item[aria-current=page]{background:#242C52;color:#fff}
+.ui-wall{flex:none;margin-left:auto;min-height:44px;padding:0 16px;border-radius:12px;background:var(--marigold);color:var(--kajal);font:700 14px/1 var(--body);
+  text-decoration:none;display:inline-flex;align-items:center;gap:8px;box-shadow:0 6px 18px rgba(242,169,59,.22)}
+.ui-menubtn{display:none;width:44px;height:44px;border-radius:12px;border:1px solid rgba(247,241,230,.2);background:transparent;color:#F7F1E6;align-items:center;justify-content:center;cursor:pointer}
+.ui-shell a:focus-visible,.ui-shell button:focus-visible{outline:2px dashed var(--marigold);outline-offset:2px}
+@media (max-width:1100px){
+  .ui-tab span{display:none}
+  .ui-tab{padding:0 12px}
+  .ui-tab[aria-current=page] span{display:inline}
+}
+@media (max-width:760px){
+  .ui-bar{gap:8px;padding:8px 12px;position:relative}
+  .ui-word small{display:none}
+  .ui-menubtn{display:inline-flex}
+  .ui-wall{margin-left:auto}
+  .ui-wall span{display:none}
+  #nav{display:none;position:absolute;left:0;right:0;top:100%;margin:0;padding:8px 12px 14px;flex-direction:column;align-items:stretch;gap:2px;
+    background:#121730;border-bottom:1px solid rgba(247,241,230,.1);box-shadow:0 18px 30px rgba(0,0,0,.4)}
+  .ui-shell.open #nav{display:flex}
+  .ui-shell.open .ui-tab span{display:inline}
+  .ui-menu{position:static;min-width:0;box-shadow:none;border:0;background:transparent;padding:0 0 0 14px}
+}
+
+/* ---- help tucked behind a button: <p data-more="Label"> (UI.helpers) */
+.ui-q{display:inline-flex;align-items:center;gap:6px;min-height:32px;width:max-content;max-width:100%;padding:0 11px;border-radius:999px;border:1px solid rgba(247,241,230,.18);
+  background:transparent;color:#B9BCD6;font:600 13px var(--body);cursor:pointer;align-self:flex-start}
+.ui-q:hover{color:#F7F1E6;border-color:rgba(247,241,230,.35)}
+.ui-q[aria-expanded=true]{color:var(--marigold);border-color:rgba(242,169,59,.5)}
+.ui-q:focus-visible{outline:2px dashed var(--marigold);outline-offset:2px}
+.ui-pop{margin:6px 0 0!important;padding:12px 14px!important;border-radius:12px;background:#242C52;border:1px solid rgba(242,169,59,.35);color:#E9E2D4!important;
+  font-size:14px!important;line-height:1.55;max-width:680px;animation:ui-up .18s ease-out both}
+
+/* anchors land below the sticky top bar */
+[id]{scroll-margin-top:84px}
+
+/* ---- status colours, the same meaning everywhere */
+.st-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--st,#8A8FA8);flex:none}
 
 .ui-ico{width:1.15em;height:1.15em;flex:none;display:inline-block;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .ui-ico.fill{fill:currentColor;stroke:none}
@@ -47,7 +111,8 @@
 @keyframes ui-fade{from{opacity:0}to{opacity:1}}
 @keyframes ui-shimmer{to{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce){
-  .ui-toast,.ui-toast.out,.ui-activity,.ui-in{animation:none}
+  .ui-toast,.ui-toast.out,.ui-activity,.ui-in,.ui-menu,.ui-pop,.ui-badge{animation:none}
+  .ui-tab{transition:none}
   .sk::after{animation:none}
   .ui-spin{animation-duration:2s}
 }

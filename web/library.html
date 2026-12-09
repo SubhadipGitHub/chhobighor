@@ -12,10 +12,6 @@
   *{box-sizing:border-box}
   html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .serif{font-family:Georgia,"Times New Roman",serif}
-  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
-  .brand{display:flex;align-items:center;gap:10px}
-  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
-  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
   a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
   .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
   .btn.small{min-height:34px;padding:0 12px;font-size:13px;border-radius:10px}
@@ -117,22 +113,8 @@
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
 </head>
-<body>
-<header>
-  <div class="brand">
-    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
-    <b>chhobighor</b>
-  </div>
-  <nav aria-label="Laptop screens">
-    <a class="btn" href="/review" data-icon="check">Review</a>
-    <a class="btn" href="/library" aria-current="page" data-icon="grid">Library</a>
-    <a class="btn" href="/import" data-icon="upload">Import</a>
-    <a class="btn" href="/check" data-icon="wifi">Network check</a>
-    <a class="btn" href="/setup" data-icon="settings">Settings</a>
-    <a class="btn" href="/share" target="_blank" rel="noopener" data-icon="qr">Join screen</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
-  </nav>
-</header>
+<body data-page="library">
+<header id="shell"></header>
 
 <main>
   <div>
@@ -162,7 +144,7 @@
     <button class="btn small" type="button" id="actClear" data-icon="x">Clear</button>
   </div>
 
-  <section class="gcard" aria-labelledby="gTitle">
+  <section class="gcard" id="gallery" aria-labelledby="gTitle">
     <div class="gtext">
       <b class="t" id="gTitle">Guest gallery</b>
       <p id="gHelp">Let guests on the wedding Wi-Fi browse and save approved photos on their phones. Notes to the couple and phone details are never shown.</p>

@@ -12,10 +12,6 @@
   *{box-sizing:border-box}
   html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .serif{font-family:Georgia,"Times New Roman",serif}
-  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
-  .brand{display:flex;align-items:center;gap:10px}
-  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
-  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
   a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
   .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
   .btn.ok{background:var(--ok);color:var(--ink);border-color:var(--ok);font-weight:700}
@@ -26,6 +22,18 @@
   main{max-width:1400px;margin:0 auto;padding:20px 20px 64px;display:flex;flex-direction:column;gap:16px}
   h1{margin:0;font-size:32px;font-weight:600;line-height:1.15}
   .sub{margin:4px 0 0;color:var(--muted)}
+  /* At a glance: what needs attention, each tile linking to where it's handled */
+  .ov{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+  .ov a{display:flex;gap:12px;align-items:center;min-height:66px;padding:10px 14px;border-radius:14px;background:var(--card);
+    border:1px solid rgba(247,241,230,.06);border-left:4px solid var(--st,#8A8FA8);color:var(--shell);text-decoration:none;
+    transition:transform .15s,background .15s;animation:ui-fade .3s ease-out both}
+  .ov a:hover{background:#222A4F;transform:translateY(-1px)}
+  .ov a:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  .ov .ui-ico{width:26px;height:26px;color:var(--st,#B9BCD6)}
+  .ov b{display:block;font-size:15px;line-height:1.25}
+  .ov small{display:block;color:var(--muted);font-size:12.5px;line-height:1.3;margin-top:2px}
+  .ov .mono{font-family:var(--mono);font-size:14px}
+  @media (prefers-reduced-motion:reduce){.ov a{animation:none;transition:none}}
   .banner{padding:12px 16px;border-radius:14px;background:#3A2A14;border:1px solid rgba(242,169,59,.5);color:#FFE3B5;font-size:14px}
   .banner a{color:var(--marigold);font-weight:700}
   .tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid rgba(247,241,230,.08)}
@@ -33,6 +41,12 @@
   .tab[aria-selected=true]{color:var(--shell);border-bottom-color:var(--marigold)}
   .tab .n{display:inline-block;min-width:24px;padding:2px 7px;margin-left:6px;border-radius:999px;background:var(--dusk);font-size:12px;color:var(--soft)}
   .tab[aria-selected=true] .n{background:var(--marigold);color:var(--ink)}
+  /* the same status colours as everywhere: waiting gold, on the wall green, rejected ash */
+  .tab[data-status=review] .n{background:#F2A93B;color:#121730}
+  .tab[data-status=approved] .n{background:#7FD69B;color:#121730}
+  .tab[data-status=rejected] .n{background:#4A5072;color:#E9E2D4}
+  .tab[data-status=approved][aria-selected=true]{border-bottom-color:#7FD69B}
+  .tab[data-status=rejected][aria-selected=true]{border-bottom-color:#8A8FA8}
   .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
   .chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(247,241,230,.2);background:transparent;color:var(--soft);font:600 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
@@ -92,30 +106,16 @@
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
 </head>
-<body>
-<header>
-  <div class="brand">
-    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
-    <b>chhobighor</b>
-  </div>
-  <nav aria-label="Laptop screens">
-    <a class="btn" href="/review" aria-current="page" data-icon="check">Review</a>
-    <a class="btn" href="/library" data-icon="grid">Library</a>
-    <a class="btn" href="/import" data-icon="upload">Import</a>
-    <a class="btn" href="/check" data-icon="wifi">Network check</a>
-    <a class="btn" href="/setup" data-icon="settings">Settings</a>
-    <a class="btn" href="/share" target="_blank" rel="noopener" data-icon="qr">Join screen</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
-  </nav>
-</header>
+<body data-page="review">
+<header id="shell"></header>
 
 <main>
   <div>
     <h1 class="serif">Review</h1>
     <p class="sub">Nothing reaches the TV until you approve it. Approved photos are filed by event in the library folder.</p>
   </div>
+  <div class="ov" id="overview" aria-label="At a glance"></div>
 
-  <div class="banner" id="bkBanner" role="status" hidden><span id="bkText"></span> <a href="/library#backup">Back up to a USB drive</a>.</div>
   <div class="banner" id="aoBanner" role="status" hidden>Auto-open is still set up on this laptop, but its hotspot is off. When the wedding is over, <a href="/check">turn auto-open off in Network check</a> (Windows asks for permission).</div>
 
   <div class="tabs" role="tablist" aria-label="Status">
@@ -167,6 +167,40 @@
     rejected: [["review", "Back to review", "", "↩", "u"], ["approved", "Approve", "ok", "✓", "a"]]
   };
   var DONE = { approved: "on the wall", rejected: "rejected", review: "back in review" };
+  // ---- at a glance (from /api/status, which ui.js polls for the top bar too)
+  function ago(iso) {
+    var m = Math.round((Date.now() - new Date(iso)) / 60000);
+    return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago";
+  }
+  var ovSig = "";
+  UI.status(function (st) {
+    var b = st.backup || {}, mins = b.last ? (Date.now() - new Date(b.last)) / 60000 : 1e9, tiles = [];
+    tiles.push({ href: "/library#backup", icon: "usb", tone: b.running ? "#7FA8FF" : !b.pending ? "#7FD69B" : mins > 60 ? "#E8604A" : "#F2A93B",
+      title: b.running ? "Backing up…" : b.pending ? b.pending + (b.pending === 1 ? " item" : " items") + " not backed up" : "Everything is backed up",
+      sub: b.last ? "Last backup " + ago(b.last) : "No backup yet: plug in a USB drive" });
+    tiles.push({ href: "/library#gallery", icon: "eye", tone: st.gallery === "off" ? "#8A8FA8" : "#7FD69B",
+      title: "Guest gallery: " + ({ off: "off", favourites: "★ favourites", all: "all approved" }[st.gallery] || "off"),
+      sub: st.gallery === "off" ? "Guests can't browse photos yet" : "Guests can browse and save photos" });
+    if (st.find_me) tiles.push({ href: "/setup#hFind", icon: "face", tone: st.selfies_waiting ? "#F2A93B" : "#7FD69B",
+      title: st.selfies_waiting ? st.selfies_waiting + (st.selfies_waiting === 1 ? " selfie" : " selfies") + " waiting" : "Find me is on",
+      sub: st.selfies_waiting ? "Read while this page stays open" : "Guests find the photos they're in" });
+    tiles.push({ href: "/check", icon: "wifi", tone: st.address ? "#7FA8FF" : "#E8604A", mono: !!st.address,
+      title: st.address || "No network found", sub: st.address ? "Phones open this · Network check" : "Turn on the hotspot, then check here" });
+    if (st.watching) tiles.push({ href: "/import", icon: "folder", tone: "#7FD69B", title: "Watching a folder", sub: "New photos are copied in as they arrive" });
+    if (st.camera) tiles.push({ href: "/setup", icon: "camera", tone: "#7FD69B", title: "Camera receiver on", sub: "Photos arrive over Wi-Fi (FTP)" });
+    var sig = JSON.stringify(tiles);
+    if (sig === ovSig) return;
+    ovSig = sig;
+    var box = document.getElementById("overview"); box.innerHTML = "";
+    tiles.forEach(function (tl) {
+      var a = document.createElement("a"); a.href = tl.href; a.style.setProperty("--st", tl.tone);
+      a.innerHTML = UI.icon(tl.icon);
+      var txt = document.createElement("span"), b1 = document.createElement("b"), s1 = document.createElement("small");
+      b1.textContent = tl.title; if (tl.mono) b1.className = "mono"; s1.textContent = tl.sub;
+      txt.appendChild(b1); txt.appendChild(s1); a.appendChild(txt); box.appendChild(a);
+    });
+  });
+
   var state = { status: "review", items: [], shown: [], picked: {}, event: "", guest: "", tiles: {}, open: -1, undo: null, busy: false, etag: null,
                 view: "", groups: [], groupOf: {}, heads: {} };
 
@@ -547,21 +581,9 @@
     }).catch(function () {});
   }
 
-  // Photos that exist only on this laptop: remind once there's been no backup for an hour.
-  function backupReminder() {
-    fetch("/api/backup", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-      var last = j.last, mins = last ? (Date.now() - new Date(last.finished_at)) / 60000 : Infinity;
-      var show = j.pending > 0 && mins >= 60 && !(j.state && j.state.running);
-      $("bkBanner").hidden = !show;
-      if (show) $("bkText").textContent = (last ? j.pending + " new since the last backup " + Math.round(mins / 60) + " h ago are"
-        : j.pending + (j.pending === 1 ? " photo or video is" : " photos and videos are")) + " only on this laptop.";
-    }).catch(function () {});
-  }
-
-  load(); autoOpenReminder(); backupReminder();
+  load(); autoOpenReminder();  // the backup reminder is the overview's backup tile (red after an hour)
   setInterval(function () { if (!state.busy && !document.hidden) load(); }, 3000);
   setInterval(autoOpenReminder, 60000);
-  setInterval(backupReminder, 60000);
 })();
 </script>
 <script src="/thumbs.js"></script>

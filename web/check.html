@@ -12,11 +12,6 @@
   *{box-sizing:border-box}
   html,body{margin:0;background:var(--ink);color:var(--shell);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .serif{font-family:Georgia,"Times New Roman",serif}
-  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 20px;border-bottom:1px solid rgba(247,241,230,.08)}
-  .brand{display:flex;align-items:center;gap:10px}
-  .brand b{font-family:Georgia,serif;font-size:22px;font-weight:600}
-  .ver{font-size:13px;color:var(--muted)}
-  header .right{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
   a.btn,button.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(247,241,230,.25);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
   .btn.primary{background:var(--marigold);color:var(--ink);border-color:var(--marigold);font-weight:700}
   .btn:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
@@ -50,27 +45,15 @@
   td.good{color:var(--ok);font-weight:700}
   td.slow{color:#F29486;font-weight:700}
   .empty{padding:28px;text-align:center;color:var(--muted);border:2px dashed rgba(242,169,59,.4);border-radius:16px}
+  .checkbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+  .ver{color:var(--muted);font-size:13px;margin-right:auto}
 </style>
 </head>
-<body>
-<header>
-  <div class="brand">
-    <svg width="32" height="32" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="6" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="6" stroke-linecap="round"/></svg>
-    <b>chhobighor</b><span class="ver" id="ver"></span>
-  </div>
-  <div class="right">
-    <a class="btn" href="/review" data-icon="check">Review</a>
-    <a class="btn" href="/library" data-icon="grid">Library</a>
-    <a class="btn" href="/import" data-icon="upload">Import</a>
-    <button class="btn" type="button" id="openFolder" data-icon="folder">Open review folder</button>
-    <a class="btn" href="/setup" data-icon="settings">Settings</a>
-    <a class="btn" href="/share" target="_blank" rel="noopener" data-icon="qr">Join screen</a>
-    <a class="btn" href="/print" target="_blank" rel="noopener" data-icon="print">Print cards</a>
-    <a class="btn primary" href="/wall" target="_blank" rel="noopener" data-icon="tv">Open TV wall</a>
-  </div>
-</header>
+<body data-page="check">
+<header id="shell"></header>
 
 <main>
+  <div class="checkbar"><span class="ver" id="ver"></span><button class="btn" type="button" id="openFolder" data-icon="folder">Open review folder</button><a class="btn" href="/print" target="_blank" rel="noopener" data-icon="print">Print table cards</a></div>
   <div>
     <h1 class="serif">Phone test</h1>
     <p class="sub">Can guests’ phones reach this laptop and send photos fast, with no internet? Work down the cards before the event.</p>
