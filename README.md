@@ -149,7 +149,7 @@ How it works, and what is kept:
 
 ## After the event: the Library
 
-**Library** (from the top bar) shows everything approved, grouped into **moments**: photos from the same event taken within `moment_gap_minutes` (default 45) of each other. Switch to **Guests** to see who sent what.
+**Library** (from the top bar) shows everything approved, grouped into **moments**: photos from the same event taken within `moment_gap_minutes` (default 45) of each other. Switch to **Guests** to see who sent what, or to **People** to see who is in them (below).
 
 It stays quick with thousands of photos: the page gets only the layout first, and loads photos a screenful at a time as you scroll (grey placeholders shimmer until they arrive). Filters (★, events, with counts) are applied by the app, and **Select all** or **Select moment** selects without loading anything.
 
@@ -157,6 +157,7 @@ It stays quick with thousands of photos: the page gets only the layout first, an
 - **Picking for a printed album?** In Settings → **Limits and library**, set **Photos in the album** (say 40). The ★ Favourites button then counts your picks against it, for example **36 / 40**. The line under the title says how many are left, or how many too many; the count turns green when it's exact and amber when you're over. 0 turns this off.
 - **Fix the event:** a guest picked the wrong one? Select the photos and use **Move to event…**. The files are refiled into that event's folder.
 - **Export an album:** select photos (or **Select moment**), then **Export album…**. The originals stay put. Copies go to `ChhobighorData\albums\<name>\`, numbered in the order they were taken, with an `index.html` that opens them as a gallery in any browser. Copy that folder to a USB stick or share it as it is.
+- **People: who is in each photo.** Switch on **Sort the Library by who’s in each photo** in Settings (card 10). The laptop reads the faces in photos, as for Find me, and puts the same face across photos together. **People** in the Library then shows **Who’s this?**: each face seen in two or more photos, cut from the photos, with **In 3 photos** and a name box. Name it once (“Ma”) and every photo with that face is filed under the name, including photos that come in later. A face it thinks is someone already named asks **Is this Ma?**; **Hide** puts away faces not worth naming (a waiter, a face on a poster). Each person gets a group of photos, by the most photos or **A–Z**, with **Rename** (to another person's name, and the two become one) and **Remove name**. A photo with two people is in both groups. In the large view, **In this photo** shows each face: click an unnamed one to name it, or a name to say it isn't them in this photo. With Find me on, guests who took selfies appear too, under the name they send photos with. All of it stays on the laptop; **Delete all face data** removes the names too.
 - **One album per guest:** tick **One folder per guest** in the export dialog. Each guest's photos go in their own folder (`albums\<name>\Riya\`, `…\Arun Dada\`), each with its own gallery page, and the album's `index.html` lists the guests. Then send each guest their folder after the wedding, for example on WhatsApp. Names are matched ignoring capitals and spaces, so "Riya" and "riya " are one guest; photos sent without a name go in **No name**.
 
 ## Back up to USB
@@ -326,7 +327,7 @@ web/device.js        this phone's own random id (for My photos)
 web/import.html      import photos and videos from the laptop (laptop only)
 web/welcome.html     the page phones open by themselves when they join (auto-open)
 web/thumbs.js        makes small previews in the laptop's browser
-web/faces.js         reads faces for Find me in the laptop's browser (only while Find me is on)
+web/faces.js         reads faces for Find me and People in the laptop's browser (only while one is on)
 web/ui.js, ui.css    shared laptop-screen kit: icons, messages, loading spinners, the background-work pill
 web/wall.html        the TV slideshow (laptop only)
 web/share.html       the join screen with the two QR codes (laptop only)

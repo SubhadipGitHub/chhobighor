@@ -110,6 +110,29 @@
   .chip.star .n.over{opacity:1;color:#FFD7A0}
   .chip.star[aria-pressed=true] .n.done,.chip.star[aria-pressed=true] .n.over{color:var(--ink)}
   #lbAudio[aria-pressed=true]{border-color:var(--marigold);color:var(--marigold)}
+  /* People: faces are cut from the photo's preview on a canvas */
+  .face{width:56px;height:56px;border-radius:50%;background:var(--ink);flex:none;display:block}
+  .people{display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:16px;background:var(--card);border:1px solid rgba(242,169,59,.25)}
+  .phead{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .people .t{font:600 20px/1.2 Georgia,serif}
+  .pinfo{margin:0;color:var(--muted);font-size:14px;flex-basis:100%}
+  .pstrip{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+  .pcard{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:var(--dusk)}
+  .pcard .fx{display:flex;gap:6px;align-items:center}
+  .pcard .n{font-size:13px;color:var(--muted)}
+  .pcard form{display:flex;gap:6px;align-items:center}
+  .pcard input{flex:1;min-width:0;height:38px;padding:0 10px;border-radius:10px;border:1px solid rgba(247,241,230,.25);background:var(--ink);color:var(--shell);font:15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .pcard .guess{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px}
+  .pfoot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;color:var(--muted);font-size:13px}
+  .pnone{color:var(--muted);font-size:14px;margin:0}
+  h2.person{align-items:center}
+  h2.person .face{width:44px;height:44px}
+  h2.person .pbtns{margin-left:auto;display:flex;gap:6px}
+  .lbfaces{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--muted);font-size:13px}
+  .fchip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:4px 14px 4px 4px;border-radius:999px;border:1px solid rgba(247,241,230,.22);background:transparent;color:var(--shell);font:600 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+  .fchip .face{width:36px;height:36px}
+  .fchip.unknown{border-style:dashed;color:var(--marigold)}
+  .fchip:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
 </head>
@@ -126,6 +149,7 @@
     <div class="seg" role="group" aria-label="Group by">
       <button type="button" data-view="moments" aria-pressed="true">Moments</button>
       <button type="button" data-view="guests" aria-pressed="false">Guests</button>
+      <button type="button" data-view="people" aria-pressed="false" hidden title="Photos sorted by who’s in them (Settings, card 10)">People</button>
       <button type="button" data-view="loved" aria-pressed="false" hidden title="Photos guests gave a heart in the gallery, most first">♥ Most loved</button>
     </div>
     <button type="button" class="chip star" id="favOnly" aria-pressed="false">★ Favourites</button>
@@ -185,6 +209,21 @@
     <button class="btn small" type="button" id="openLibrary" data-icon="folder">Open library folder</button>
   </div>
 
+  <section class="people" id="people" hidden aria-labelledby="pTitle">
+    <div class="phead">
+      <b class="t" id="pTitle">Who’s this?</b>
+      <span class="spacer"></span>
+      <div class="seg" role="group" aria-label="Order of people" id="pSort">
+        <button type="button" data-sort="count" aria-pressed="true">Most photos</button>
+        <button type="button" data-sort="name" aria-pressed="false">A–Z</button>
+      </div>
+      <p class="pinfo" id="pInfo"></p>
+    </div>
+    <div class="pstrip" id="pStrip"></div>
+    <div class="pfoot" id="pFoot"></div>
+  </section>
+  <datalist id="pNames"></datalist>
+
   <div id="content"><div class="ui-loading"><span class="ui-spin big" aria-hidden="true"></span> Loading the library…</div></div>
   <div class="empty" id="empty" hidden></div>
   <div class="keys">Keys in the large view: <kbd>S</kbd> star · <kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>Esc</kbd> close</div>
@@ -202,6 +241,7 @@
     <button class="nav next" type="button" id="lbNext" aria-label="Next">›</button>
   </div>
   <div class="lb-bot">
+    <div class="lbfaces" id="lbFaces" hidden></div>
     <div class="note" id="lbNote"></div>
     <button class="btn" type="button" id="lbAudio" hidden></button>
     <button class="btn" type="button" id="lbCover" hidden></button>
@@ -237,7 +277,7 @@
   var CHUNK = 60;
   var state = { view: "moments", fav: false, event: null, etag: null, query: "", data: null, layout: "",
                 cache: {}, sigs: {}, order: [], picked: {}, open: -1, tileEls: {}, tileSig: {},
-                settings: {}, albums: [], events: [] };
+                settings: {}, albums: [], events: [], sort: "count" };
 
   function fmtDay(iso) {
     var d = new Date(iso); if (isNaN(d)) return "";
@@ -266,7 +306,8 @@
   // ---- layout
   function query() {
     return "/api/library/sections?view=" + state.view + (state.fav ? "&fav=1" : "") +
-      (state.event !== null ? "&event=" + encodeURIComponent(state.event) : "");
+      (state.event !== null ? "&event=" + encodeURIComponent(state.event) : "") +
+      (state.view === "people" && state.sort === "name" ? "&sort=name" : "");
   }
   var failed = false;
   function load(force) {
@@ -318,14 +359,18 @@
 
   // Same layout: rebuild only the tiles whose records changed (a star, a new preview).
   function patch(stale) {
-    var openId = state.open >= 0 ? $("lb").dataset.id : "";
-    var shown = stale.filter(function (id) { var el = state.tileEls[id]; return (el && el.isConnected) || id === openId; });
-    if (!shown.length) return;
-    fetchDetails(shown).then(function () {
-      shown.forEach(function (id) {
-        var old = state.tileEls[id], it = state.cache[id];
+    var openId = state.open >= 0 ? $("lb").dataset.id : "", want = {};
+    stale.forEach(function (id) { want[id] = 1; });
+    var keys = Object.keys(state.tileEls).filter(function (k) {
+      var id = k.split("@")[0], el = state.tileEls[k]; return want[id] && el && el.isConnected;
+    });
+    var ids = stale.filter(function (id) { return id === openId || keys.some(function (k) { return k.split("@")[0] === id; }); });
+    if (!ids.length) return;
+    fetchDetails(ids).then(function () {
+      keys.forEach(function (k) {
+        var old = state.tileEls[k], at = k.split("@"), it = state.cache[at[0]];
         if (!it || !old || !old.parentNode) return;
-        var fresh = cachedTile(it);
+        var fresh = cachedTile(it, at.length > 1 ? +at[1] : undefined);
         if (fresh !== old) old.parentNode.replaceChild(fresh, old);
       });
       if (state.open >= 0) openAt(state.open, true);
@@ -333,9 +378,11 @@
   }
 
   function sigOf(it) { return [it.favourite, it.thumb, it.guest, it.event, it.taken_at, it.kind, it.audio, it.likes].join("|"); }
-  function cachedTile(it) {
-    var s = sigOf(it), el = state.tileEls[it.id];
-    if (!el || state.tileSig[it.id] !== s) { el = tile(it); state.tileEls[it.id] = el; state.tileSig[it.id] = s; }
+  // In People a photo with two people shows twice, so its tiles are kept per place.
+  function tileKey(id, pos) { return pos === undefined ? id : id + "@" + pos; }
+  function cachedTile(it, pos) {
+    var s = sigOf(it), key = tileKey(it.id, pos), el = state.tileEls[key];
+    if (!el || state.tileSig[key] !== s) { el = tile(it, pos); state.tileEls[key] = el; state.tileSig[key] = s; }
     el.classList.toggle("picked", !!state.picked[it.id]);
     return el;
   }
@@ -382,13 +429,15 @@
 
   function render() {
     if (observer) observer.disconnect();
-    var j = state.data, content = $("content");
+    var j = state.data, content = $("content"), keyed = state.view === "people", base = 0;
     content.innerHTML = "";
     j.groups.forEach(function (g) {
       var sec = document.createElement("section"); sec.className = "group";
       var title = g.kind === "event" ? (g.title || "Unsorted") : (g.title || "No name");
-      sec.appendChild(heading(title, g.kind === "event" ? plural(g.count, "item") + " · " + plural(g.sections.length, "moment") : plural(g.count, "item")));
+      if (g.kind === "person") sec.appendChild(personHeading(g));
+      else sec.appendChild(heading(title, g.kind === "event" ? plural(g.count, "item") + " · " + plural(g.sections.length, "moment") : plural(g.count, "item")));
       g.sections.forEach(function (s) {
+        var at = keyed ? base : undefined; base += s.ids.length;
         if (g.kind === "event") {
           var box = document.createElement("div"); box.className = "moment";
           var head = document.createElement("div"); head.className = "mhead";
@@ -399,9 +448,9 @@
           var all = document.createElement("button"); all.type = "button"; all.className = "btn small"; all.textContent = "Select moment";
           all.addEventListener("click", function () { s.ids.forEach(function (id) { state.picked[id] = 1; }); refreshPicks(); });
           head.appendChild(t); head.appendChild(line); head.appendChild(all);
-          box.appendChild(head); box.appendChild(grid(s.ids));
+          box.appendChild(head); box.appendChild(grid(s.ids, at));
           sec.appendChild(box);
-        } else sec.appendChild(grid(s.ids));
+        } else sec.appendChild(grid(s.ids, at));
       });
       content.appendChild(sec);
     });
@@ -409,9 +458,11 @@
     empty.hidden = j.shown > 0;
     empty.textContent = !j.total ? "Nothing approved yet. Approve photos on the Review screen, or import them, and they appear here."
       : state.view === "loved" ? "No hearts yet. Once the guest gallery is open, guests can tap ♥ on the photos they love."
+      : state.view === "people" ? (j.people_on ? "No one named yet. Name the faces under “Who’s this?” and their photos gather here, one group per person."
+        : "Switch on People in Settings (card 10) to sort the photos by who’s in them.")
       : state.fav ? "No favourites here yet. Hover a photo and tap ★, or press S in the large view." : "Nothing matches this filter.";
     // drop tiles of items that are gone
-    var keep = {}; state.order.forEach(function (id) { keep[id] = 1; });
+    var keep = {}; state.order.forEach(function (id, k) { keep[tileKey(id, keyed ? k : undefined)] = 1; });
     Object.keys(state.tileEls).forEach(function (id) { if (!keep[id]) { delete state.tileEls[id]; delete state.tileSig[id]; } });
   }
 
@@ -423,15 +474,16 @@
 
   // Chunks already in the cache render at once; the rest get placeholders and
   // load when they come within ~900 px of the screen.
-  function grid(ids) {
+  function grid(ids, base) {
     var g = document.createElement("div"); g.className = "grid";
+    var posAt = function (k) { return base === undefined ? undefined : base + k; };
     for (var i = 0; i < ids.length; i += CHUNK) {
-      var part = ids.slice(i, i + CHUNK);
+      var part = ids.slice(i, i + CHUNK), from = i;
       if (part.every(function (id) { return state.cache[id]; })) {
-        part.forEach(function (id) { g.appendChild(cachedTile(state.cache[id])); });
+        part.forEach(function (id, k) { g.appendChild(cachedTile(state.cache[id], posAt(from + k))); });
         continue;
       }
-      var chunk = { ids: part, els: [] };
+      var chunk = { ids: part, els: [], pos: part.map(function (_id, k) { return posAt(from + k); }) };
       part.forEach(function (id) {
         var sk = document.createElement("div"); sk.className = "tile sk-tile"; sk.setAttribute("aria-hidden", "true");
         chunk.els.push(sk); g.appendChild(sk);
@@ -447,14 +499,15 @@
       chunk.els.forEach(function (sk, k) {
         var it = state.cache[chunk.ids[k]];
         if (!it || !sk.parentNode) return;
-        var el = cachedTile(it);
+        var el = cachedTile(it, chunk.pos[k]);
         el.classList.add("ui-in");
         sk.parentNode.replaceChild(el, sk);
       });
     });
   }
 
-  function tile(it) {
+  function tile(it, pos) {
+    var at = function () { return pos !== undefined ? pos : state.order.indexOf(it.id); };
     var t = document.createElement("div"); t.className = "tile" + (state.picked[it.id] ? " picked" : ""); t.tabIndex = 0; t.dataset.id = it.id;
     t.setAttribute("role", "button");
     t.setAttribute("aria-label", (it.kind === "video" ? "Video" : "Photo") + (it.guest ? " from " + it.guest : "") + ", " + fmtTime(it.taken_at));
@@ -496,20 +549,22 @@
     cap.appendChild(b); cap.appendChild(document.createTextNode(" · " + fmtTime(it.taken_at)));
     t.appendChild(th); t.appendChild(cap);
     tick.addEventListener("click", function (e) { e.stopPropagation(); pick(it.id); });
-    t.addEventListener("click", function (e) { if (e.shiftKey || e.ctrlKey || e.metaKey) pick(it.id); else openAt(state.order.indexOf(it.id)); });
-    t.addEventListener("keydown", function (e) { if (e.key === "Enter") openAt(state.order.indexOf(it.id)); else if (e.key === " ") { e.preventDefault(); pick(it.id); } });
+    t.addEventListener("click", function (e) { if (e.shiftKey || e.ctrlKey || e.metaKey) pick(it.id); else openAt(at()); });
+    t.addEventListener("keydown", function (e) { if (e.key === "Enter") openAt(at()); else if (e.key === " ") { e.preventDefault(); pick(it.id); } });
     return t;
   }
 
   function summary() {
     document.querySelector('.bar .seg [data-view="loved"]').hidden = !state.data.loved && state.view !== "loved";
+    document.querySelector('.bar .seg [data-view="people"]').hidden = !state.data.people_on && state.view !== "people";
     var j = state.data, fav = j.favourites || 0, goal = j.album_target || 0;
     // The album pick target from Settings: ★ favourites counted against it.
     var album = !goal ? "" : fav === goal ? " · album picks complete (" + goal + ")"
       : fav < goal ? " · album: " + fav + " of " + goal + " picked, " + (goal - fav) + " to go"
       : " · album: " + fav + " picked for " + goal + " places, " + (fav - goal) + " too many";
     $("sub").textContent = plural(j.total, "item") + " approved · " + plural(fav, "favourite") + album +
-      (j.shown !== j.total ? " · showing " + j.shown : "") + ". Grouped into moments by when they were taken.";
+      (j.shown !== j.total ? " · showing " + j.shown : "") + ". " + ({ guests: "Grouped by who sent them.", loved: "Most loved by guests first.",
+        people: "Grouped by who’s in them." }[state.view] || "Grouped into moments by when they were taken.");
     var chip = $("favOnly"), sig = fav + "/" + goal;
     if (chip.dataset.sig !== sig) {
       chip.dataset.sig = sig;
@@ -543,7 +598,8 @@
     bar();
   }
   function bar() {
-    var n = Object.keys(state.picked).length, shown = state.order.length;
+    var n = Object.keys(state.picked).length, seen = {}, shown = 0;
+    state.order.forEach(function (id) { if (!seen[id]) { seen[id] = 1; shown++; } });
     $("selCount").textContent = n ? n + " selected" : "Select all";
     $("all").checked = n > 0 && n >= shown; $("all").indeterminate = n > 0 && n < shown;
     $("actions").classList.toggle("show", n > 0);
@@ -630,9 +686,172 @@
       if (state.view === b.dataset.view) return;
       state.view = b.dataset.view;
       document.querySelectorAll(".bar .seg button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      reload(); loadPeople(true);
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("#pSort button"), function (b) {
+    b.addEventListener("click", function () {
+      if (state.sort === b.dataset.sort) return;
+      state.sort = b.dataset.sort;
+      document.querySelectorAll("#pSort button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
       reload();
     });
   });
+
+  // ---- People: faces grouped as they are read; the couple names a group once
+  var imgs = {};
+  function picture(id, thumb) {  // the preview (else the original), loaded once for every face cut from it
+    if (!imgs[id]) imgs[id] = new Promise(function (resolve, reject) {
+      var im = new Image(), tried = !thumb;
+      im.onload = function () { resolve(im); };
+      im.onerror = function () { if (tried) reject(); else { tried = true; im.src = "/media/" + id; } };
+      im.src = (thumb ? "/thumb/" : "/media/") + id;
+    });
+    return imgs[id];
+  }
+  function faceEl(f, size) {
+    var c = document.createElement("canvas"), px = Math.round(size * Math.min(2, window.devicePixelRatio || 1));
+    c.className = "face"; c.width = c.height = px; c.setAttribute("aria-hidden", "true");
+    if (!f) return c;
+    picture(f.id, f.thumb).then(function (im) {
+      var W = im.naturalWidth, H = im.naturalHeight, b = f.b;
+      var side = Math.min(Math.max(b[2] * W, b[3] * H) * 1.6, W, H);  // the face with a little room around it
+      var cx = (b[0] + b[2] / 2) * W, cy = (b[1] + b[3] / 2) * H;
+      var sx = Math.max(0, Math.min(W - side, cx - side / 2)), sy = Math.max(0, Math.min(H - side, cy - side / 2));
+      c.getContext("2d").drawImage(im, sx, sy, side, side, 0, 0, px, px);
+    }).catch(function () {});
+    return c;
+  }
+  function people(n) { return n === 1 ? "1 person" : n + " people"; }
+  function personHeading(g) {
+    var h = heading(g.title, plural(g.count, "photo") + (g.source === "findme" ? " · found with their Find me selfie" : ""));
+    h.classList.add("person");
+    h.insertBefore(faceEl(g.face, 44), h.firstChild);
+    if (g.source === "named") {
+      var bs = document.createElement("span"); bs.className = "pbtns";
+      var rn = document.createElement("button"); rn.type = "button"; rn.className = "btn small"; rn.textContent = "Rename";
+      rn.addEventListener("click", function () {
+        var name = (window.prompt("A new name for " + g.title + "?\n(The name of someone else joins the two.)", g.title) || "").trim();
+        if (name && name !== g.title) UI.busy(rn, post("/api/people", { action: "rename", id: g.key, name: name })).then(peopleChanged).catch(function () {});
+      });
+      var rm = document.createElement("button"); rm.type = "button"; rm.className = "btn small"; rm.textContent = "Remove name";
+      rm.addEventListener("click", function () {
+        if (!window.confirm("Remove the name " + g.title + "?\n\nThe photos stay; the faces go back to “Who’s this?”.")) return;
+        UI.busy(rm, post("/api/people", { action: "remove", id: g.key })).then(peopleChanged).catch(function () {});
+      });
+      bs.appendChild(rn); bs.appendChild(rm); h.appendChild(bs);
+    }
+    return h;
+  }
+  function peopleChanged() { loadPeople(true); load(false); if (state.open >= 0) showFaces(state.cache[state.order[state.open]], true); }
+  function nameGroup(group, name, photo, btn) {
+    name = (name || "").trim();
+    if (!name) return Promise.resolve();
+    return UI.busy(btn, post("/api/people", { action: "name", group: group, name: name, photo: photo })).then(function () {
+      UI.toast("Tagged: " + name); peopleChanged();
+    }).catch(function () {});
+  }
+
+  var ppl = { etag: null, data: null };
+  function loadPeople(force) {
+    if (state.view !== "people") { $("people").hidden = true; return Promise.resolve(); }
+    return fetch("/api/people", { cache: "no-cache" }).then(function (r) {
+      var tag = r.headers.get("ETag");
+      if (!force && tag && tag === ppl.etag) return null;
+      ppl.etag = tag; return r.json();
+    }).then(function (j) { if (j) { ppl.data = j; renderPeople(); } }).catch(function () {});
+  }
+  function renderPeople() {
+    var box = $("people"), j = ppl.data;
+    box.hidden = state.view !== "people" || !j || !j.on;
+    if (box.hidden) return;
+    var strip = $("pStrip"), typing = strip.contains(document.activeElement) && document.activeElement.value;
+    if (typing) return;  // the next poll draws it; never wipe a name being typed
+    var dl = $("pNames"); dl.innerHTML = "";
+    j.people.forEach(function (p) { var o = document.createElement("option"); o.value = p.name; dl.appendChild(o); });
+    var sig = JSON.stringify([j.unnamed, j.unnamed_total, j.hidden, j.people.length, j.read]);
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    $("pInfo").textContent = (j.people.length ? people(j.people.length) + " named. " : "") +
+      "Name a face once and every photo with that person is sorted under the name, including ones read later. Faces are read on this laptop while Review or Library is open.";
+    strip.innerHTML = "";
+    if (!j.unnamed.length) {
+      var none = document.createElement("p"); none.className = "pnone";
+      none.textContent = !j.read ? "No faces read yet. Keep this page open: faces are read a photo at a time." :
+        j.people.length ? "Everyone seen in two or more photos has a name." : "No face is in two photos yet.";
+      strip.appendChild(none);
+    }
+    j.unnamed.forEach(function (u) { strip.appendChild(unnamedCard(u)); });
+    var foot = $("pFoot"); foot.innerHTML = "";
+    if (j.unnamed_total > j.unnamed.length) {
+      var more = document.createElement("span");
+      more.textContent = (j.unnamed_total - j.unnamed.length) + " more faces to name: they show here as you name these.";
+      foot.appendChild(more);
+    }
+    if (j.hidden) {
+      var hb = document.createElement("button"); hb.type = "button"; hb.className = "btn small";
+      hb.textContent = "Show " + plural(j.hidden, "hidden face") + " again";
+      hb.addEventListener("click", function () { UI.busy(hb, post("/api/people", { action: "unhide" })).then(peopleChanged).catch(function () {}); });
+      foot.appendChild(hb);
+    }
+  }
+  function unnamedCard(u) {
+    var c = document.createElement("div"); c.className = "pcard";
+    var fx = document.createElement("div"); fx.className = "fx";
+    u.faces.forEach(function (f) { if (f) fx.appendChild(faceEl(f, 56)); });
+    var n = document.createElement("span"); n.className = "n"; n.textContent = "In " + plural(u.count, "photo");
+    fx.appendChild(n); c.appendChild(fx);
+    if (u.guess) {
+      var g = document.createElement("div"); g.className = "guess";
+      var q = document.createElement("span"); q.appendChild(document.createTextNode("Is this "));
+      var b = document.createElement("b"); b.textContent = u.guess.name; q.appendChild(b); q.appendChild(document.createTextNode("?"));
+      var yes = document.createElement("button"); yes.type = "button"; yes.className = "btn small primary"; yes.textContent = "Yes";
+      yes.addEventListener("click", function () { nameGroup(u.id, u.guess.name, null, yes); });
+      g.appendChild(q); g.appendChild(yes); c.appendChild(g);
+    }
+    var form = document.createElement("form");
+    var input = document.createElement("input"); input.type = "text"; input.maxLength = 40; input.setAttribute("list", "pNames");
+    input.placeholder = "Name"; input.setAttribute("aria-label", "Who is this? (in " + plural(u.count, "photo") + ")");
+    var save = document.createElement("button"); save.type = "submit"; save.className = "btn small primary"; save.textContent = "Save";
+    var hide = document.createElement("button"); hide.type = "button"; hide.className = "btn small"; hide.textContent = "Hide";
+    hide.title = "Not someone to name (a waiter, a face on a poster): hide these faces";
+    form.addEventListener("submit", function (e) { e.preventDefault(); nameGroup(u.id, input.value, null, save); });
+    hide.addEventListener("click", function () { UI.busy(hide, post("/api/people", { action: "hide", group: u.id })).then(peopleChanged).catch(function () {}); });
+    form.appendChild(input); form.appendChild(save); form.appendChild(hide); c.appendChild(form);
+    return c;
+  }
+
+  // The large view: who's in this photo. Click a face to name it, or a name if it's wrong.
+  var faceAsk = 0;
+  function showFaces(it, refresh) {
+    var box = $("lbFaces");
+    if (!it || !(state.data || {}).people_on || it.kind === "video") { box.hidden = true; box.dataset.id = ""; return; }
+    if (box.dataset.id === it.id && !refresh) return;
+    box.dataset.id = it.id;
+    var n = ++faceAsk;
+    UI.api("/api/people/photo?id=" + it.id, undefined, { quiet: true }).then(function (j) {
+      if (n !== faceAsk) return;
+      box.innerHTML = ""; box.hidden = !j.faces.length;
+      var lbl = document.createElement("span"); lbl.textContent = "In this photo:"; box.appendChild(lbl);
+      j.faces.forEach(function (f) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "fchip" + (f.person ? "" : " unknown");
+        b.appendChild(faceEl({ id: it.id, b: f.b, thumb: f.thumb }, 36));
+        b.appendChild(document.createTextNode(f.person ? f.person.name : "Who’s this?"));
+        b.title = f.person ? "Not " + f.person.name + "? Click to take this photo out of their photos." : "Name this face: every photo with them is tagged";
+        b.addEventListener("click", function () {
+          if (f.person) {
+            if (!window.confirm("Isn’t this " + f.person.name + "?\n\nThis photo is taken out of " + f.person.name + "’s photos" +
+                (f.person.source === "findme" ? " (and out of their Find me results)." : "."))) return;
+            UI.busy(b, post("/api/people", { action: "notin", id: f.person.id, photo: it.id })).then(peopleChanged).catch(function () {});
+          } else {
+            var name = window.prompt("Who is this?\n(Every photo with this face is tagged with the name.)", "");
+            if (name) nameGroup(f.group, name, it.id, b);
+          }
+        });
+        box.appendChild(b);
+      });
+    }).catch(function () {});
+  }
   $("favOnly").addEventListener("click", function () {
     state.fav = !state.fav; $("favOnly").setAttribute("aria-pressed", String(state.fav)); reload();
   });
@@ -683,6 +902,7 @@
     cv.setAttribute("aria-pressed", String(isCover));
     cv.classList.toggle("primary", isCover);
     cv.title = isCover ? "Click to remove it as the cover" : "The picture at the top of the guests’ gallery";
+    showFaces(it);
     var fm = $("lbFind");
     fm.hidden = it.kind === "video" || !(state.data || {}).find_me;
     fm.textContent = it.nofind ? "Left out of Find me" : "In Find me";
@@ -700,7 +920,7 @@
     }
   }
   function closeLb() {
-    clearStage(); $("lb").classList.remove("show"); $("lb").dataset.id = "";
+    clearStage(); $("lb").classList.remove("show"); $("lb").dataset.id = ""; $("lbFaces").dataset.id = ""; faceAsk++;
     var id = state.order[state.open]; state.open = -1;
     var t = id && document.querySelector('.tile[data-id="' + id + '"]'); if (t) t.focus();
   }
@@ -883,7 +1103,7 @@
   $("bStop").addEventListener("click", function () { post("/api/backup/stop", {}).then(backup, function () {}); });
 
   load(true); net(); backup();
-  setInterval(function () { if (!document.hidden && !$("exportDlg").open) load(false); }, 5000);
+  setInterval(function () { if (!document.hidden && !$("exportDlg").open) { load(false); loadPeople(false); } }, 5000);
   setInterval(net, 30000);
 })();
 </script>
