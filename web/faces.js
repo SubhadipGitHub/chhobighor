@@ -17,6 +17,13 @@
  */
 (function () {
   "use strict";
+  // Leaving the page cancels image loads, and Safari reports those as errors. Never
+  // report a failure then: a good photo would stay "can't be read" until a restart (and a
+  // guest's selfie would be judged "no face"). Its lease runs out and it is tried again.
+  var leaving = false;
+  window.addEventListener("pagehide", function () { leaving = true; });
+  window.addEventListener("beforeunload", function () { leaving = true; });
+  window.addEventListener("pageshow", function () { leaving = false; });  // back from the browser's cache
   var EDGE = 1280;        // long edge photos are read at
   var MIN_FACE = 40;      // px at that size
   var MIN_SCORE = 0.6;    // detector confidence
@@ -97,7 +104,7 @@
         }) });
       });
     }, function (e) {
-      if (e.message === "decode") return post("/api/faces/" + it.id, { failed: true });  // e.g. HEIC on Windows
+      if (e.message === "decode" && !leaving) return post("/api/faces/" + it.id, { failed: true });  // e.g. HEIC on Windows
       // a timeout: the lease runs out and the photo is tried again later
     });
   }
@@ -113,7 +120,7 @@
           second: found.length > 1 ? found[1].detection.box.area / found[0].detection.box.area : 0 });
       });
     }, function (e) {
-      if (e.message === "decode") return post("/api/selfie/" + it.selfie, { failed: true });
+      if (e.message === "decode" && !leaving) return post("/api/selfie/" + it.selfie, { failed: true });
     });
   }
 

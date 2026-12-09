@@ -22,6 +22,13 @@
   var EDGE = 480;        // short edge in px; enough for phone grids at 3x density
   var QUALITY = 0.8;
   var TIMEOUT = 20000;
+  // Leaving the page cancels image loads, and Safari reports those as errors. Never
+  // report a failure then: a good photo would stay "can't be read" until a restart (and a
+  // guest's selfie would be judged "no face"). Its lease runs out and it is tried again.
+  var leaving = false;
+  window.addEventListener("pagehide", function () { leaving = true; });
+  window.addEventListener("beforeunload", function () { leaving = true; });
+  window.addEventListener("pageshow", function () { leaving = false; });  // back from the browser's cache
   var busy = false;
   var WORK = 512;        // photos are measured at this long edge, whatever their source
 
@@ -161,9 +168,10 @@
       return fetch("/api/quality/" + it.id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     }
     return withTimeout(p, function () { img.onload = img.onerror = null; img.removeAttribute("src"); })
-      .then(post, function (e) { if (!slow(e)) return post({ failed: true }); });
+      .then(post, function (e) { if (!slow(e) && !leaving) return post({ failed: true }); });
   }
   function fail(id) {
+    if (leaving) return Promise.resolve();
     return fetch("/api/thumbs/" + id + "/failed", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   }
 
