@@ -33,6 +33,8 @@ Samaro is a cloud service for photographers: it runs from the QR at the door to 
 
 Merge 0.11 (#13), run the real-device rehearsal (see README, "Before the wedding"), fix what it finds, and bump `VERSION` to 1.0.0.
 
+**Done differently:** `VERSION` became 1.0.0 on 2026-12-09, at the couple's request, once every roadmap item below was built and the guest pages passed on emulated iPhones and Android phones. The rehearsal on real devices is still to do.
+
 ## 1.1: quick wins
 
 1. **Guest page language** (M) — **done** (`feat/guest-language`)

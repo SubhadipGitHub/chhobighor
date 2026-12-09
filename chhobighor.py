@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "0.11.0"
+VERSION = "1.0.0"
 
 # Where bundled files (web/) live, and where the user's files (config, data) live.
 if getattr(sys, "frozen", False):  # PyInstaller one-file build
@@ -1890,6 +1890,19 @@ FTP_PASSWORD_RE = re.compile(r"^[\x21-\x7e]{6,32}$")
 def new_ftp_password():
     """Easy to type on a camera's on-screen keyboard: no look-alike letters."""
     return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
+
+
+class _HttpServer(ThreadingHTTPServer):
+    """The web server. Phones drop connections all the time (Wi-Fi lost, screen
+    locked, tab closed); Python prints a full traceback for each, which in the
+    laptop's console window looks like the app crashing. Those are left out: any
+    other error is still printed."""
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
 
 
 class _FtpServer(socketserver.ThreadingTCPServer):
@@ -5126,8 +5139,7 @@ def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=
     last_err = None
     for p in range(port, port + 6):
         try:
-            srv = ThreadingHTTPServer(("0.0.0.0", p), Handler)
-            srv.daemon_threads = True
+            srv = _HttpServer(("0.0.0.0", p), Handler)
             app["port"] = p
             break
         except OSError as err:
@@ -5136,8 +5148,7 @@ def start_server(cfg, port, folder, verbose=False, config_path=None, extra_port=
         raise SystemExit("No free port from %d to %d (%s)" % (port, port + 5, last_err))
     if extra_port and extra_port != app["port"]:
         try:
-            side = ThreadingHTTPServer(("0.0.0.0", extra_port), Handler)
-            side.daemon_threads = True
+            side = _HttpServer(("0.0.0.0", extra_port), Handler)
             threading.Thread(target=side.serve_forever, daemon=True).start()
             app["port80"], app["extra_server"] = "ok", side
         except OSError as err:
