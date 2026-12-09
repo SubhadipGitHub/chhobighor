@@ -23,7 +23,7 @@ python chhobighor.py                       # start; opens http://localhost:8080/
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
 python -m unittest discover -s tests -v    # all tests (122, about 30 s; PageScriptTest needs Node.js, else skipped)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
-build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
+build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (about 17 MB, 36 s; tested 2026-12-09, see Tests)
 ```
 
 `start_windows.bat` and `start_mac.command` are double-click launchers for non-technical users. There is no linter config, no package manager and no build step for the web pages. Git remote: private GitHub repo `SubhadipGitHub/chhobighor`, branch `main`. `.gitignore` excludes `ChhobighorData/`, test data, `config.json` and build output.
@@ -294,6 +294,16 @@ The tests start a real server on port 18765 or higher with a temp data folder an
 Module-level builders `jpeg_with_exif()` and `mp4_with_creation()` make tiny media with known capture times. `chunk()`/`upload()` accept `event=` and `modified=`, and `post()` sends JSON.
 
 Update those tests if that copy changes. Helpers: `upload()` returns an item's sha, and `move()` posts to `/api/items/move`. New server behaviour should come with a test in the same style.
+
+**The Windows exe** was built with `build_windows.bat` (PyInstaller 6.22, Python 3.12) and tested on 2026-12-09, copied alone into an empty folder:
+- first run: `/` goes to `/setup`, and `ChhobighorData` and `config.json` are made beside the exe, even when it is started from another folder;
+- Setup saved through the page; then the route smoke test and the emulated-phone flows pass against it;
+- the face model and fonts are served from inside the exe;
+- with the Library open in Edge, its previews, face reading and selfie queue all work;
+- in its own console window it prints the banner, and Ctrl+C exits 0 having saved `.index.json`;
+- `--hosts` without admin fails politely and leaves the hosts file untouched.
+
+Not tried: the UAC prompt (auto-open), port 80, and SmartScreen on a laptop that downloads the exe. A one-file exe unpacks itself first, so it starts in about 4 s. Its output reaches a redirected file only when it exits (block-buffered): to read the banner in a test, read the console window itself (`AttachConsole` + `ReadConsoleOutputCharacterW`).
 
 **Guest pages on emulated phones.** Playwright for Python is on the dev machine (not a dependency of the app); `python -m playwright install webkit` once. Drive `p.webkit` with `p.devices["iPhone 15"]` / `["iPhone SE"]` (WebKit is iPhone Safari's engine) and `p.chromium.launch(channel="msedge")` with `["Pixel 7"]` / `["Galaxy S9+"]` (Android Chrome's), against a server reached on the LAN address so it counts as a phone. Emulation sets the screen, pixel ratio, touch and user agent; unlike plain headless Edge it goes below 496 px. It is not a real phone: camera, file pickers, downloads, captive-portal windows and iOS Safari quirks still need real devices. Check 320 px wide (iPhone SE, Galaxy S9+) in Bengali too: the longest text and the smallest screen.
 

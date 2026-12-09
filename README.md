@@ -346,7 +346,14 @@ start_mac.command    double-click launcher (Mac)
 build_windows.bat    optional: makes a single Chhobighor.exe with PyInstaller
 ```
 
-`build_windows.bat` needs internet once, to install PyInstaller, on the machine you build on. Try it once before the wedding week.
+`build_windows.bat` needs internet once, to install PyInstaller, on the machine you build on. It makes `dist\Chhobighor.exe` (about 17 MB, with the face model and fonts inside) and copies your `config.json` next to it.
+
+**Using the exe on the wedding laptop** (no Python needed there):
+- Copy `Chhobighor.exe` and `config.json` into a folder of their own, for example `D:\Chhobighor\`. Copy them with a USB stick: a file downloaded from the internet makes Windows ask "Windows protected your PC" first (choose **More info → Run anyway**).
+- Double-click `Chhobighor.exe`. A black window opens with the addresses, then the Review screen opens in the browser (each start takes about 4 seconds while the exe unpacks itself). Photos go into `ChhobighorData` in the same folder.
+- Without `config.json`, it opens the setup screen and makes one.
+- The first time, Windows Firewall asks about **Chhobighor.exe** (even if it asked about Python before): tick **both Private and Public**.
+- To stop it, press **Ctrl+C** in the black window, or close the window.
 
 ## Before the wedding
 
@@ -356,6 +363,6 @@ This is version 1.0.0. The guest pages have been tried on emulated iPhones and A
 - Approve photos and watch the wall for a while in each frame style.
 - Open the gallery on a phone and save a photo.
 - Export an album.
-- Build the `.exe` once.
+- If you'll use the `.exe`, run it once on the wedding laptop, and let it through the firewall.
 
 What comes after 1.0 is in [docs/ROADMAP.md](docs/ROADMAP.md).
