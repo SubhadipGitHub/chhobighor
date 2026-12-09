@@ -2,7 +2,7 @@
  * tour and the help sheet, shared by the guests' phone pages (send, My photos,
  * gallery). Load after i18n.js and device.js; style is in brand.css (body.g).
  *
- * A page calls GUI.start("send" | "mine" | "gallery", function (info) {...}): the
+ * A page calls GUI.start("send" | "mine" | "find" | "gallery", function (info) {...}): the
  * shell fetches /api/info once, sets the couple's default language, draws itself,
  * hands the page the info, and shows the tour on a phone's first visit.
  *
@@ -57,7 +57,6 @@
     $("gHelp").hidden = !$("help");
     $("gHelp").addEventListener("click", openHelp);
     $("gMe").addEventListener("click", openProfile);
-    window.addEventListener("hashchange", paintNav);
   }
   function paintTop() {
     $("gCouple").textContent = info.couple || "Chhobighor";
@@ -69,9 +68,9 @@
   }
   function paintNav() {
     var tabs = [["send", "/", "send", "tab_send"], ["mine", "/mine", "photos", "tab_mine"]];
-    if (info.find_me) tabs.push(["find", "/mine#find", "find", "tab_find"]);
+    if (info.find_me) tabs.push(["find", "/find", "find", "tab_find"]);
     if (info.gallery) tabs.push(["gallery", "/gallery", "gallery", "tab_gallery"]);
-    var here = page === "mine" && location.hash === "#find" && info.find_me ? "find" : page;
+    var here = page;
     $("gNav").innerHTML = tabs.map(function (tb) {
       return '<a href="' + tb[1] + '"' + (tb[0] === here ? ' aria-current="page"' : "") + ">" + icon(tb[2]) + "<span>" + esc(t(tb[3])) + "</span></a>";
     }).join("");
@@ -143,7 +142,7 @@
       if (!box) return;
       var st = f.state || "none", text = st === "ready" ? I18N.n("p_find_ready", f.selfies || 0)
         : st === "waiting" ? t("p_find_wait") : st === "retry" ? t("p_find_retry") : t("p_find_none");
-      box.innerHTML = '<span>' + esc(text) + '</span><a class="g-btn ' + (st === "none" ? "primary" : "ghost") + '" href="/mine#find">' +
+      box.innerHTML = '<span>' + esc(text) + '</span><a class="g-btn ' + (st === "none" ? "primary" : "ghost") + '" href="/find">' +
         esc(t(st === "none" ? "p_find_setup" : "p_find_update")) + "</a>" +
         (f.selfies ? '<button class="g-btn link" type="button" id="gForget">' + esc(t("p_forget")) + "</button>" : "");
       box.querySelector("a").addEventListener("click", function () { if (profile) profile.close(); });
@@ -195,7 +194,7 @@
       if (s === "find") {
         foot.innerHTML = dots + '<button class="g-btn primary" type="button" id="gOnbGo">' + esc(t("onb_find_now")) + "</button>" +
           '<button class="g-btn ghost" type="button" id="gOnbLater">' + esc(t("onb_later")) + "</button>";
-        $("gOnbGo").addEventListener("click", function () { done("/mine#find"); });
+        $("gOnbGo").addEventListener("click", function () { done("/find"); });
         $("gOnbLater").addEventListener("click", function () { done(); });
       } else {
         foot.innerHTML = dots + '<button class="g-btn primary" type="button" id="gOnbNext">' + esc(t(last ? "onb_start" : "onb_next")) + "</button>" +

@@ -297,12 +297,12 @@ STATUSES = ("review", "approved", "rejected")
 
 # Pages a guest's phone may load. Anything else is laptop-only.
 GUEST_FILES = {"/": "guest.html", "/send": "guest.html", "/gallery": "gallery.html", "/welcome": "welcome.html",
-               "/mine": "mine.html"}
+               "/mine": "mine.html", "/find": "mine.html"}
 LAPTOP_FILES = {"/": "review.html", "/review": "review.html", "/check": "check.html",
                 "/share": "share.html", "/wall": "wall.html", "/library": "library.html",
                 "/gallery": "gallery.html", "/thumbs.js": "thumbs.js", "/faces.js": "faces.js",
                 "/album": "album.html", "/layout.js": "layout.js", "/reel": "reel.html", "/setup": "setup.html",
-                "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/mine": "mine.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
+                "/import": "import.html", "/welcome": "welcome.html", "/print": "print.html", "/mine": "mine.html", "/find": "mine.html", "/ui.js": "ui.js", "/ui.css": "ui.css"}
 VENDOR_FILES = {"/vendor/qrcode.js": "vendor/qrcode.js", "/i18n.js": "i18n.js", "/device.js": "device.js", "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.svg",
                 "/brand.css": "brand.css", "/guest-ui.js": "guest-ui.js"}
 # The brand's title fonts (web/vendor/fonts, OFL), for phones and the laptop. Cached: they never change.

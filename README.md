@@ -133,7 +133,7 @@ netsh advfirewall firewall add rule name="Chhobighor camera" dir=in action=allow
 
 ## Find me: guests find the photos they're in
 
-With **Find me** switched on (Settings, card 10), a guest opens **My photos** (or **Find photos you're in** on the send page), ticks the consent box and is guided through **three quick selfies: straight, a little to the left, a little to the right**. Each step shows a small drawing of the pose and four tips (face the light, just you, phone at arm's length at eye level, no sunglasses or mask). Faces turned away in the wedding photos are found far more often with the side selfies.
+With **Find me** switched on (Settings, card 10), a guest opens the **Find me** tab, ticks the consent box and is guided through **three quick selfies: straight, a little to the left, a little to the right**. Each step shows a small drawing of the pose and four tips (face the light, just you, phone at arm's length at eye level, no sunglasses or mask). Faces turned away in the wedding photos are found far more often with the side selfies.
 - **Checked on the phone first.** A selfie that is too dark, blurry or very small gets a "take it again" (or "use it anyway"). The check is a little arithmetic on a 256-pixel copy, so the page stays light.
 - **Checked by the laptop.** Each angle then shows ✓ Good, or why it couldn't be used, with **Retake**: no face found; face too small (hold the phone closer); someone else is in it; or it doesn't look like your other selfies (a friend took that one). Only the straight-on selfie is required.
 - **A queue, not a crowd.** Selfies go one at a time from each phone and wait in a queue on the laptop, oldest first; the phone shows how many are ahead. If the queue is full, the phone waits and tries again by itself.
@@ -320,7 +320,8 @@ web/library.html     library: moments, guests, favourites, album export, gallery
 web/gallery.html     the guests' gallery (phones, when opened)
 web/setup.html       first-run setup and Settings (laptop only)
 web/i18n.js          the guest pages' English, Bengali and Hindi text
-web/mine.html        My photos: what this phone sent, and whether it's on the screen
+web/mine.html        My photos (/mine): what this phone sent, and whether it's on the screen;
+                     Find me (/find): the selfies and the photos the guest is in
 web/device.js        this phone's own random id (for My photos)
 web/import.html      import photos and videos from the laptop (laptop only)
 web/welcome.html     the page phones open by themselves when they join (auto-open)
