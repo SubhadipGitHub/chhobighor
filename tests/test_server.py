@@ -935,7 +935,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((st, hdrs["content-type"]), (200, "text/javascript; charset=utf-8"))
         self.assertIn("বাংলা".encode("utf-8"), js)
         self.assertIn("हिन्दी".encode("utf-8"), js)
-        for page in ("/", "/gallery", "/welcome", "/mine"):
+        for page in ("/", "/gallery", "/welcome", "/mine", "/find"):  # /find: Find me, its own tab
             st, body = self.req("GET", page)
             self.assertEqual(st, 200, page)
             self.assertIn(b'<script src="/i18n.js"></script>', body, page)

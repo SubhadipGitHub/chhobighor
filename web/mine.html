@@ -73,12 +73,16 @@
 <body>
 
 <main>
-  <div>
+  <!-- One page, two tabs: /mine is what this phone sent; /find is Find me. -->
+  <div id="mineHead">
     <h1 class="g-h1" data-i18n="mine_title">My photos</h1>
     <p class="g-lead" data-i18n="mine_lead">What you sent from this phone, and whether it’s on the big screen.</p>
   </div>
+  <div id="findHead" hidden>
+    <h1 class="g-h1" id="findTitle" data-i18n="find_title">Find photos you’re in</h1>
+  </div>
+  <p class="g-lead" id="findOff" hidden></p>
   <section class="find" id="find" hidden aria-labelledby="findTitle">
-    <h2 class="serif" id="findTitle" data-i18n="find_title">Find photos you’re in</h2>
     <div id="findStart" style="display:flex;flex-direction:column;gap:12px">
       <p data-i18n="find_lead3">Take three quick selfies (straight, then a little to each side) and the couple’s laptop finds the wedding photos you’re in.</p>
       <label class="consent"><input type="checkbox" id="findOk"><span data-i18n="find_consent2">I agree: my selfies are read on the couple’s laptop and deleted straight away. Only a code describing my face stays on that laptop, until I tap “Forget my face” or the couple deletes it after the wedding. Nothing goes on the internet.</span></label>
@@ -112,11 +116,13 @@
       <button class="btn link" type="button" id="findForget" data-i18n="find_forget">Forget my face</button>
     </div>
   </section>
+  <div id="sent" style="display:flex;flex-direction:column;gap:14px">
   <div class="sum" id="sum" aria-live="polite"></div>
   <p class="note" id="hiddenNote" hidden data-i18n="mine_hidden_note">The couple keeps every photo, but not all of them go on the screen.</p>
   <div class="grid" id="grid"></div>
   <div class="empty" id="empty" hidden><b data-i18n="mine_empty_title">Nothing from this phone yet</b><span data-i18n="mine_empty_text">Photos you send from this phone show up here, with whether they’re on the big screen.</span><br><a href="/" data-i18n="send_photos">Send photos</a></div>
   <p class="private" data-i18n="mine_private">Only this phone can see this list.</p>
+  </div>
 </main>
 
 <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Photo">
@@ -138,8 +144,14 @@
   var t = I18N.t;
   var state = { items: [], counts: null, couple: "", sig: "", find: null, tag: "" };
 
+  // /find shows only Find me; /mine only what this phone sent (old /mine#find links move over).
+  var MODE = location.pathname.replace(/\/+$/, "") === "/find" ? "find" : "mine";
+  if (MODE === "mine" && location.hash === "#find") location.replace("/find");
+  $("mineHead").hidden = $("sent").hidden = MODE === "find";
+  $("findHead").hidden = MODE !== "find";
+
   function paint() {
-    document.title = t("mine_title") + " · " + (state.couple || "Chhobighor");
+    document.title = t(MODE === "find" ? "find_title" : "mine_title") + " · " + (state.couple || "Chhobighor");
     var c = state.counts, sum = $("sum");
     sum.innerHTML = "";
     if (c) {
@@ -316,7 +328,9 @@
 
   function paintFind() {
     var f = state.find, box = $("find");
-    box.hidden = !(f && f.on);
+    box.hidden = MODE !== "find" || !(f && f.on);
+    $("findOff").hidden = MODE !== "find" || !f || !!f.on;
+    $("findOff").textContent = t("find_off");
     if (box.hidden) return;
     var st = f.state || "none", found = f.found || [], shooting = !$("shoot").hidden;
     $("findStart").hidden = shooting || st !== "none" || send.queue.length > 0;
@@ -402,10 +416,8 @@
   });
 
   I18N.onChange(function () { paint(); paintShoot(); paintFind(); });
-  GUI.start("mine");
+  GUI.start(MODE);
   load();
-  if (location.hash === "#find") setTimeout(function () { $("find").scrollIntoView({ block: "start" }); }, 600);
-  window.addEventListener("hashchange", function () { if (location.hash === "#find" && !$("find").hidden) $("find").scrollIntoView({ block: "start", behavior: "smooth" }); });
   setInterval(function () { if (!document.hidden && !send.busy) { if (!send.queue.length) send.note = ""; load().then(soon); } }, 15000);
 })();
 </script>

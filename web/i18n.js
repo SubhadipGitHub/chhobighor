@@ -96,6 +96,7 @@
       card_noapp: "No app · no internet needed",
       // "My photos" (/mine)
       mine_title: "My photos",
+      find_title: "Find photos you’re in",  // the /find tab title
       mine_wall_one: "1 on the big screen",
       mine_wall_other: "{n} on the big screen",
       mine_waiting_one: "1 waiting for the couple",
@@ -105,13 +106,14 @@
       st_wall: "On the big screen",
       st_waiting: "Waiting",
       st_hidden: "Not shown",
-      // "Find me" (on /mine)
+      // "Find me" (/find)
       find_found_one: "You’re in 1 photo. Tap it to see it and save it.",
       find_found_other: "You’re in {n} photos. Tap one to see it and save it.",
       find_none: "No photos with you yet. New photos are checked as they come in, so look again later.",
       find_forgot: "Done: your face isn’t kept any more.",
       find_error: "That didn’t work. Check you’re on the wedding Wi‑Fi and try again.",
       find_tile: "Photo with you",
+      find_off: "The couple hasn’t switched Find me on.",
       find_angle_front: "Straight",
       find_angle_left: "Left",
       find_angle_right: "Right",
@@ -318,6 +320,7 @@
       find_forgot: "হয়ে গেছে: আপনার মুখ আর রাখা হচ্ছে না।",
       find_error: "হল না। বিয়ের ওয়াই-ফাইতে আছেন কিনা দেখে আবার চেষ্টা করুন।",
       find_tile: "আপনার ছবি",
+      find_off: "বর-কনে ‘আমাকে খুঁজুন’ এখনও চালু করেননি।",
       find_lead3: "তিনটে ছোট্ট সেলফি তুলুন (সোজা, তারপর দুই পাশে একটু ঘুরে), বর-কনের ল্যাপটপ বিয়ের যে ছবিগুলোতে আপনি আছেন সেগুলো খুঁজে দেবে।",
       find_consent2: "আমি রাজি: আমার সেলফিগুলো বর-কনের ল্যাপটপে দেখা হবে এবং সঙ্গে সঙ্গে মুছে ফেলা হবে। শুধু আমার মুখের একটা সংকেত ওই ল্যাপটপে থাকবে, যতক্ষণ না আমি “আমার মুখ ভুলে যান” চাপি বা বিয়ের পরে বর-কনে সেটা মুছে দেন। ইন্টারনেটে কিছুই যায় না।",
       find_start: "শুরু করুন",
@@ -537,6 +540,7 @@
       find_forgot: "हो गया: आपका चेहरा अब नहीं रखा जा रहा।",
       find_error: "नहीं हो पाया। देखें कि आप शादी के वाई-फ़ाई पर हैं, फिर से कोशिश करें।",
       find_tile: "आपकी फ़ोटो",
+      find_off: "दूल्हा-दुल्हन ने ‘मुझे ढूँढें’ अभी शुरू नहीं किया है।",
       find_lead3: "तीन छोटी सेल्फ़ी लें (सीधे, फिर दोनों तरफ़ थोड़ा मुड़कर), और दूल्हा-दुल्हन का लैपटॉप शादी की वे फ़ोटो ढूँढ देगा जिनमें आप हैं।",
       find_consent2: "मैं सहमत हूँ: मेरी सेल्फ़ी दूल्हा-दुल्हन के लैपटॉप पर देखी जाएँगी और तुरंत मिटा दी जाएँगी। मेरे चेहरे का सिर्फ़ एक कोड उसी लैपटॉप पर रहेगा, जब तक मैं “मेरा चेहरा भूल जाएँ” न दबाऊँ या शादी के बाद दूल्हा-दुल्हन उसे मिटा न दें। इंटरनेट पर कुछ नहीं जाता।",
       find_start: "शुरू करें",
