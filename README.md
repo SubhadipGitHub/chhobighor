@@ -47,7 +47,7 @@ If any of the app's folders are deleted while it's running, they're recreated th
 - **Your own frame** keeps its shape on any screen (bars instead of stretching), and the wall finds its see-through window and fits photos inside it. Make the window a clear rectangle in the middle of the PNG.
 - When a photo would sit under the caption or the QR card, it moves to the free space above them or between them.
 
-**Language on guests' phones:** in Settings → **Guests' phones**, choose English, বাংলা (Bengali) or हिन्दी (Hindi). The send page, the welcome page and the gallery open in that language. Each guest can switch on their own phone with the buttons at the top of the page, and the phone remembers their choice. The laptop screens stay in English.
+**Language on guests' phones:** in Settings → **Guests' phones**, choose English, বাংলা (Bengali) or हिन्दी (Hindi). The guest pages open in that language. Each guest can switch on their own phone (in the welcome tour, or in their profile), and the phone remembers their choice. The laptop screens stay in English.
 
 **Captions:** under each photo the wall shows the guest's name, event and message. Untick **Show captions on the TV** in Settings to show photos only. A photo sent without a name or message never gets a caption: no "A guest" placeholder. In Polaroid style its card just keeps a blank white strip.
 
@@ -60,6 +60,12 @@ Every few photos (`wall_collage_every`, default 6; 0 turns it off) the wall show
 - **Volumes:** music and video volume sliders (default 60% and 100%).
 - **Mute:** press **M** on the TV, or the sound button in the top-right corner (it appears when the mouse moves, and stays visible while muted). The TV remembers it after a reload. Untick **Play sound on the TV wall** in Settings for a wall that is always silent.
 - Browsers only play sound after someone has clicked or pressed a key on the page. If the wall opened without that, it says **Click anywhere or press M to turn on the sound**; one click on the TV window is enough.
+
+## What guests see
+
+The first time a phone opens the page it gets a short **welcome tour**: the couple's names with a choice of English, বাংলা or हिन्दी; their name ("so the couple knows who took them", asked once); how it works (send, the couple's team checks, the big screen, no internet needed); and, if Find me is on, an offer to set it up now or later. Skip ends it at any step.
+
+After that every guest page has the couple's names at the top with a **help** button (?) and the guest's **profile** (their initial), and four tabs at the bottom: **Send**, **My photos**, **Find me** (when it's on) and **Gallery** (when it's open). The profile holds the guest's name (sent with every photo, so they never type it again), their language, their Find me selfies (set up, update or forget), and the tour again. The name and language stay on that phone; nothing about it is online.
 
 ## On the day
 
@@ -297,7 +303,10 @@ Plus: which network mode you used, and whether Windows Mobile hotspot started wi
 ```
 chhobighor.py        the app
 config.json          names, events, Wi-Fi, wall settings, port, folder (written by Setup; see config.example.json)
-web/guest.html       the page guests see
+web/guest.html       the page guests see (send photos)
+web/guest-ui.js      the guests' shared header, tabs, profile, welcome tour and help
+web/brand.css        Chhobighor's look: colours, the laal-paar band, title fonts (shared by phones and the laptop)
+web/vendor/fonts/    Rozha One and Galada title fonts (SIL Open Font License)
 web/review.html      review and approve screen (laptop only)
 web/library.html     library: moments, guests, favourites, album export, gallery switch (laptop only)
 web/gallery.html     the guests' gallery (phones, when opened)

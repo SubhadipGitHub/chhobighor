@@ -4,21 +4,16 @@
 <meta charset="utf-8">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#121730">
+<meta name="theme-color" content="#C4302B">
 <title>My photos · Chhobighor</title>
+<link rel="stylesheet" href="/brand.css">
 <style>
-  :root{--ink:#121730;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#C4402B;--shell:#F7F1E6;--text:#141A33;--muted:#4A4F66;--line:#D9CFBE;--ok:#2F8F57}
+  /* brand.css has the colours; these names are this page's older ones */
+  :root{--ink:var(--kajal);--shell:var(--shola);--ok:var(--kolapata)}
   [hidden]{display:none!important}
   *{box-sizing:border-box}
-  html,body{margin:0;background:var(--shell);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;-webkit-text-size-adjust:100%}
-  .serif{font-family:Georgia,"Times New Roman",serif}
-  header{background:var(--ink);color:var(--shell);padding:18px 16px 16px}
-  .brand{display:flex;align-items:center;gap:8px}
-  .brand b{font-family:Georgia,serif;font-size:18px;font-weight:600}
-  .send{margin-left:auto;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.35);color:var(--shell);font-weight:600;font-size:14px;text-decoration:none;display:inline-flex;align-items:center}
-  h1{margin:10px 0 0;font-size:26px;line-height:1.15;font-weight:600}
-  .sub{margin:4px 0 0;font-size:14px;color:#E9E2D4}
-  main{max-width:900px;margin:0 auto;padding:14px 12px 40px;display:flex;flex-direction:column;gap:12px}
+  .serif{font-family:var(--display);font-weight:400}
+  main{max-width:900px;margin:0 auto;padding:18px 14px 28px;display:flex;flex-direction:column;gap:14px}
   .sum{display:flex;flex-wrap:wrap;gap:8px}
   .pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;background:#fff;border:2px solid var(--line);font-size:14px;font-weight:600}
   .pill i{width:10px;height:10px;border-radius:50%;display:inline-block}
@@ -38,13 +33,14 @@
   .empty a{display:inline-flex;margin-top:12px;min-height:48px;align-items:center;padding:0 18px;border-radius:14px;background:var(--ink);color:var(--shell);font-weight:700;text-decoration:none}
   .private{font-size:13px;color:var(--muted);text-align:center;margin:8px 0 0}
   a:focus-visible,button:focus-visible,label.btn:focus-within{outline:2px dashed var(--marigold);outline-offset:3px}
-  .find{background:#fff;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;border:2px solid var(--marigold)}
+  .find{background:#fff;border-radius:var(--r-l);padding:18px 16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow);border-top:4px solid var(--sindoor);scroll-margin-top:84px}
   .find h2{margin:0;font-size:21px;font-weight:600}
   .find p{margin:0}
   .consent{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--muted)}
   .consent input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--marigold)}
-  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 18px;border-radius:14px;border:2px solid var(--ink);background:#fff;color:var(--ink);font:700 16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;text-decoration:none}
-  .btn.primary{background:var(--ink);color:var(--shell)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 18px;border-radius:14px;border:2px solid var(--line);background:#fff;color:var(--ink);font:700 16px var(--body);cursor:pointer;text-decoration:none;transition:transform .15s var(--ease)}
+  .btn:active{transform:scale(.98)}
+  .btn.primary{background:var(--sindoor);border-color:var(--sindoor);color:#fff}
   .btn.off{opacity:.45;pointer-events:none}
   .btn.link{border-color:transparent;background:none;color:var(--muted);text-decoration:underline;font-weight:600}
   .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -75,18 +71,12 @@
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>
-    <b>chhobighor</b>
-    <a class="send" href="/" data-i18n="send_photos">Send photos</a>
-  </div>
-  <h1 class="serif" data-i18n="mine_title">My photos</h1>
-  <p class="sub" data-i18n="mine_lead">What you sent from this phone, and whether it’s on the big screen.</p>
-  <div class="chg-langs" id="langs"></div>
-</header>
 
 <main>
+  <div>
+    <h1 class="g-h1" data-i18n="mine_title">My photos</h1>
+    <p class="g-lead" data-i18n="mine_lead">What you sent from this phone, and whether it’s on the big screen.</p>
+  </div>
   <section class="find" id="find" hidden aria-labelledby="findTitle">
     <h2 class="serif" id="findTitle" data-i18n="find_title">Find photos you’re in</h2>
     <div id="findStart" style="display:flex;flex-direction:column;gap:12px">
@@ -140,6 +130,7 @@
 
 <script src="/i18n.js"></script>
 <script src="/device.js"></script>
+<script src="/guest-ui.js"></script>
 <script>
 (function () {
   "use strict";
@@ -410,11 +401,11 @@
     });
   });
 
-  I18N.mount($("langs"));
   I18N.onChange(function () { paint(); paintShoot(); paintFind(); });
-  fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) { I18N.setDefault(info.language); }).catch(function () {});
+  GUI.start("mine");
   load();
   if (location.hash === "#find") setTimeout(function () { $("find").scrollIntoView({ block: "start" }); }, 600);
+  window.addEventListener("hashchange", function () { if (location.hash === "#find" && !$("find").hidden) $("find").scrollIntoView({ block: "start", behavior: "smooth" }); });
   setInterval(function () { if (!document.hidden && !send.busy) { if (!send.queue.length) send.note = ""; load().then(soon); } }, 15000);
 })();
 </script>

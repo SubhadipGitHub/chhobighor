@@ -935,11 +935,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((st, hdrs["content-type"]), (200, "text/javascript; charset=utf-8"))
         self.assertIn("বাংলা".encode("utf-8"), js)
         self.assertIn("हिन्दी".encode("utf-8"), js)
-        for page in ("/", "/gallery", "/welcome"):
+        for page in ("/", "/gallery", "/welcome", "/mine"):
             st, body = self.req("GET", page)
             self.assertEqual(st, 200, page)
             self.assertIn(b'<script src="/i18n.js"></script>', body, page)
-            self.assertIn(b'id="langs"', body, page)
+            self.assertIn(b'<link rel="stylesheet" href="/brand.css">', body, page)
+            # the shell (header, tabs, profile with the language, first-visit tour); the
+            # welcome page, which phones open by themselves on joining, keeps its own buttons
+            self.assertIn(b'id="langs"' if page == "/welcome" else b'<script src="/guest-ui.js"></script>', body, page)
+        for path, ctype in (("/brand.css", "text/css; charset=utf-8"), ("/guest-ui.js", "text/javascript; charset=utf-8")):
+            st, hdrs, _ = self.raw("GET", path)
+            self.assertEqual((st, hdrs["content-type"]), (200, ctype), path)
+        for font in app.FONT_FILES:
+            st, hdrs, data = self.raw("GET", "/vendor/fonts/" + font)
+            self.assertEqual((st, hdrs["content-type"], data[:4]), (200, "font/woff2", b"wOF2"), font)
+            self.assertIn("max-age", hdrs["cache-control"])
+        self.assertEqual(self.raw("GET", "/vendor/fonts/OFL-galada.txt")[0], 404)
         self.assertIn(b"Who\xe2\x80\x99s sending?", self.req("GET", "/")[1])  # English stays in the HTML
 
     def test_gallery_date_and_look(self):
@@ -2741,15 +2752,15 @@ class PageScriptTest(unittest.TestCase):
             for key in S["en"]:  # same {placeholders}, or a value would go missing
                 self.assertEqual(sorted(re.findall(r"\{\w+\}", S[lang][key])),
                                  sorted(re.findall(r"\{\w+\}", S["en"][key])), "%s.%s" % (lang, key))
-        # Every key a page asks for exists.
-        for name in self.PAGES:
+        # Every key a page (or the guest shell) asks for exists.
+        for name in self.PAGES + ("guest-ui.js",):
             page = self.page(name)
             used = re.findall(r'(?:\bt|I18N\.t)\(\s*"(\w+)"', page) + re.findall(r'I18N\.html\([^,]+,\s*"(\w+)"', page)
             used += re.findall(r'I18N\.tIn\([^,]+,\s*"(\w+)"', page)  # the printed cards
             self.assertTrue(used, name)
             for key in used:
                 self.assertIn(key, S["en"], "%s uses %s" % (name, key))
-            for key in re.findall(r'I18N\.n\("(\w+)"', self.page(name)):
+            for key in re.findall(r'I18N\.n\("(\w+)"', page):
                 self.assertIn(key + "_one", S["en"], name)
                 self.assertIn(key + "_other", S["en"], name)
 

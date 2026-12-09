@@ -4,132 +4,98 @@
 <meta charset="utf-8">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#121730">
+<meta name="theme-color" content="#C4302B">
 <title>Send photos · Chhobighor</title>
+<link rel="stylesheet" href="/brand.css">
 <style>
-  :root{--ink:#121730;--dusk:#242C52;--marigold:#F2A93B;--sindoor:#C4402B;--shell:#F7F1E6;--text:#141A33;--muted:#4A4F66;--line:#D9CFBE;--ok:#2F8F57}
-  *{box-sizing:border-box}
-  html,body{margin:0;background:var(--shell);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;-webkit-text-size-adjust:100%}
-  .serif{font-family:Georgia,"Times New Roman",serif}
-  header{background:var(--ink);color:var(--shell);padding:18px 20px 16px}
-  .brand{display:flex;align-items:center;gap:8px}
-  .brand b{font-family:Georgia,serif;font-size:18px;font-weight:600}
-  .help-btn{margin-left:auto;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(247,241,230,.35);background:transparent;color:var(--shell);font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  h1.couple{margin:10px 0 0;font-size:26px;line-height:1.15;font-weight:600}
-  .conn{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:#E9E2D4}
-  .dot{width:8px;height:8px;border-radius:50%;background:#7FD69B}
-  .bar{display:flex;gap:6px;padding:14px 20px 0}
-  .bar span{flex:1;height:5px;border-radius:5px;background:#E3D9C7}
-  .bar span.on{background:var(--sindoor)}
-  main{padding:16px 20px 28px;max-width:560px;margin:0 auto}
+  .steps{display:flex;gap:6px}
+  .steps span{flex:1;height:5px;border-radius:5px;background:var(--line);transition:background .3s}
+  .steps span.on{background:var(--sindoor)}
   section{display:none;flex-direction:column;gap:14px}
-  section.show{display:flex}
-  h2{margin:0;font-size:28px;line-height:1.2;font-weight:600}
-  p.lead{margin:0;color:var(--muted)}
-  label.small{font-size:13px;font-weight:700;color:var(--muted)}
-  input[type=text]{height:52px;padding:0 16px;border-radius:14px;border:2px solid var(--line);background:#fff;font-size:17px;color:var(--text);width:100%}
-  input[type=text]:focus{outline:2px dashed var(--sindoor);outline-offset:2px;border-color:var(--sindoor)}
-  .chips{display:flex;flex-wrap:wrap;gap:8px}
-  .chip{min-height:44px;padding:0 14px;border-radius:999px;border:2px solid var(--line);background:#fff;color:var(--text);font-size:15px}
-  .chip[aria-pressed=true]{background:var(--sindoor);border-color:var(--sindoor);color:#fff;font-weight:700}
-  .primary{height:56px;border-radius:16px;border:none;background:var(--ink);color:var(--shell);font-size:17px;font-weight:700;width:100%}
-  .primary:disabled{opacity:.5}
-  .pick{min-height:230px;border-radius:22px;border:2px dashed var(--sindoor);background:#FFFBF4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;cursor:pointer}
+  section.show{display:flex;animation:g-in .35s var(--ease) both}
+  #nameBox{display:flex;flex-direction:column;gap:10px}
+  .as{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:#fff;box-shadow:var(--shadow)}
+  .as span{flex:1;min-width:0;overflow-wrap:anywhere}
+  .as .g-btn{width:auto;min-height:40px;padding:0 16px;font-size:14px}
+  .pick{min-height:220px;border-radius:24px;border:2px dashed var(--sindoor);background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;cursor:pointer;transition:transform .15s var(--ease)}
+  .pick:active{transform:scale(.99)}
+  .pick .gi{width:56px;height:56px;color:var(--sindoor)}
   .pick strong{font-size:18px}
   .pick span{font-size:13px;color:var(--muted)}
-  .consent{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#2A2F45}
+  .consent{display:flex;gap:12px;align-items:flex-start;font-size:14px}
   .consent input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--sindoor)}
-  .file{display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;background:#fff}
-  .thumb{flex:none;width:48px;height:48px;border-radius:10px;background:#E3D9C7 center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--muted)}
+  .file{display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;background:#fff;box-shadow:0 1px 0 var(--line)}
+  .thumb{flex:none;width:48px;height:48px;border-radius:10px;background:var(--chandan) center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--muted)}
   .fname{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600}
   .fname span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .fname span:last-child{color:var(--muted);flex:none}
-  .track{height:6px;border-radius:6px;background:#EDE4D4;margin-top:8px;overflow:hidden}
-  .track i{display:block;height:100%;width:0;background:var(--sindoor)}
-  .track i.done{background:var(--ok)}
+  .track{height:6px;border-radius:6px;background:var(--chandan);margin-top:8px;overflow:hidden}
+  .track i{display:block;height:100%;width:0;background:var(--marigold);transition:width .3s}
+  .track i.done{background:var(--kolapata)}
   .notice{padding:14px 16px;border-radius:16px;font-size:15px}
-  .notice.ok{background:#E8F5EC;color:#1F5A37}
+  .notice.ok{background:#E6F3EB;color:#1F5A37}
   .notice.err{background:#FBE7E3;color:#7A2414}
-  .ghost{height:52px;border-radius:16px;border:2px solid var(--line);background:transparent;color:var(--text);font-size:16px;font-weight:600;width:100%}
-  .sheet-wrap{position:fixed;inset:0;background:rgba(18,23,48,.5);display:none;align-items:flex-end;z-index:5}
-  .sheet-wrap.show{display:flex}
-  .sheet{width:100%;max-width:560px;margin:0 auto;padding:20px 20px 28px;border-radius:24px 24px 0 0;background:var(--shell);display:flex;flex-direction:column;gap:12px}
-  .tip{padding:12px 14px;border-radius:14px;background:#fff;font-size:14px}
-  .close{margin-left:auto;width:44px;height:44px;border-radius:12px;border:none;background:transparent;font-size:22px;color:var(--text)}
-  button:focus-visible,a:focus-visible,.pick:focus-within{outline:2px dashed var(--sindoor);outline-offset:3px}
+  .done-mark{width:64px;height:64px;border-radius:50%;background:var(--kolapata);color:#fff;display:flex;align-items:center;justify-content:center}
+  .done-mark svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-  .mine.find{border-color:var(--marigold)}
-  .mine{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 16px;margin-bottom:14px;border-radius:16px;background:#fff;border:2px solid var(--line);color:var(--text);text-decoration:none}
-  .mine b{font-size:16px}
-  .mine span{flex:1;font-size:14px;color:var(--muted)}
-  .mine i{font-style:normal;font-size:22px;color:var(--sindoor)}
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <svg width="26" height="26" viewBox="0 0 120 120" aria-hidden="true"><path d="M22 108V52a38 38 0 0 1 76 0v56z" fill="#242C52" stroke="#F2A93B" stroke-width="7" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="60" cy="70" r="16" fill="#F2A93B"/><path d="M34 88h52" stroke="#E8604A" stroke-width="7" stroke-linecap="round"/></svg>
-    <b>chhobighor</b>
-    <button class="help-btn" type="button" id="helpBtn" data-i18n="trouble">Trouble?</button>
-  </div>
-  <h1 class="couple serif" id="couple">Wedding wall</h1>
-  <div class="conn"><span class="dot"></span><span data-i18n="connected">Connected · no internet needed</span></div>
-  <div class="chg-langs" id="langs"></div>
-</header>
-<div class="bar" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
+<main class="g-main">
+  <div><span class="g-pill"><i></i><span data-i18n="connected">Connected · no internet needed</span></span></div>
+  <div class="steps" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
 
-<main>
-  <a class="mine" id="mineCard" href="/mine" hidden><b data-i18n="mine_title">My photos</b><span id="mineSum"></span><i aria-hidden="true">›</i></a>
-  <a class="mine find" id="findCard" href="/mine#find" hidden><b data-i18n="find_title">Find photos you’re in</b><span data-i18n="find_card">With a selfie</span><i aria-hidden="true">›</i></a>
   <section id="s1" class="show" aria-labelledby="h1">
-    <h2 class="serif" id="h1" data-i18n="who">Who’s sending?</h2>
-    <p class="lead" data-i18n="who_lead">So the couple knows who took it.</p>
-    <label class="small" for="guest" data-i18n="your_name">Your name</label>
-    <input type="text" id="guest" autocomplete="name" maxlength="40" placeholder="e.g. Riya" data-i18n-ph="name_ph">
-    <div class="small" id="evLabel" data-i18n="which_event">Which event? (optional)</div>
-    <div class="chips" id="events" role="group" aria-labelledby="evLabel"></div>
-    <label class="small" for="note" data-i18n="note_label">A line for the couple (optional)</label>
-    <input type="text" id="note" maxlength="80" placeholder="e.g. The turmeric fight nobody won" data-i18n-ph="note_ph">
-    <button class="primary" type="button" id="next1" data-i18n="next">Next</button>
+    <h1 class="g-h1" id="h1" data-i18n="who">Who’s sending?</h1>
+    <div class="as" id="asBox" hidden><span id="asText"></span><button class="g-btn ghost" type="button" id="asChange" data-i18n="change">Change</button></div>
+    <div id="nameBox">
+      <p class="g-lead" data-i18n="who_lead">So the couple knows who took it.</p>
+      <label class="g-label" for="guest" data-i18n="your_name">Your name</label>
+      <input class="g-input" type="text" id="guest" autocomplete="name" maxlength="40" placeholder="e.g. Riya" data-i18n-ph="name_ph">
+    </div>
+    <div class="g-label" id="evLabel" data-i18n="which_event">Which event? (optional)</div>
+    <div class="g-chips" id="events" role="group" aria-labelledby="evLabel"></div>
+    <label class="g-label" for="note" data-i18n="note_label">A line for the couple (optional)</label>
+    <input class="g-input" type="text" id="note" maxlength="80" placeholder="e.g. The turmeric fight nobody won" data-i18n-ph="note_ph">
+    <button class="g-btn primary" type="button" id="next1" data-i18n="next">Next</button>
   </section>
 
   <section id="s2" aria-labelledby="h2">
-    <h2 class="serif" id="h2" data-i18n="pick_title">Pick your photos</h2>
-    <p class="lead" data-i18n="pick_lead">Photos and videos, up to 50 at a time. Sent at full quality.</p>
+    <h1 class="g-h1" id="h2" data-i18n="pick_title">Pick your photos</h1>
+    <p class="g-lead" data-i18n="pick_lead">Photos and videos, up to 50 at a time. Sent at full quality.</p>
     <div class="notice err" id="wvNote" hidden></div>
     <label class="pick" for="files">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#C4402B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+      <svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
       <strong data-i18n="pick_btn">Choose photos &amp; videos</strong>
       <span data-i18n="pick_sub">Opens your gallery · works on any phone</span>
       <input class="sr" type="file" id="files" accept="image/*,video/*" multiple>
     </label>
     <label class="consent"><input type="checkbox" id="consent" checked> <span data-i18n="consent">Okay to show on the TV, keep in the couple’s album and share with guests in the wedding gallery</span></label>
-    <button class="ghost" type="button" id="back2" data-i18n="back">Back</button>
+    <button class="g-btn ghost" type="button" id="back2" data-i18n="back">Back</button>
   </section>
 
   <section id="s3" aria-labelledby="h3" aria-live="polite">
-    <h2 class="serif" id="h3">Sending…</h2>
-    <p class="lead" id="sendHint">Keep this page open. It only takes a few seconds.</p>
+    <div class="done-mark g-pop" id="doneMark" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1 class="g-h1" id="h3">Sending…</h1>
+    <p class="g-lead" id="sendHint">Keep this page open. It only takes a few seconds.</p>
     <div id="list" style="display:flex;flex-direction:column;gap:10px"></div>
     <div id="result"></div>
-    <button class="primary" type="button" id="more" hidden data-i18n="send_more">Send more</button>
-    <a class="ghost" id="mineLink" href="/mine" hidden style="align-items:center;justify-content:center;text-decoration:none;text-align:center" data-i18n="see_mine">See which of your photos are on the screen</a>
-    <a class="ghost" id="galleryLink" href="/gallery" hidden style="align-items:center;justify-content:center;text-decoration:none" data-i18n="see_gallery">See the wedding gallery</a>
-    <button class="ghost" type="button" id="retry" hidden data-i18n="try_again">Try again</button>
+    <button class="g-btn primary" type="button" id="more" hidden data-i18n="send_more">Send more</button>
+    <a class="g-btn ghost" id="mineLink" href="/mine" hidden data-i18n="see_mine">See which of your photos are on the screen</a>
+    <a class="g-btn ghost" id="galleryLink" href="/gallery" hidden data-i18n="see_gallery">See the wedding gallery</a>
+    <button class="g-btn ghost" type="button" id="retry" hidden data-i18n="try_again">Try again</button>
   </section>
 </main>
 
-<div class="sheet-wrap" id="sheet" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
-  <div class="sheet">
-    <div style="display:flex;align-items:center"><b class="serif" id="helpTitle" style="font-size:22px" data-i18n="help_title">Quick help</b><button class="close" type="button" id="closeHelp" aria-label="Close help" data-i18n-aria="close_help">×</button></div>
-    <div class="tip" data-i18n="tip_no_internet"><strong>Phone says “no internet”?</strong> That’s normal here. Android: tap <em>Keep Wi-Fi connection</em>. iPhone: tap <em>Use without internet</em>.</div>
-    <div class="tip" id="tipStuck"><strong>Stuck or stopped?</strong> Your phone may have switched to mobile data. Rejoin the wedding Wi-Fi, reopen this page and tap Try again. Finished photos are not sent twice.</div>
-    <div class="tip" data-i18n="tip_still"><strong>Still stuck?</strong> Ask anyone from the couple’s family. They can send it from their phone.</div>
-  </div>
-</div>
+<template id="help">
+  <div class="g-tip" data-i18n="tip_no_internet"><strong>Phone says “no internet”?</strong> That’s normal here. Android: tap <em>Keep Wi-Fi connection</em>. iPhone: tap <em>Use without internet</em>.</div>
+  <div class="g-tip" data-help="stuck"></div>
+  <div class="g-tip" data-i18n="tip_still"><strong>Still stuck?</strong> Ask anyone from the couple’s family. They can send it from their phone.</div>
+</template>
 
 <script src="/i18n.js"></script>
 <script src="/device.js"></script>
+<script src="/guest-ui.js"></script>
 <script>
 (function () {
   "use strict";
@@ -142,72 +108,59 @@
 
   function show(n) {
     ["s1", "s2", "s3"].forEach(function (id, i) { $(id).classList.toggle("show", i + 1 === n); });
-    var bars = document.querySelectorAll(".bar span");
-    bars.forEach(function (b, i) { b.classList.toggle("on", i < n); });
+    document.querySelectorAll(".steps span").forEach(function (b, i) { b.classList.toggle("on", i < n); });
     window.scrollTo(0, 0);
   }
 
   // Android's system sign-in window (a WebView) can't open the photo picker.
   $("wvNote").hidden = !WEBVIEW;
 
+  // The name is in the profile (saved on this phone): asked once, then just shown.
+  function paintName() {
+    var n = GUI.name();
+    $("asBox").hidden = !n; $("nameBox").hidden = !!n;
+    if (n) { $("guest").value = n; I18N.html($("asText"), "sending_as", { name: n }); }
+  }
+  GUI.onName(paintName);
+  $("asChange").addEventListener("click", GUI.openProfile);
+
   // Text that depends on the language and on /api/info. Runs again on a language switch.
   function paint() {
     var info = state.info;
-    $("couple").textContent = info.couple ? t("wall_of", { couple: info.couple }) : t("wall_default");
     document.title = t("send_title") + " · " + (info.couple || "Chhobighor");
-    I18N.html($("tipStuck"), "tip_stuck", { ssid: info.wifi_name || t("wedding_wifi") });
     if (WEBVIEW) I18N.html($("wvNote"), "wv_note", { addr: location.host });
-    if (state.galleryBtn) state.galleryBtn.textContent = t("gallery_btn");
+    paintName();
     renderPhase();
-    mineSummary();
   }
-  // "My photos": shown once this phone has sent something, with where its photos are.
-  function mineSummary() {
-    var c = state.mine;
-    $("mineCard").hidden = !c || !(c.wall + c.waiting + c.hidden);
-    if ($("mineCard").hidden) return;
-    $("mineSum").textContent = [c.wall ? I18N.n("mine_wall", c.wall) : "", c.waiting ? I18N.n("mine_waiting", c.waiting) : ""]
-      .filter(Boolean).join(" · ") || I18N.n("mine_hidden", c.hidden);
-  }
-  function loadMine() {
-    return fetch("/api/mine", { cache: "no-store" }).then(function (r) { return r.json(); })
-      .then(function (j) { state.mine = j.counts; mineSummary(); }).catch(function () {});
-  }
-  I18N.mount($("langs"));
   I18N.onChange(paint);
-  paint();
-  loadMine();
+  // The help sheet's "stuck" tip names this wedding's Wi-Fi.
+  GUI.onHelp(function (box) {
+    var tip = box.querySelector("[data-help=stuck]");
+    if (tip) I18N.html(tip, "tip_stuck", { ssid: state.info.wifi_name || t("wedding_wifi") });
+  });
 
-  // Remember the guest between visits on this phone.
-  try { $("guest").value = localStorage.getItem("chg-guest") || ""; } catch (e) {}
-
-  fetch("/api/info").then(function (r) { return r.json(); }).then(function (info) {
+  GUI.start("send", function (info) {
     state.info = info;
     if (info.max_file_mb) state.maxMb = info.max_file_mb;
     state.gallery = !!info.gallery;
-    $("findCard").hidden = !info.find_me;
-    if (state.gallery) { var g = document.createElement("a"); g.href = "/gallery"; g.className = "help-btn"; g.style.cssText = "display:inline-flex;align-items:center;text-decoration:none;margin-left:8px"; $("helpBtn").parentNode.insertBefore(g, $("helpBtn")); $("helpBtn").style.marginLeft = "8px"; state.galleryBtn = g; }
     paint();
-    I18N.setDefault(info.language);  // the couple's choice, unless this guest picked one
     (info.events || []).forEach(function (ev) {
       var b = document.createElement("button");
-      b.type = "button"; b.className = "chip"; b.textContent = ev; b.setAttribute("aria-pressed", "false");
+      b.type = "button"; b.className = "g-chip"; b.textContent = ev; b.setAttribute("aria-pressed", "false");
       b.addEventListener("click", function () {
         state.event = state.event === ev ? "" : ev;
-        document.querySelectorAll(".chip").forEach(function (c) { c.setAttribute("aria-pressed", String(c.textContent === state.event)); });
+        document.querySelectorAll("#events .g-chip").forEach(function (c) { c.setAttribute("aria-pressed", String(c.textContent === state.event)); });
       });
       $("events").appendChild(b);
     });
-  }).catch(function () {});
+  });
+  paint();
 
   $("next1").addEventListener("click", function () {
-    try { localStorage.setItem("chg-guest", $("guest").value.trim()); } catch (e) {}
+    if (!$("nameBox").hidden) GUI.setName($("guest").value);
     show(2);
   });
   $("back2").addEventListener("click", function () { show(1); });
-  $("helpBtn").addEventListener("click", function () { $("sheet").classList.add("show"); $("closeHelp").focus(); });
-  $("closeHelp").addEventListener("click", function () { $("sheet").classList.remove("show"); });
-  $("sheet").addEventListener("click", function (e) { if (e.target === $("sheet")) $("sheet").classList.remove("show"); });
   $("more").addEventListener("click", function () { $("files").value = ""; show(2); });
   $("retry").addEventListener("click", function () { run(); });
 
@@ -324,6 +277,7 @@
   function renderPhase() {
     var p = state.phase;
     if (!p) return;
+    $("doneMark").hidden = p.kind !== "done";
     if (p.kind === "sending") { $("h3").textContent = t("sending"); $("sendHint").textContent = t("sending_hint"); return; }
     var box = $("result"); box.innerHTML = "";
     var n = document.createElement("div");
@@ -349,8 +303,7 @@
 
   function run() {
     $("retry").hidden = true; $("more").hidden = true; $("result").innerHTML = "";
-    $("galleryLink").hidden = true; $("galleryLink").style.display = "";
-    $("mineLink").hidden = true; $("mineLink").style.display = "";
+    $("galleryLink").hidden = true; $("mineLink").hidden = true;
     state.phase = { kind: "sending" }; renderPhase();
     var pending = state.queue.filter(function (q) { return !q.done; });
     var chain = Promise.resolve();
@@ -361,9 +314,8 @@
                       name: $("guest").value.trim(), bad: bad.length, reason: bad.length ? bad[0].reason : "" };
       renderPhase();
       $("more").hidden = false;
-      $("mineLink").hidden = false; $("mineLink").style.display = "flex";
-      loadMine();
-      if (state.gallery) { $("galleryLink").hidden = false; $("galleryLink").style.display = "flex"; }
+      $("mineLink").hidden = false;
+      if (state.gallery) $("galleryLink").hidden = false;
     }).catch(function (err) {
       state.phase = { kind: "paused", fatal: !!(err && err.fatal), message: err && err.message };
       renderPhase();

@@ -6,3 +6,6 @@
 *.bat text eol=crlf
 # Vendored face model: keep byte-for-byte copies (no line-ending changes)
 web/vendor/face/** -text
+
+# Vendored fonts: keep byte-for-byte copies
+web/vendor/fonts/** -text
