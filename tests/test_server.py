@@ -2358,6 +2358,14 @@ class ServerTest(unittest.TestCase):
             shutil.rmtree(os.path.join(self.store.root, "albums", "Riya _ Arun highlights"), ignore_errors=True)
             shutil.rmtree(os.path.join(self.store.root, "albums", "Guest reels"), ignore_errors=True)
 
+    def test_finding_the_network_address_is_quick(self):
+        # Every page that shows the guests' address asks for it. On macOS, resolving the
+        # computer's own .local name stalled for many seconds; it must never be slow.
+        t = time.time()
+        ips = app.local_ipv4s(0)
+        self.assertLess(time.time() - t, 3.0, ips)
+        self.assertIsInstance(ips, list)
+
     def test_a_dropped_phone_connection_prints_no_traceback(self):
         import contextlib
         srv = app._HttpServer(("127.0.0.1", 0), app.Handler)

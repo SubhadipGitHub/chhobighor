@@ -21,7 +21,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (122, about 30 s; PageScriptTest needs Node.js, else skipped)
+python -m unittest discover -s tests -v    # all tests (123, about 30 s; PageScriptTest needs Node.js, else skipped)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (about 17 MB, 36 s; tested 2026-12-09, see Tests)
 build_mac.command                          # the same on a Mac -> dist/Chhobighor (PyInstaller in build/venv; finds Python 3.10+)

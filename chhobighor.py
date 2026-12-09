@@ -2635,11 +2635,15 @@ def local_ipv4s(max_age=5.0):
 
 def _local_ipv4s():
     found = set()
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            found.add(info[4][0])
-    except OSError:
-        pass
+    # Looking up this computer's own name helps on Windows (a fallback if ipconfig's
+    # wording differs). Not elsewhere: a Mac's name ends in .local, and resolving it
+    # can stall for many seconds (multicast DNS); ifconfig and ip list every address.
+    if os.name == "nt":
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+                found.add(info[4][0])
+        except OSError:
+            pass
     # A UDP "connect" sends nothing; it only asks the OS which address it would use.
     for target in ("192.168.137.255", "10.255.255.255", "192.168.255.255", "172.31.255.255"):
         try:

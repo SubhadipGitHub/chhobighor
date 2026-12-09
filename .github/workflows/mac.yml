@@ -46,6 +46,22 @@ jobs:
           done
           bash -n start_mac.command && bash -n build_mac.command
 
+      - name: How long finding the network address takes
+        run: |
+          python - <<'EOF'
+          import socket, time, chhobighor
+          name = socket.gethostname()
+          t = time.time()
+          try:
+              socket.getaddrinfo(name, None, socket.AF_INET)
+              res = "resolved"
+          except OSError as err:
+              res = "failed: %s" % err
+          print("own name %s: lookup %s in %.1f s" % (name, res, time.time() - t))
+          t = time.time()
+          print("local_ipv4s:", chhobighor.local_ipv4s(0), "in %.2f s" % (time.time() - t))
+          EOF
+
       - name: Unit tests on macOS
         run: python -m unittest discover -s tests -v
 
