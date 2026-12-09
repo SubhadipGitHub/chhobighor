@@ -34,6 +34,10 @@
   canvas{display:block;max-width:100%;max-height:70vh;background:#000}
   .track{height:8px;border-radius:8px;background:var(--dusk);overflow:hidden}
   .track i{display:block;height:100%;width:0;background:var(--marigold)}
+  .col{display:flex;flex-direction:column;gap:18px;min-width:0}
+  .card h2{margin:0;font:600 20px/1.2 Georgia,"Times New Roman",serif}
+  optgroup{color:var(--muted)}
+  option{color:var(--shell)}
 </style>
 </head>
 <body data-page="reel">
@@ -42,10 +46,13 @@
 <main>
   <div class="top">
     <h1 class="serif">Highlight reel</h1>
-    <p class="sub">A slideshow video of your ★ favourites with a song, made on this laptop. Photos are never cropped.</p>
+    <p class="sub">A slideshow video with a song, made on this laptop: of your ★ favourites, or one for each guest. Photos are never cropped.</p>
   </div>
 
+  <div class="col">
   <section class="card" aria-label="Reel settings">
+    <label class="f">Photos<select id="src"><option value="fav">★ Favourites</option></select></label>
+    <p class="help" id="srcHelp"></p>
     <div class="row" role="group" aria-label="Shape">
       <button class="btn" type="button" data-shape="16x9" aria-pressed="true">16:9 for the TV</button>
       <button class="btn" type="button" data-shape="9x16" aria-pressed="false">9:16 for phones</button>
@@ -53,6 +60,8 @@
     <div class="row">
       <label class="f">Seconds per photo<select id="per"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
       <label class="f">Quality<select id="q"><option value="1080">1080p (sharper, bigger file)</option><option value="720">720p</option></select></label>
+      <label class="f">At most<select id="max"><option value="0">All of them</option><option value="10">10 photos</option>
+        <option value="20">20 photos</option><option value="30">30 photos</option><option value="50">50 photos</option></select></label>
     </div>
     <label class="f">Song<select id="song"></select></label>
     <p class="help" id="songHelp"></p>
@@ -70,6 +79,21 @@
     <p class="warn" id="keep" hidden>Recording runs in real time: keep this window in front, not minimised, until it’s done.</p>
   </section>
 
+  <section class="card" aria-labelledby="bTitle">
+    <h2 id="bTitle">A reel for each guest</h2>
+    <p class="help">Records one reel per person, one after another, with the shape, song and length chosen above, into <b>albums/Guest reels</b>: ready to send each guest theirs after the wedding.</p>
+    <div class="row">
+      <label class="f">For<select id="bWho"><option value="people">Everyone in People (the photos they’re in)</option>
+        <option value="sent">Everyone who sent photos (the photos they sent)</option></select></label>
+      <label class="f">With at least<select id="bMin"><option value="3">3 photos</option><option value="5" selected>5 photos</option>
+        <option value="10">10 photos</option></select></label>
+    </div>
+    <p class="help" id="bInfo"></p>
+    <div class="row"><button class="btn primary" type="button" id="bGo" data-icon="download" disabled>Record them all</button></div>
+    <span class="state" id="bNow" aria-live="polite"></span>
+  </section>
+  </div>
+
   <section class="stage" aria-label="Reel">
     <canvas id="cv" width="1920" height="1080"></canvas>
   </section>
@@ -83,7 +107,9 @@
   var TITLE = 3.5, END = 3.5, FADE = 0.8;   // seconds
   var TYPES = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4",
                "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
-  var st = { shape: "16x9", ids: [], cache: {}, running: null, tracks: [] };
+  // sources: "fav", "p:<person id>" (People) and "g:<name>" (who sent them) -> {name, ids}
+  var st = { shape: "16x9", ids: [], cache: {}, running: null, tracks: [], sources: {}, recs: {}, key: "fav",
+             couple: "", date: "", batch: null };
   var cv = $("cv"), g = cv.getContext("2d");
 
   function msg(t) { $("state").textContent = t; }
@@ -93,6 +119,7 @@
   }
   function per() { return Number($("per").value); }
   function total() { return TITLE + st.ids.length * per() + END; }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
   function fmt(sec) { sec = Math.round(sec); return (sec >= 60 ? Math.floor(sec / 60) + " min " : "") + (sec % 60) + " s"; }
   function recType() {
     if (!window.MediaRecorder || !cv.captureStream) return "";
@@ -101,10 +128,15 @@
   }
   function summary() {
     if (st.running) return;
-    if (!st.ids.length) { msg("No favourites yet: star photos in the Library (★) first."); return; }
+    var busy = !!st.batch;
+    if (!st.ids.length) {
+      $("record").disabled = $("preview").disabled = true;
+      return msg(st.key === "fav" ? "No favourites yet: star photos in the Library (★) first."
+        : "No photos here that this browser can show yet (each needs a preview: keep Review or Library open a while).");
+    }
     var t = recType();
     msg(st.ids.length + " photos · about " + fmt(total()) + (t ? " · saved as " + (t.indexOf("mp4") >= 0 ? "MP4" : "WebM") : " · this browser can’t record video: use Edge or Chrome"));
-    $("record").disabled = !t; $("preview").disabled = false;
+    $("record").disabled = !t || busy; $("preview").disabled = busy;
   }
 
   // ---- photos: decoded a few ahead, at the frame's size, and let go after
@@ -190,11 +222,14 @@
   }
 
   // ---- playing (preview) and recording: both draw on the canvas in real time
-  function play(withRecorder) {
-    if (st.running || !st.ids.length) return;
+  // Plays (or records and saves as save.name, in save.album if given). Resolves when it's
+  // over: with the server's answer once a reel is saved, else null.
+  function play(withRecorder, save) {
+    if (st.running || !st.ids.length) return Promise.resolve(null);
     var d = dims(); cv.width = d.w; cv.height = d.h;
     dropAll();
-    var run = { stop: false, rec: null, chunks: [], audio: null };
+    var run = { stop: false, rec: null, chunks: [], audio: null, save: save || {} };
+    var over = new Promise(function (resolve) { run.resolve = resolve; });
     st.running = run;
     ["preview", "record"].forEach(function (id) { $(id).disabled = true; });
     $("stop").hidden = false; $("track").hidden = false; $("keep").hidden = !withRecorder;
@@ -251,41 +286,46 @@
         })();
       })();
     });
+    return over;
   }
   function finish(run, complete) {
     if (run.done) return;
     run.done = true;
     if (run.audio) { try { run.audio.src.stop(); } catch (e) {} run.audio.ac.close(); }
-    var after = function () {
+    var after = function (saved) {
       st.running = null; dropAll();
-      ["preview", "record"].forEach(function (id) { $(id).disabled = false; });
-      $("stop").hidden = true; $("track").hidden = true; $("keep").hidden = true;
+      ["preview", "record"].forEach(function (id) { $(id).disabled = !!st.batch; });
+      $("stop").hidden = !st.batch; $("track").hidden = true; $("keep").hidden = !st.batch;
       summary();
+      run.resolve(saved || null);
     };
     if (!run.rec) return after();
     run.rec.onstop = function () {
-      if (!complete) { after(); return UI.toast("Stopped: nothing was saved", { type: "info" }); }
+      if (!complete) { after(); if (!st.batch) UI.toast("Stopped: nothing was saved", { type: "info" }); return; }
       var type = run.type.split(";")[0], blob = new Blob(run.chunks, { type: type });
+      var headers = { "Content-Type": type, "X-Reel-Name": encodeURIComponent(run.save.name || "Highlights"), "X-Reel-Shape": st.shape };
+      if (run.save.album) headers["X-Reel-Album"] = encodeURIComponent(run.save.album);
       msg("Saving the reel (" + Math.round(blob.size / 1048576) + " MB)…");
-      fetch("/api/reel", { method: "POST", body: blob, headers: { "Content-Type": type,
-        "X-Reel-Name": encodeURIComponent($("name").value.trim() || "Highlights"), "X-Reel-Shape": st.shape } })
+      fetch("/api/reel", { method: "POST", body: blob, headers: headers })
         .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Couldn’t save"); return j; }); })
         .then(function (j) {
-          after();
-          UI.toast("Saved albums/" + j.album + "/" + j.file, { action: "Open folder", onAction: function () {
-            fetch("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ which: "albums", album: j.album }) });
-          } });
+          after(j);
+          if (st.batch) return;
+          UI.toast("Saved albums/" + j.album + "/" + j.file, { action: "Open folder", onAction: function () { openAlbum(j.album); } });
           msg("Saved albums/" + j.album + "/" + j.file + ".");
         }, function (e) { after(); UI.toast(e.message, { type: "err" }); });
     };
     run.rec.stop();
   }
+  function openAlbum(album) {
+    fetch("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ which: "albums", album: album }) });
+  }
   $("preview").addEventListener("click", function () { play(false); });
   $("record").addEventListener("click", function () {
     if (!$("name").value.trim()) { $("name").focus(); return UI.toast("Give the file a name first", { type: "err" }); }
-    play(true);
+    play(true, { name: $("name").value.trim() });
   });
-  $("stop").addEventListener("click", function () { if (st.running) st.running.stop = true; });
+  $("stop").addEventListener("click", function () { if (st.running) st.running.stop = true; if (st.batch) st.batch.stop = true; });
   Array.prototype.forEach.call(document.querySelectorAll("[data-shape]"), function (b) {
     b.addEventListener("click", function () {
       if (st.running) return;
@@ -298,38 +338,154 @@
   // The title card, at the chosen shape, while nothing plays.
   function still() { var d = dims(); cv.width = d.w; cv.height = d.h; frame(1.5); summary(); }
 
-  // ---- loading: favourites (photos the browser can open), the songs, names and date
+  // ---- loading: where photos can come from, the songs, names and date
   function json(url, body) {
     return fetch(url, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); });
   }
+  function idsOf(gr) { var ids = []; (gr.sections || []).forEach(function (s) { ids = ids.concat(s.ids); }); return ids; }
+  function byTime(a, b) { return (a.taken_at || "").localeCompare(b.taken_at || "") || a.id.localeCompare(b.id); }
+  function details(ids) {
+    var want = ids.filter(function (id) { return !st.recs[id]; }), chunks = [];
+    for (var i = 0; i < want.length; i += 300) chunks.push(want.slice(i, i + 300));
+    return Promise.all(chunks.map(function (c) { return json("/api/items/details", { ids: c }); })).then(function (rs) {
+      rs.forEach(function (r) { (r.items || []).forEach(function (it) { st.recs[it.id] = it; }); });
+    });
+  }
+  // More photos than "At most": ★ favourites and guests' hearts go in first, and the rest
+  // are picked evenly through the day, so the reel isn't all from one moment.
+  function choose(items, max) {
+    if (!max || items.length <= max) return items;
+    var best = items.filter(function (it) { return it.favourite || it.likes; })
+      .sort(function (a, b) { return (b.favourite - a.favourite) || ((b.likes || 0) - (a.likes || 0)) || byTime(a, b); }).slice(0, max);
+    var taken = {}; best.forEach(function (it) { taken[it.id] = 1; });
+    var rest = items.filter(function (it) { return !taken[it.id]; }), room = max - best.length;
+    for (var j = 0; j < room; j++) best.push(rest[Math.floor((j + 0.5) * rest.length / room)]);
+    return best.sort(byTime);
+  }
+  // A source's photos this browser can show (each has a preview: HEIC on Windows has none), in time order.
+  function photosOf(key) {
+    var src = st.sources[key];
+    if (!src) return Promise.resolve([]);
+    return details(src.ids).then(function () {
+      var seen = {}, items = src.ids.map(function (id) { return st.recs[id]; }).filter(function (it) {
+        if (!it || seen[it.id]) return false;
+        seen[it.id] = 1;
+        return it.kind === "photo" && it.thumb && (key !== "fav" || it.favourite);
+      });
+      return choose(items.sort(byTime), Number($("max").value));
+    });
+  }
+  function useSource(key, keepText) {
+    var src = st.sources[key];
+    if (!src) return Promise.resolve([]);
+    st.key = key;
+    var person = key.indexOf("p:") === 0;
+    if (!keepText) {
+      var couple = st.couple || "Our wedding";
+      $("title").value = key === "fav" ? couple : src.name;
+      $("subtitle").value = key === "fav" ? st.date : [st.couple, st.date].filter(Boolean).join(" · ");
+      $("name").value = key === "fav" ? couple + " highlights" : src.name + " reel";
+    }
+    $("srcHelp").textContent = key === "fav" ? "Your ★ favourites, in the order they were taken." :
+      person ? "The photos " + src.name + " is in (People, in the Library)." : "The photos " + src.name + " sent.";
+    if (!st.running) msg("Getting the photos ready…");
+    return photosOf(key).then(function (items) {
+      if (st.key === key) { st.ids = items.map(function (it) { return it.id; }); if (!st.running) still(); }
+      return items;
+    });
+  }
+
+  // ---- a reel for each guest, one after another
+  function batchKeys() {
+    var pre = $("bWho").value === "people" ? "p:" : "g:", min = Number($("bMin").value);
+    return Object.keys(st.sources).filter(function (k) { return k.indexOf(pre) === 0 && st.sources[k].ids.length >= min; });
+  }
+  function batchInfo() {
+    if (st.batch) return;
+    var keys = batchKeys(), m = Number($("max").value), secs = 0;
+    keys.forEach(function (k) { var n = st.sources[k].ids.length; secs += TITLE + (m ? Math.min(n, m) : n) * per() + END + 2; });
+    var names = keys.slice(0, 4).map(function (k) { return st.sources[k].name; }).join(", ") + (keys.length > 4 ? "…" : "");
+    $("bInfo").textContent = keys.length ? plural(keys.length, "reel") + " (" + names + "), about " + fmt(secs) + " of recording in all." :
+      $("bWho").value === "people" ? "No one in People has that many photos yet. Name faces in the Library (People view), or choose who sent them."
+        : "No guest has sent that many photos yet.";
+    $("bGo").disabled = !keys.length || !recType();
+  }
+  $("bGo").addEventListener("click", function () {
+    var keys = batchKeys(), min = Number($("bMin").value);
+    if (!keys.length || st.running || st.batch) return;
+    var batch = st.batch = { stop: false, made: 0, skipped: 0 }, i = 0;
+    ["preview", "record", "bGo", "src", "bWho", "bMin", "max"].forEach(function (id) { $(id).disabled = true; });
+    $("stop").hidden = false; $("keep").hidden = false;
+    function done() {
+      st.batch = null; $("bNow").textContent = "";
+      ["bGo", "src", "bWho", "bMin", "max"].forEach(function (id) { $(id).disabled = false; });
+      $("stop").hidden = true; $("keep").hidden = true;
+      summary(); batchInfo();
+      if (batch.made) UI.toast(plural(batch.made, "reel") + " saved in albums/Guest reels" + (batch.stop ? " (stopped)" : ""),
+                               { action: "Open folder", onAction: function () { openAlbum("Guest reels"); } });
+      else UI.toast(batch.stop ? "Stopped: no reels were saved" : "No reels were made", { type: "info" });
+      if (batch.skipped) UI.toast(plural(batch.skipped, "guest") + " left out: fewer than " + min + " photos this browser can show", { type: "info" });
+    }
+    (function next() {
+      if (batch.stop || i >= keys.length) return done();
+      var key = keys[i++], src = st.sources[key];
+      $("src").value = key;
+      $("bNow").textContent = "Reel " + i + " of " + keys.length + ": " + src.name;
+      useSource(key).then(function (items) {
+        if (batch.stop) return done();
+        if (items.length < min) { batch.skipped++; return next(); }
+        return play(true, { name: src.name, album: "Guest reels" }).then(function (saved) { if (saved) batch.made++; next(); });
+      }).catch(function () { batch.skipped++; next(); });
+    })();
+  });
+  $("src").addEventListener("change", function () { if (!st.running) useSource($("src").value); });
+  $("max").addEventListener("change", function () { if (!st.running) useSource(st.key, true); batchInfo(); });
+  ["bWho", "bMin", "per"].forEach(function (id) { $(id).addEventListener("change", batchInfo); });
+
   Promise.all([json("/api/library/sections?view=moments&fav=1"), json("/api/music?fresh=1").catch(function () { return { tracks: [] }; }),
-               json("/api/config")]).then(function (res) {
-    var ids = [];
-    (res[0].groups || []).forEach(function (gr) { (gr.sections || []).forEach(function (s) { ids = ids.concat(s.ids); }); });
+               json("/api/config"), json("/api/library/sections?view=people"), json("/api/library/sections?view=guests")]).then(function (res) {
+    st.sources.fav = { name: "", ids: [] };
+    (res[0].groups || []).forEach(function (gr) { st.sources.fav.ids = st.sources.fav.ids.concat(idsOf(gr)); });
+    // People: the photos each person is in. Who sent them: one source per name, any case.
+    var people = (res[3].groups || []).filter(function (gr) { return gr.kind === "person"; }), sent = [];
+    people.forEach(function (gr) { st.sources["p:" + gr.key] = { name: gr.title, ids: idsOf(gr) }; });
+    (res[4].groups || []).forEach(function (gr) {
+      var name = (gr.title || "").trim(), key = "g:" + name.toLowerCase();
+      if (!name) return;  // sent without a name
+      if (st.sources[key]) st.sources[key].ids = st.sources[key].ids.concat(idsOf(gr));
+      else { st.sources[key] = { name: name, ids: idsOf(gr) }; sent.push(key); }
+    });
+    sent.sort(function (a, b) { return st.sources[b].ids.length - st.sources[a].ids.length || a.localeCompare(b); });
+    var srcSel = $("src");
+    srcSel.options[0].textContent = "★ Favourites (" + st.sources.fav.ids.length + ")";
+    [["Who’s in them (People)", people.map(function (gr) { return "p:" + gr.key; })], ["Who sent them", sent]].forEach(function (grp) {
+      if (!grp[1].length) return;
+      var og = document.createElement("optgroup"); og.label = grp[0];
+      grp[1].forEach(function (k) { var o = document.createElement("option"); o.value = k; o.textContent = st.sources[k].name + " (" + st.sources[k].ids.length + ")"; og.appendChild(o); });
+      srcSel.appendChild(og);
+    });
+    if (!people.length) $("bWho").value = "sent";
     st.tracks = res[1].tracks || [];
     var sel = $("song"), none = document.createElement("option"); none.value = ""; none.textContent = "No music";
     st.tracks.forEach(function (t) { var o = document.createElement("option"); o.value = t.id; o.textContent = t.title; sel.appendChild(o); });
     sel.appendChild(none);
     $("songHelp").textContent = st.tracks.length ? "From the music folder in Settings. It fades in and out; a short song repeats."
       : "To add a song, choose a music folder in Settings (card 6).";
-    var cfg = res[2].config || {}, date = "";
-    if (cfg.event_date) { var dt = new Date(cfg.event_date + "T12:00:00"); if (!isNaN(dt)) date = dt.toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }); }
-    $("title").value = cfg.couple || "Our wedding"; $("subtitle").value = date;
-    $("ending").value = "Thank you for celebrating with us"; $("name").value = (cfg.couple || "Our wedding") + " highlights";
-    var chunks = [];
-    for (var i = 0; i < ids.length; i += 300) chunks.push(ids.slice(i, i + 300));
-    return Promise.all(chunks.map(function (c) { return json("/api/items/details", { ids: c }); })).then(function (rs) {
-      var items = [];
-      rs.forEach(function (r) { items = items.concat(r.items || []); });
-      // Photos with a preview: proof this browser can open them (HEIC on Windows can't be).
-      items = items.filter(function (it) { return it.kind === "photo" && it.favourite && it.thumb; });
-      items.sort(function (a, b) { return (a.taken_at || "").localeCompare(b.taken_at || "") || a.id.localeCompare(b.id); });
-      st.ids = items.map(function (it) { return it.id; });
-      still();
-    });
-  }).catch(function () { msg("Couldn’t load the favourites. Is the app still running?"); });
-  window.addEventListener("beforeunload", function (e) { if (st.running && st.running.rec) { e.preventDefault(); e.returnValue = ""; } });
+    var cfg = res[2].config || {};
+    if (cfg.event_date) { var dt = new Date(cfg.event_date + "T12:00:00"); if (!isNaN(dt)) st.date = dt.toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }); }
+    st.couple = cfg.couple || "";
+    $("ending").value = "Thank you for celebrating with us";
+    // From the Library: /reel?person=<id> or /reel?sent=<name>
+    var q = new URLSearchParams(location.search), pick = "fav";
+    if (q.get("person") && st.sources["p:" + q.get("person")]) pick = "p:" + q.get("person");
+    else if (q.get("sent") && st.sources["g:" + q.get("sent").trim().toLowerCase()]) pick = "g:" + q.get("sent").trim().toLowerCase();
+    if (pick !== "fav") $("max").value = "20";  // about a minute: right for one guest
+    srcSel.value = pick;
+    batchInfo();
+    return useSource(pick);
+  }).catch(function () { msg("Couldn’t load the photos. Is the app still running?"); });
+  window.addEventListener("beforeunload", function (e) { if ((st.running && st.running.rec) || st.batch) { e.preventDefault(); e.returnValue = ""; } });
 })();
 </script>
 </body>

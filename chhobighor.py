@@ -3471,14 +3471,16 @@ class Store:
         replace_retry(tmp, path)
         return True
 
-    def save_reel(self, name, shape, ext, rfile, length):
-        """Write a recorded reel to albums/<name>/<name> <shape><ext>, streaming it from
-        `rfile`; an earlier reel with the same name and shape is replaced. Returns
-        (album folder, file name), or None if the upload was cut short."""
-        sub = folder_name(name, "Highlights")
+    def save_reel(self, name, shape, ext, rfile, length, album=""):
+        """Write a recorded reel to albums/<name>/<name> <shape><ext> (or, with `album`,
+        albums/<album>/<name> <shape><ext>: one folder of reels, one per guest), streaming
+        it from `rfile`; an earlier reel with the same name and shape is replaced.
+        Returns (album folder, file name), or None if the upload was cut short."""
+        base = folder_name(name, "Highlights")
+        sub = folder_name(album, "Highlights") if album else base
         folder = os.path.join(self.root, "albums", sub)
         os.makedirs(folder, exist_ok=True)
-        file = "%s %s%s" % (sub, shape, ext)
+        file = "%s %s%s" % (base, shape, ext)
         path = os.path.join(folder, file)
         tmp = path + ".part"
         left = length
@@ -3983,11 +3985,14 @@ class Handler(BaseHTTPRequestHandler):
             length = -1
         ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
         name, shape = self.header_text("X-Reel-Name").strip(), self.headers.get("X-Reel-Shape", "")
-        if ctype not in REEL_TYPES or not 0 < length <= REEL_MAX or shape not in REEL_SHAPES or not 1 <= len(name) <= 60:
+        album = self.header_text("X-Reel-Album").strip()  # optional: a folder for many reels ("Guest reels")
+        if ctype not in REEL_TYPES or not 0 < length <= REEL_MAX or shape not in REEL_SHAPES or not 1 <= len(name) <= 60 \
+                or len(album) > 60:
             self._close_after = True  # the body isn't read
-            return self.send_json(400, {"error": "Send the reel as MP4 or WebM with X-Reel-Name and X-Reel-Shape (16x9 or 9x16)."})
+            return self.send_json(400, {"error": "Send the reel as MP4 or WebM with X-Reel-Name and X-Reel-Shape "
+                                                 "(16x9 or 9x16), and X-Reel-Album if it goes in a shared folder."})
         try:
-            saved = self.app["store"].save_reel(name, shape, REEL_TYPES[ctype], self.rfile, length)
+            saved = self.app["store"].save_reel(name, shape, REEL_TYPES[ctype], self.rfile, length, album)
         except OSError as err:
             self._close_after = True
             return self.send_json(507 if err.errno == 28 else 500, {"error": "Couldn't save the reel: %s" % (err.strerror or err)})

@@ -435,7 +435,15 @@
       var sec = document.createElement("section"); sec.className = "group";
       var title = g.kind === "event" ? (g.title || "Unsorted") : (g.title || "No name");
       if (g.kind === "person") sec.appendChild(personHeading(g));
-      else sec.appendChild(heading(title, g.kind === "event" ? plural(g.count, "item") + " · " + plural(g.sections.length, "moment") : plural(g.count, "item")));
+      else {
+        var h = heading(title, g.kind === "event" ? plural(g.count, "item") + " · " + plural(g.sections.length, "moment") : plural(g.count, "item"));
+        if (g.kind === "guest" && g.title) {  // a reel of what this guest sent
+          var bx = document.createElement("span"); bx.className = "pbtns";
+          bx.appendChild(reelLink("/reel?sent=" + encodeURIComponent(g.title), g.title)); h.appendChild(bx);
+          h.classList.add("person");
+        }
+        sec.appendChild(h);
+      }
       g.sections.forEach(function (s) {
         var at = keyed ? base : undefined; base += s.ids.length;
         if (g.kind === "event") {
@@ -727,8 +735,10 @@
     var h = heading(g.title, plural(g.count, "photo") + (g.source === "findme" ? " · found with their Find me selfie" : ""));
     h.classList.add("person");
     h.insertBefore(faceEl(g.face, 44), h.firstChild);
+    var bs = document.createElement("span"); bs.className = "pbtns";
+    bs.appendChild(reelLink("/reel?person=" + encodeURIComponent(g.key), g.title));
+    h.appendChild(bs);
     if (g.source === "named") {
-      var bs = document.createElement("span"); bs.className = "pbtns";
       var rn = document.createElement("button"); rn.type = "button"; rn.className = "btn small"; rn.textContent = "Rename";
       rn.addEventListener("click", function () {
         var name = (window.prompt("A new name for " + g.title + "?\n(The name of someone else joins the two.)", g.title) || "").trim();
@@ -739,9 +749,15 @@
         if (!window.confirm("Remove the name " + g.title + "?\n\nThe photos stay; the faces go back to “Who’s this?”.")) return;
         UI.busy(rm, post("/api/people", { action: "remove", id: g.key })).then(peopleChanged).catch(function () {});
       });
-      bs.appendChild(rn); bs.appendChild(rm); h.appendChild(bs);
+      bs.appendChild(rn); bs.appendChild(rm);
     }
     return h;
+  }
+  function reelLink(href, who) {
+    var a = document.createElement("a"); a.className = "btn small"; a.href = href;
+    a.innerHTML = UI.icon("tv"); a.appendChild(document.createTextNode(" Reel"));
+    a.title = "A highlight reel of " + who + "’s photos, to send them after the wedding";
+    return a;
   }
   function peopleChanged() { loadPeople(true); load(false); if (state.open >= 0) showFaces(state.cache[state.order[state.open]], true); }
   function nameGroup(group, name, photo, btn) {
