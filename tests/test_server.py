@@ -2349,7 +2349,9 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(send(album="")[1]["album"], "Riya _ Arun highlights")  # empty: its own folder, as before
             for bad in ({"ctype": "video/avi"}, {"shape": "4x3"}, {"name": ""}, {"name": "x" * 61}, {"data": b""},
                         {"album": "x" * 61}):
-                self.assertEqual(send(**bad)[0], 400, bad)
+                # a small body: the server answers 400 without reading it and closes, and on
+                # a Mac a big one still being sent then gets "connection reset" instead
+                self.assertEqual(send(**dict({"data": b"tiny"}, **bad))[0], 400, bad)
             self.as_guest()
             self.assertEqual(self.req("GET", "/reel")[0], 404)
             self.assertEqual(send()[0], 404)
@@ -2365,6 +2367,17 @@ class ServerTest(unittest.TestCase):
         ips = app.local_ipv4s(0)
         self.assertLess(time.time() - t, 3.0, ips)
         self.assertIsInstance(ips, list)
+
+    def test_starting_the_server_never_looks_up_this_computers_name(self):
+        # HTTPServer would call socket.getfqdn() here, which took 35 s on a Mac.
+        from unittest import mock
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("looked up the computer's name")):
+            srv = app._HttpServer(("0.0.0.0", 0), app.Handler)
+        try:
+            self.assertEqual(srv.server_name, "0.0.0.0")
+            self.assertGreater(srv.server_port, 0)
+        finally:
+            srv.server_close()
 
     def test_a_dropped_phone_connection_prints_no_traceback(self):
         import contextlib

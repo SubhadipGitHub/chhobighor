@@ -74,16 +74,21 @@ with sync_playwright() as p:
     page.goto(BASE + "/library")
     # (only read-only APIs here: /api/thumbs/missing would lease the page's work to this script)
     t0, st, items = time.time(), {}, []
-    while time.time() - t0 < 240:
+    while time.time() - t0 < 240:  # previews first ...
         page.wait_for_timeout(4000)
         items = api("/api/items?status=approved")["items"]
-        st = api("/api/faces/status")
-        if all(it.get("thumb") and it.get("colors") for it in items) and st["read"] + st["failed"] >= st["photos"]:
+        if all(it.get("thumb") and it.get("colors") for it in items):
             break
+    t1 = time.time()
+    while time.time() - t1 < 300:  # ... then faces (the model is 13 MB of TensorFlow.js)
+        st = api("/api/faces/status")
+        if st["read"] + st["failed"] >= st["photos"]:
+            break
+        page.wait_for_timeout(4000)
     check("previews made by the page", sum(1 for it in items if it.get("thumb")) == len(items),
           "%d of %d, %.0f s" % (sum(1 for it in items if it.get("thumb")), len(items), time.time() - t0))
     check("faces read by the face model", st.get("read", 0) + st.get("failed", 0) >= st.get("photos", 1),
-          "read %s, failed %s of %s photos" % (st.get("read"), st.get("failed"), st.get("photos")))
+          "read %s, failed %s of %s photos, %.0f s" % (st.get("read"), st.get("failed"), st.get("photos"), time.time() - t1))
     measured = [it for it in items if it.get("sharp") is not None]
     check("photos measured for smart review", len(measured) == len(items), "%d of %d" % (len(measured), len(items)))
     page.screenshot(path=os.path.join(OUT, "library.png"))

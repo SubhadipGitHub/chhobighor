@@ -91,6 +91,9 @@ jobs:
           python tools/smoke_build.py dist/Chhobighor --dir "$RUNNER_TEMP/app" --version "$VERSION"
 
       - name: Laptop screens in Safari's engine (WebKit), against the build
+        # Apple Silicon only: nearly every Mac a couple has now, and the Intel runners have
+        # no graphics, so WebKit there crawls (3 previews took 4 minutes).
+        if: matrix.mac == 'apple-silicon'
         run: |
           python -m pip install --quiet playwright
           python -m playwright install webkit

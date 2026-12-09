@@ -1899,6 +1899,14 @@ class _HttpServer(ThreadingHTTPServer):
     other error is still printed."""
     daemon_threads = True
 
+    def server_bind(self):
+        # HTTPServer.server_bind() looks up this computer's full name (socket.getfqdn)
+        # only to fill server_name, which the app never uses. On a Mac that resolves its
+        # own .local name, which took 35 s on GitHub's macOS machines: skip it.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = host, port
+
     def handle_error(self, request, client_address):
         if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
             return
