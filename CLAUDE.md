@@ -2,7 +2,7 @@
 
 Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. A laptop runs a small web server. Guests' phones join the same Wi-Fi with no internet, scan a QR code on the TV, and upload full-quality photos and videos. The laptop is the hub for collecting, reviewing, displaying and managing everything.
 
-**Current state: `VERSION = "0.11.0"`.** All five planned stages are built, plus laptop import (`/import`) and the offline/auto-open network card. Built:
+**Current state: `VERSION = "1.0.0"` (released 2026-12-09).** All five planned stages are built, plus laptop import (`/import`) and the offline/auto-open network card. Built:
 - guest uploads (stage 1);
 - review/approve, the event-filed library and the TV wall (stage 2);
 - the Library screen with capture times, moments, favourites, event fixes and album export (stage 3);
@@ -13,7 +13,7 @@ Chhobighor (ছবিঘর, "picture house") is an offline wedding photo wall. 
 - People in the Library: faces grouped as they are read, named by the couple (`face_people`);
 - a reel per guest: `/reel` makes one of the photos a person is in or a guest sent, or records one for each into `albums/Guest reels/`.
 
-There is no PRD in the repo. The user approved this staged plan on 2026-11-27, one PR per stage, and all five stages are now built. Next is a real-device rehearsal; bump to 1.0.0 after it. For reference, the plan's final stage was:
+There is no PRD in the repo. The user approved this staged plan on 2026-11-27, one PR per stage, and all five stages are now built. The user asked for 1.0.0 on 2026-12-09, before the real-device rehearsal; the guest pages were checked on emulated phones then (below), and the rehearsal on real phones, the TV and cameras is still to do. For reference, the plan's final stage was:
 - Stage 5: collages, frames and a first-run setup wizard.
 
 ## Commands
@@ -21,7 +21,7 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (121, about 30 s; PageScriptTest needs Node.js, else skipped)
+python -m unittest discover -s tests -v    # all tests (122, about 30 s; PageScriptTest needs Node.js, else skipped)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (untested)
 ```
@@ -218,7 +218,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
   - A phone is "welcomed" (`app["welcomed"]`, keyed by client IP, for `WELCOME_HOURS`) when it loads `/` or `/send`, or posts `/api/welcome`. The welcome page alone doesn't count.
   - `do_HEAD` exists only for these checks.
   - `welcome.html` detects Android's system sign-in WebView (`; wv)` in the user agent), which has no file chooser (AOSP CaptivePortalLogin doesn't implement `onShowFileChooser`). It then shows Continue plus "open Chrome" instead of Send. `guest.html` shows a similar note in any Android WebView.
-- **Networking.** `local_ipv4s()` collects private IPv4s (socket tricks plus `ipconfig`/`ip`/`ifconfig`) and ranks them. Windows Mobile Hotspot `192.168.137.1` ranks first, then phone-hotspot ranges, then LAN. `network_mode()` labels the result. `start_server()` binds `0.0.0.0` on the first free port from `port` to `port+5`.
+- **Networking.** `local_ipv4s()` collects private IPv4s (socket tricks plus `ipconfig`/`ip`/`ifconfig`) and ranks them. Windows Mobile Hotspot `192.168.137.1` ranks first, then phone-hotspot ranges, then LAN. `network_mode()` labels the result. `start_server()` binds `0.0.0.0` on the first free port from `port` to `port+5`, with `_HttpServer` (threads; `handle_error()` drops `ConnectionError`/`TimeoutError` silently, since phones leave mid-request all the time and a traceback per phone looks like a crash in the console, and prints anything else).
 
 ## Web pages (`web/`)
 
@@ -294,6 +294,8 @@ The tests start a real server on port 18765 or higher with a temp data folder an
 Module-level builders `jpeg_with_exif()` and `mp4_with_creation()` make tiny media with known capture times. `chunk()`/`upload()` accept `event=` and `modified=`, and `post()` sends JSON.
 
 Update those tests if that copy changes. Helpers: `upload()` returns an item's sha, and `move()` posts to `/api/items/move`. New server behaviour should come with a test in the same style.
+
+**Guest pages on emulated phones.** Playwright for Python is on the dev machine (not a dependency of the app); `python -m playwright install webkit` once. Drive `p.webkit` with `p.devices["iPhone 15"]` / `["iPhone SE"]` (WebKit is iPhone Safari's engine) and `p.chromium.launch(channel="msedge")` with `["Pixel 7"]` / `["Galaxy S9+"]` (Android Chrome's), against a server reached on the LAN address so it counts as a phone. Emulation sets the screen, pixel ratio, touch and user agent; unlike plain headless Edge it goes below 496 px. It is not a real phone: camera, file pickers, downloads, captive-portal windows and iOS Safari quirks still need real devices. Check 320 px wide (iPhone SE, Galaxy S9+) in Bengali too: the longest text and the smallest screen.
 
 For a visual check, run a server on a scratch `--folder`, seed it over HTTP, and screenshot it with headless Edge: `msedge --headless=new --screenshot=... --virtual-time-budget=6000 http://localhost:PORT/review`. Use the GPU (no `--disable-gpu`), or the wall's blur renders wrongly. Headless Edge has a minimum viewport width of 496 px: a 390 px screenshot is a crop, not a phone layout, so check phone pages at about 520 px. Loading `/library` in headless Edge with a long virtual-time budget really runs `thumbs.js` and makes previews.
 

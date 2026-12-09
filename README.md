@@ -350,7 +350,7 @@ build_windows.bat    optional: makes a single Chhobighor.exe with PyInstaller
 
 ## Before the wedding
 
-All five planned stages are built. What's left is a dress rehearsal on the real laptop, TV and phones:
+This is version 1.0.0. The guest pages have been tried on emulated iPhones and Android phones (the iPhone's WebKit engine and Android's Chrome engine, down to 320-pixel-wide screens, in English and Bengali). They have not been tried on real phones yet, so do a dress rehearsal on the real laptop, TV and phones:
 
 - Run the phone test above with Android and iPhone guests.
 - Approve photos and watch the wall for a while in each frame style.
