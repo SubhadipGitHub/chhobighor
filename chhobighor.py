@@ -84,6 +84,7 @@ DEFAULT_CONFIG = {
     "ftp_dest": "approved",        # approved (straight to the wall) or review
     "face_search": False,          # "Find me": guests find photos they're in with a selfie
     "face_match": 45,              # how close a face must be to the selfie (distance x 100; lower is stricter)
+    "face_people": False,          # the Library's People view: faces in photos grouped, and named by the couple
 }
 
 INDEX_FORMAT = 1
@@ -107,7 +108,7 @@ INT_RANGES = {
     "music_volume": (0, 100), "video_volume": (0, 100), "album_target": (0, 1000),
     "ftp_port": (1025, 65535), "face_match": (35, 60),
 }
-BOOLS = ("wall_captions", "wall_sound", "music_shuffle", "ftp_enabled", "face_search")
+BOOLS = ("wall_captions", "wall_sound", "music_shuffle", "ftp_enabled", "face_search", "face_people")
 FTP_TEXT = ("ftp_user", "ftp_password", "ftp_from", "ftp_event", "ftp_dest")
 FOLDER_KEYS = ("backup_folder", "music_folder")  # checked (and created if missing) when saved
 EDITABLE = ("couple", "events", "wifi_name", "wifi_password", "wall_frame", "guest_language",
@@ -278,6 +279,18 @@ SELFIE_MIN_FACE = 0.12      # the face must be at least this share of the selfie
 SELFIE_CROWD = 0.45         # ... and no other face this big (share of its area): "just you, please"
 SELFIE_SAME_MAX = 0.62      # an angle this far from the guest's other selfies is someone else
 MATCH_KEEP = 0.60           # distances kept in the match index (the loosest face_match allowed)
+# People in the Library: as a photo's faces are read, each joins the group of faces it is
+# nearest to (or starts one), and the couple names groups. Groups are saved with the faces,
+# so nothing is ever compared again in bulk (grouping 9,000 faces at once took 15 s).
+PEOPLE_SAME = 0.42          # one person across photos (a selfie read 0.32 from its photo; the closest two people 0.46)
+PEOPLE_GUESS = 0.50         # an unnamed group this close to a named one is offered as "Is this Riya?"
+PEOPLE_MIN_FACE = 0.04      # narrower faces (a share of the photo's width) aren't grouped: the crowd behind
+PEOPLE_MIN_PHOTOS = 2       # an unnamed group is offered once it is in this many photos
+PEOPLE_SUGGEST = 24         # unnamed groups sent to the Library at a time
+PEOPLE_NAME_MAX = 40
+PEOPLE_MAX = 500
+FACE_ID_RE = re.compile(r"^[0-9a-f]{64}\.\d{1,6}$")   # a face, and the group it started: "<photo sha>.<n>"
+PERSON_ID_RE = re.compile(r"^([0-9a-f]{12}|f[0-9a-f]{64})$")  # named by the couple, or "f" + a Find me phone
 # "My photos": each phone keeps a random id (web/device.js: localStorage, mirrored in
 # this cookie so <img> requests carry it). Sidecars keep only its SHA-256 ("owners").
 DEVICE_COOKIE = "chg_dev"
@@ -1031,6 +1044,21 @@ def descriptor_from(text):
     return d if all(math.isfinite(x) and -10 < x < 10 for x in d) else None
 
 
+def descriptor_text(d):
+    """The other way round: a descriptor as the text faces.js sends."""
+    return base64.b64encode(struct.pack("<128f", *d)).decode("ascii")
+
+
+def person_name(text):
+    """A name the couple typed for a person, tidied, or None if it can't be one."""
+    if not isinstance(text, str):
+        return None
+    text = " ".join(text.split())
+    if not 1 <= len(text) <= PEOPLE_NAME_MAX or any(ord(c) < 32 for c in text):
+        return None
+    return text
+
+
 def match_faces(selfies, faces, threshold):
     """[(distance, sha)] for photos with a face closer than `threshold` (Euclidean) to any
     of a guest's selfie descriptors, closest first. `faces` is {sha: [descriptor, ...]}.
@@ -1072,6 +1100,11 @@ class FaceIndex:
       verdict for angles that weren't usable, and the photos it said "not me" to.
     - The match index (`self.match`: phone -> {sha: distance}, up to MATCH_KEEP) is kept
       up to date as photos and selfies are read, so a guest's request is a lookup.
+    - People (the Library): each face read joins the nearest group of faces within
+      PEOPLE_SAME, or starts one (its id is the face's, "<sha>.<n>"); the group is
+      saved on the face's line ("g"). The couple names groups: .faces/people.json holds
+      {"people": {id: {"name", "g": [groups], "no": [photos it isn't them in]}},
+      "hidden": [groups]}.
     Neither folder is ever served to phones or backed up. forget_all() deletes both."""
 
     def __init__(self, root):
@@ -1079,8 +1112,14 @@ class FaceIndex:
         self.log = os.path.join(self.dir, "faces.jsonl")
         self.selfie_dir = os.path.join(root, ".selfies")
         self.guests_path = os.path.join(self.selfie_dir, "guests.json")
+        self.people_path = os.path.join(self.dir, "people.json")
         self.lock = threading.Lock()
         self.faces = {}       # sha -> [descriptor] (photos with at least one face)
+        self.fmeta = {}       # sha -> [(box, group)] beside self.faces[sha]; group "" = not grouped
+        self.groups = {}      # group -> {sha: face index}: one person's face across photos
+        self.gdesc = {}       # group -> the descriptor faces are compared with (the face that started it)
+        self.people = {}      # person id -> {"name", "g": [groups], "no": [shas]}
+        self.hidden = set()   # groups the couple hid (a waiter, a face on a poster)
         self.boxes = {}       # sha -> number of faces found
         self.read = set()     # photos whose faces are known (also those with none)
         self.failed = set()   # the laptop browser couldn't decode these
@@ -1093,6 +1132,7 @@ class FaceIndex:
         self._load()
 
     def _load(self):
+        regroup = {}  # photos whose faces were read before grouping (kept in order)
         try:
             with open(self.log, "r", encoding="utf-8") as fh:
                 for line in fh:
@@ -1103,9 +1143,49 @@ class FaceIndex:
                     sha = rec.get("id") if isinstance(rec, dict) else None
                     if not isinstance(sha, str) or not SHA_RE.match(sha) or not isinstance(rec.get("f"), list):
                         continue
-                    ds = [descriptor_from(f.get("d")) for f in rec["f"] if isinstance(f, dict)]
-                    self._put(sha, [d for d in ds if d])
+                    entries, old = [], False
+                    for f in rec["f"]:
+                        d = descriptor_from(f.get("d")) if isinstance(f, dict) else None
+                        if not d:
+                            continue
+                        b = f.get("b")
+                        if not (isinstance(b, list) and len(b) == 4 and all(
+                                isinstance(x, (int, float)) and not isinstance(x, bool) for x in b)):
+                            b = [0, 0, 0, 0]
+                        g = f.get("g")
+                        if not isinstance(g, str) or (g and not FACE_ID_RE.match(g)):
+                            g, old = "", True  # read before faces were grouped
+                        if g and g not in self.gdesc:
+                            self.gdesc[g] = d  # a group's first face in the file is the one that started it
+                        entries.append((b, d, g))
+                    self._put(sha, entries)
+                    if old:
+                        regroup[sha] = True
+                    else:
+                        regroup.pop(sha, None)
         except OSError:
+            pass
+        if regroup:  # once, after an update: group those faces now and save the groups
+            for sha in regroup:
+                if sha in self.fmeta:
+                    self._put(sha, [(b, d, self._group_face(sha, i, d, b))
+                                    for i, (d, (b, _g)) in enumerate(zip(self.faces[sha], self.fmeta[sha]))])
+            try:
+                self._rewrite()
+            except OSError:
+                pass
+        try:
+            with open(self.people_path, "r", encoding="utf-8") as fh:
+                saved = json.load(fh)
+            for pid, p in (saved.get("people") or {}).items():
+                name = person_name(p.get("name")) if isinstance(p, dict) else None
+                if re.match(r"^[0-9a-f]{12}$", pid) and name:
+                    self.people[pid] = {
+                        "name": name,
+                        "g": [g for g in p.get("g", []) if isinstance(g, str) and FACE_ID_RE.match(g)],
+                        "no": [x for x in p.get("no", []) if isinstance(x, str) and SHA_RE.match(x)]}
+            self.hidden = {g for g in saved.get("hidden", []) if isinstance(g, str) and FACE_ID_RE.match(g)}
+        except (OSError, ValueError, AttributeError, TypeError):
             pass
         try:
             with open(self.guests_path, "r", encoding="utf-8") as fh:
@@ -1144,13 +1224,54 @@ class FaceIndex:
         except OSError:
             pass
 
-    def _put(self, sha, ds):
+    def _put(self, sha, entries):
+        """Keep a photo's faces: [(box, descriptor, group)], replacing any read before."""
+        for _b, g in self.fmeta.get(sha, ()):
+            members = self.groups.get(g)
+            if members is not None:
+                members.pop(sha, None)
+                if not members:
+                    del self.groups[g]
         self.read.add(sha)
-        self.boxes[sha] = len(ds)
-        if ds:
-            self.faces[sha] = ds
+        self.boxes[sha] = len(entries)
+        if entries:
+            self.faces[sha] = [d for _b, d, _g in entries]
+            self.fmeta[sha] = [(b, g) for b, _d, g in entries]
         else:
             self.faces.pop(sha, None)
+            self.fmeta.pop(sha, None)
+        for i, (_b, _d, g) in enumerate(entries):
+            if g:
+                self.groups.setdefault(g, {}).setdefault(sha, i)
+
+    def _group_face(self, sha, i, d, box):
+        """The group for face `i` of photo `sha`: the nearest within PEOPLE_SAME, or a new
+        one it starts. Small faces aren't grouped (""). About 2 microseconds a group."""
+        if box[2] < PEOPLE_MIN_FACE:
+            return ""
+        best, gid = PEOPLE_SAME, ""
+        for g, gd in self.gdesc.items():
+            x = math.dist(d, gd)
+            if x < best:
+                best, gid = x, g
+        if not gid:
+            gid, k = "%s.%d" % (sha, i), 0
+            while gid in self.gdesc:  # the photo was read again: a new id for a new group
+                k += 1
+                gid = "%s.%d" % (sha, i + 100 * k)
+            self.gdesc[gid] = d
+        return gid
+
+    def _rewrite(self):
+        """faces.jsonl again, one line per photo (after grouping faces read before groups)."""
+        os.makedirs(self.dir, exist_ok=True)
+        tmp = self.log + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            for sha in self.boxes:
+                f = [{"b": b, "d": descriptor_text(d), "g": g}
+                     for d, (b, g) in zip(self.faces.get(sha, ()), self.fmeta.get(sha, ()))]
+                fh.write(json.dumps({"id": sha, "f": f}, separators=(",", ":")) + "\n")
+        replace_retry(tmp, self.log)
 
     def _set_descriptors(self, owner):
         """Rebuild this guest's descriptors and their whole match index (on a selfie change)."""
@@ -1178,13 +1299,18 @@ class FaceIndex:
     def record(self, sha, faces):
         """Store the faces found in a photo: [(box, descriptor text)], and match them
         against every guest's selfies now (a few faces x a few selfies each: cheap)."""
-        line = json.dumps({"id": sha, "f": [{"b": b, "d": d} for b, d in faces]}, separators=(",", ":"))
         with self.lock:
+            entries = []
+            for i, (b, text) in enumerate(faces):
+                d = descriptor_from(text)
+                entries.append((b, d, self._group_face(sha, i, d, b)))
+            line = json.dumps({"id": sha, "f": [{"b": b, "d": text, "g": g} for (b, text), (_b, _d, g)
+                                                in zip(faces, entries)]}, separators=(",", ":"))
             os.makedirs(self.dir, exist_ok=True)
             with open(self.log, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
-            ds = [descriptor_from(d) for _b, d in faces]
-            self._put(sha, ds)
+            self._put(sha, entries)
+            ds = [d for _b, d, _g in entries]
             for owner, sds in self.guest_d.items():
                 hit = match_faces(sds, {sha: ds}, MATCH_KEEP) if ds else []
                 if hit:
@@ -1222,7 +1348,7 @@ class FaceIndex:
     def stats(self):
         with self.lock:
             return {"read": len(self.read), "faces": sum(self.boxes.values()), "failed": len(self.failed),
-                    "guests": len(self.guest_d), "waiting": len(self.waiting)}
+                    "guests": len(self.guest_d), "waiting": len(self.waiting), "people": len(self.people)}
 
     # -- selfies
     def add_selfie(self, owner, angle, data):
@@ -1326,6 +1452,7 @@ class FaceIndex:
                 shutil.rmtree(d, ignore_errors=True)
             self.faces, self.boxes, self.read, self.failed, self.leases = {}, {}, set(), set(), {}
             self.guests, self.guest_d, self.waiting, self.match = {}, {}, {}, {}
+            self.fmeta, self.groups, self.gdesc, self.people, self.hidden = {}, {}, {}, {}, set()
             self.version += 1
 
     def matches(self, owner, threshold):
@@ -1342,6 +1469,198 @@ class FaceIndex:
         with self.lock:
             d = self.match.get(owner, {}).get(sha)
             return d is not None and d < threshold and sha not in self.guests.get(owner, {}).get("notme", [])
+
+    # -- people (the Library's People view)
+    def _save_people(self):
+        os.makedirs(self.dir, exist_ok=True)
+        write_json(self.people_path, {"people": self.people, "hidden": sorted(self.hidden)}, compact=True)
+        self.version += 1
+
+    def _person_called(self, name):
+        key = name.casefold()
+        return next((pid for pid, p in self.people.items() if p["name"].casefold() == key), None)
+
+    def _face_of(self, g, among=None):
+        """(sha, box) of one of a group's faces: the one that started it if it's in `among`."""
+        members = self.groups.get(g) or {}
+        first = g.split(".")[0]
+        pick = [first] if first in members else []
+        pick += [s for s in members if among is None or s in among]
+        if not pick:
+            return None
+        return pick[0], self.fmeta[pick[0]][members[pick[0]]][0]
+
+    def people_named(self):
+        """The people the couple named: [{id, name, shas, face}]."""
+        with self.lock:
+            out = []
+            for pid, p in self.people.items():
+                shas = set()
+                for g in p["g"]:
+                    shas.update(self.groups.get(g, ()))
+                shas.difference_update(p["no"])
+                face = next((f for f in (self._face_of(g, shas) for g in p["g"]) if f), None)
+                out.append({"id": pid, "name": p["name"], "shas": shas, "face": face})
+            return out
+
+    def unnamed(self, limit, among):
+        """Groups of faces nobody has named or hidden, in the most photos of `among` first:
+        ([{id, count, faces: [(sha, box)], guess: {id, name} or None}], how many there are)."""
+        with self.lock:
+            taken = set(self.hidden)
+            for p in self.people.values():
+                taken.update(p["g"])
+            counts = []
+            for g, members in self.groups.items():
+                if g not in taken:
+                    n = sum(1 for sha in members if sha in among)
+                    if n >= PEOPLE_MIN_PHOTOS:
+                        counts.append((-n, g))
+            counts.sort()
+            named = [(g, pid) for pid, p in self.people.items() for g in p["g"] if g in self.gdesc]
+            out = []
+            for n, g in counts[:limit]:
+                members = self.groups[g]
+                faces = [(sha, self.fmeta[sha][i][0]) for sha, i in members.items() if sha in among][:3]
+                best, guess = PEOPLE_GUESS, None
+                for ng, pid in named:
+                    x = math.dist(self.gdesc[g], self.gdesc[ng])
+                    if x < best:
+                        best, guess = x, pid
+                out.append({"id": g, "count": -n, "faces": faces,
+                            "guess": {"id": guess, "name": self.people[guess]["name"]} if guess else None})
+            return out, len(counts)
+
+    def name_group(self, g, name, photo=None):
+        """Name a group of faces; a person already called that (any case) gets it too.
+        Returns the person's id, None for an unknown group, or False when there are
+        PEOPLE_MAX people already."""
+        with self.lock:
+            if g not in self.groups:
+                return None
+            pid = self._person_called(name)
+            if pid is None and len(self.people) >= PEOPLE_MAX:
+                return False
+            for other in self.people.values():
+                if g in other["g"]:
+                    other["g"].remove(g)
+            self.hidden.discard(g)
+            if pid is None:
+                pid = secrets.token_hex(6)
+                self.people[pid] = {"name": name, "g": [], "no": []}
+            p = self.people[pid]
+            p["g"].append(g)
+            if photo in p["no"]:
+                p["no"].remove(photo)  # named in that very photo: it is them after all
+            for k in [k for k, q in self.people.items() if not q["g"]]:
+                del self.people[k]  # someone whose only group went to another name
+            self._save_people()
+            return pid
+
+    def rename(self, pid, name):
+        """Rename a person; to the name of another, the two become one. Returns the id kept."""
+        with self.lock:
+            p = self.people.get(pid)
+            if not p:
+                return None
+            other = self._person_called(name)
+            if other and other != pid:
+                into = self.people[other]
+                into["g"] += [g for g in p["g"] if g not in into["g"]]
+                into["no"] = sorted(set(into["no"]) | set(p["no"]))
+                del self.people[pid]
+                pid = other
+            else:
+                p["name"] = name
+            self._save_people()
+            return pid
+
+    def remove_person(self, pid):
+        """Forget a name: its faces go back to "Who's this?"."""
+        with self.lock:
+            if self.people.pop(pid, None) is None:
+                return None
+            self._save_people()
+            return pid
+
+    def hide(self, g):
+        with self.lock:
+            if g not in self.groups:
+                return None
+            for p in self.people.values():
+                if g in p["g"]:
+                    p["g"].remove(g)
+            for k in [k for k, q in self.people.items() if not q["g"]]:
+                del self.people[k]
+            self.hidden.add(g)
+            self._save_people()
+            return g
+
+    def unhide_all(self):
+        with self.lock:
+            n = len(self.hidden)
+            self.hidden = set()
+            self._save_people()
+            return n
+
+    def not_in(self, pid, sha):
+        """The couple says this person isn't in this photo."""
+        with self.lock:
+            p = self.people.get(pid)
+            if not p:
+                return None
+            if sha not in p["no"]:
+                p["no"].append(sha)
+                self._save_people()
+            return pid
+
+    def photo_faces(self, sha):
+        """The grouped faces in one photo, with the person each is: [{i, b, group, person}]."""
+        with self.lock:
+            named = {g: pid for pid, p in self.people.items() for g in p["g"]}
+            out = []
+            for i, (b, g) in enumerate(self.fmeta.get(sha, ())):
+                if not g or g in self.hidden:
+                    continue
+                pid = named.get(g)
+                if pid and sha in self.people[pid]["no"]:
+                    pid = None
+                out.append({"i": i, "b": b, "group": g,
+                            "person": {"id": pid, "name": self.people[pid]["name"], "source": "named"} if pid else None})
+            return out
+
+    def _guest_face(self, owner, sha):
+        """Which face in the photo is this Find me guest's (the nearest to their selfies)."""
+        ds, mine = self.faces.get(sha, ()), self.guest_d.get(owner, ())
+        if not ds or not mine:
+            return None
+        return min(range(len(ds)), key=lambda k: min(math.dist(ds[k], x) for x in mine))
+
+    def find_people(self, threshold):
+        """Guests who set up Find me, as people: [(owner, {sha}, (sha, box) of their closest match)].
+        Read from the match index: nothing is compared here but one photo's faces each."""
+        with self.lock:
+            out = []
+            for owner, hits in self.match.items():
+                notme = set(self.guests.get(owner, {}).get("notme", ()))
+                shas = {s for s, d in hits.items() if d < threshold and s not in notme}
+                if shas:
+                    best = min(shas, key=lambda s: (hits[s], s))
+                    i = self._guest_face(owner, best)
+                    out.append((owner, shas, (best, self.fmeta[best][i][0]) if i is not None else None))
+            return out
+
+    def guests_in(self, sha, threshold):
+        """[(owner, face index)] for Find me guests matched in this photo."""
+        with self.lock:
+            out = []
+            for owner, hits in self.match.items():
+                d = hits.get(sha)
+                if d is not None and d < threshold and sha not in self.guests.get(owner, {}).get("notme", ()):
+                    i = self._guest_face(owner, sha)
+                    if i is not None:
+                        out.append((owner, i))
+            return out
 
 
 class FolderImport:
@@ -2660,7 +2979,7 @@ class Store:
         with self.lock:
             return [self.public(sha, self.items[sha]) for sha in ids if sha in self.items]
 
-    def library_sections(self, view="moments", fav=False, event=None, gap_minutes=45):
+    def library_sections(self, view="moments", fav=False, event=None, gap_minutes=45, people=None, sort="count"):
         """The Library's layout without the item records: groups (events, or guests)
         of sections (moments) holding ids, so the page builds placeholders and loads
         records only for what scrolls into view (POST /api/items/details).
@@ -2690,7 +3009,22 @@ class Store:
             return {"key": key, "start": start, "end": end, "count": len(ids), "ids": ids, "sigs": sigs, "sig": whole}
 
         groups = []
-        if view == "loved":  # guests' hearts, most first
+        if view == "people":  # who is in each photo; a photo with two people is in both
+            taken = [p["id"] for p in sorted(shown, key=lambda p: (p["taken_at"], p["id"]))]
+            seen = set()
+            for person in people or ():
+                ids = [i for i in taken if i in person["shas"]]
+                if ids:
+                    seen.update(ids)
+                    groups.append({"title": person["name"], "kind": "person", "key": person["id"],
+                                   "source": person["source"], "face": self.face_json(person["face"]),
+                                   "count": len(ids), "sections": [section("p|" + person["id"], ids)]})
+            if sort == "name":
+                groups.sort(key=lambda g: (g["title"].casefold(), -g["count"]))
+            else:
+                groups.sort(key=lambda g: (-g["count"], g["title"].casefold()))
+            shown = [by_id[i] for i in taken if i in seen]
+        elif view == "loved":  # guests' hearts, most first
             ids = [p["id"] for p in sorted((p for p in shown if p["likes"]),
                                            key=lambda p: (-p["likes"], p["taken_at"], p["id"]))]
             if ids:
@@ -2843,6 +3177,81 @@ class Store:
                                and os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT)
                 cached = self._face_photos = (self.version, [p[-1] for p in order])
         return self.faceidx.wanted(cached[1], limit)
+
+    def guest_names(self):
+        """Phone hash -> the name it sends photos with most (for Find me guests in People)."""
+        with self.lock:
+            seen = {}
+            for it in self.items.values():
+                name = " ".join((it["meta"].get("guest") or "").split())
+                if name:
+                    for o in it["meta"].get("owners") or ():
+                        c = seen.setdefault(o, {})
+                        c[name] = c.get(name, 0) + 1
+        return {o: max(c, key=lambda n: (c[n], n)) for o, c in seen.items()}
+
+    def people(self, find_on, threshold):
+        """Everyone the Library can sort photos by: the people the couple named and, with
+        Find me on, guests who set it up, by the name they send photos with. One name (any
+        case) is one person. [{id, name, shas, face, source: named|findme}]."""
+        out, by_name = [], {}
+        for p in self.faceidx.people_named():
+            p["source"] = "named"
+            out.append(p)
+            by_name[p["name"].casefold()] = p
+        if find_on:
+            names = self.guest_names()
+            for owner, shas, face in self.faceidx.find_people(threshold):
+                name = names.get(owner)
+                if not name:
+                    continue  # never sent a photo with a name: nothing to call them
+                p = by_name.get(name.casefold())
+                if p:
+                    p["shas"] = p["shas"] | shas
+                    p["face"] = p["face"] or face
+                else:
+                    p = {"id": "f" + owner, "name": name, "shas": shas, "face": face, "source": "findme"}
+                    out.append(p)
+                    by_name[name.casefold()] = p
+        return out
+
+    def face_json(self, face):
+        if not face:
+            return None
+        sha, box = face
+        return {"id": sha, "b": box, "thumb": sha in self.thumbs}
+
+    def people_page(self, find_on, threshold):
+        """GET /api/people: the people (photo counts are approved photos) and the groups of
+        faces still to name."""
+        with self.lock:
+            approved = {sha for sha, it in self.items.items() if it["meta"]["status"] == "approved"}
+        people = [{"id": p["id"], "name": p["name"], "count": len(p["shas"] & approved),
+                   "face": self.face_json(p["face"]), "source": p["source"]}
+                  for p in self.people(find_on, threshold)]
+        people.sort(key=lambda p: (-p["count"], p["name"].casefold()))
+        unnamed, total = self.faceidx.unnamed(PEOPLE_SUGGEST, approved)
+        for u in unnamed:
+            u["faces"] = [self.face_json(f) for f in u["faces"]]
+        st = self.faceidx.stats()
+        with self.faceidx.lock:
+            hidden = len(self.faceidx.hidden)
+        return {"people": people, "unnamed": unnamed, "unnamed_total": total, "hidden": hidden,
+                "read": st["read"], "faces": st["faces"]}
+
+    def photo_people(self, sha, find_on, threshold):
+        """GET /api/people/photo: the faces in one photo and who they are."""
+        faces = self.faceidx.photo_faces(sha)
+        if find_on:
+            names = self.guest_names()
+            by_i = {f["i"]: f for f in faces}
+            for owner, i in self.faceidx.guests_in(sha, threshold):
+                f, name = by_i.get(i), names.get(owner)
+                if f and name and not f["person"]:
+                    f["person"] = {"id": "f" + owner, "name": name, "source": "findme"}
+        for f in faces:
+            f["thumb"] = sha in self.thumbs
+        return faces
 
     def findable(self, it):
         """May "Find me" show this item? Approved photos the couple hasn't left out."""
@@ -3495,12 +3904,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def fresh_etag(self):
+    def fresh_etag(self, extra=None):
         """For the list APIs pages poll every few seconds. Returns (etag, unchanged).
-        The tag is the data version plus the settings version, so a poll made with
-        `fetch(..., {cache: "no-cache"})` gets a body-less 304 until something changes.
-        When unchanged, the 304 has already been sent."""
-        tag = '"%d-%d"' % (self.app["store"].version, self.app.get("config_version", 0))
+        The tag is the data version plus the settings version (and `extra`, such as the
+        face index's), so a poll made with `fetch(..., {cache: "no-cache"})` gets a
+        body-less 304 until something changes. When unchanged, the 304 has already been sent."""
+        tag = '"%d-%d%s"' % (self.app["store"].version, self.app.get("config_version", 0),
+                             "" if extra is None else "-%d" % extra)
         if self.headers.get("If-None-Match") == tag:
             self.send_response(304)
             self.send_header("ETag", tag)
@@ -3709,6 +4119,42 @@ class Handler(BaseHTTPRequestHandler):
             return json.loads(raw.decode("utf-8") or "null")
         except (UnicodeDecodeError, ValueError):
             return None
+
+    def handle_people(self):
+        """POST /api/people: the couple names faces in the Library.
+        {action: name, group, name[, photo]} | {action: rename, id, name} | {action: remove, id}
+        | {action: hide, group} | {action: unhide} | {action: notin, id, photo}."""
+        body = self.read_json()
+        body = body if isinstance(body, dict) else {}
+        fx, action = self.app["store"].faceidx, body.get("action")
+        group, pid, photo = body.get("group"), body.get("id"), body.get("photo")
+        group = group if isinstance(group, str) and FACE_ID_RE.match(group) else None
+        pid = pid if isinstance(pid, str) and PERSON_ID_RE.match(pid) else None
+        photo = photo if isinstance(photo, str) and SHA_RE.match(photo) else None
+        name = person_name(body.get("name"))
+        if action in ("name", "rename") and not name:
+            return self.send_json(400, {"error": "Give a name (up to %d characters)." % PEOPLE_NAME_MAX})
+        if action == "name" and group:
+            done = fx.name_group(group, name, photo)
+            if done is False:
+                return self.send_json(409, {"error": "That's %d people already." % PEOPLE_MAX})
+        elif action == "rename" and pid:
+            done = fx.rename(pid, name)
+        elif action == "remove" and pid:
+            done = fx.remove_person(pid)
+        elif action == "hide" and group:
+            done = fx.hide(group)
+        elif action == "unhide":
+            done = fx.unhide_all()
+        elif action == "notin" and pid and photo:
+            # a Find me guest isn't in it either: the same as their own "Not me"
+            done = fx.not_in(pid, photo) if len(pid) == 12 else (pid if fx.not_me(pid[1:], photo) else None)
+        else:
+            return self.send_json(400, {"error": "Send action: name, rename, remove, hide, unhide or notin, "
+                                                 "with the group, id, name or photo it needs."})
+        if done is None:
+            return self.send_json(404, {"error": "No such person or group of faces."})
+        return self.send_json(200, {"ok": True, "id": done if isinstance(done, str) else None})
 
     def handle_cover(self):
         """The Library posts the gallery cover: a JPEG it drew from an approved photo
@@ -4039,16 +4485,19 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/library/sections":
                 q = parse_qs(url.query, keep_blank_values=True)
                 view = (q.get("view") or ["moments"])[0]
-                if view not in ("moments", "guests", "loved"):
-                    return self.send_json(400, {"error": "view must be moments, guests or loved."})
-                tag, unchanged = self.fresh_etag()
+                if view not in ("moments", "guests", "loved", "people"):
+                    return self.send_json(400, {"error": "view must be moments, guests, loved or people."})
+                people_on, find_on = bool(cfg.get("face_people")), bool(cfg.get("face_search"))
+                tag, unchanged = self.fresh_etag(store.faceidx.version if view == "people" else None)
                 if unchanged:
                     return
+                people = store.people(find_on, self.face_threshold()) if view == "people" and people_on else []
                 body = store.library_sections(view, q.get("fav") == ["1"], (q.get("event") or [None])[0],
-                                              int(cfg["moment_gap_minutes"]))
+                                              int(cfg["moment_gap_minutes"]), people,
+                                              "name" if q.get("sort") == ["name"] else "count")
                 body.update(counts=store.counts(), events=cfg["events"], albums=store.albums(),
                             settings=dict(store.settings), cover_ok=bool(store.cover(open_only=False)),
-                            album_target=int(cfg.get("album_target", 0)), find_me=bool(cfg.get("face_search")))
+                            album_target=int(cfg.get("album_target", 0)), find_me=find_on, people_on=people_on)
                 return self.send_json(200, body, etag=tag)
             if path == "/api/music":
                 cache = music_tracks(self.app, 0 if parse_qs(url.query).get("fresh") == ["1"] else 20.0)
@@ -4064,8 +4513,25 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/album":
                 return self.send_json(200, {"plan": store.album_plan(), "couple": cfg["couple"],
                                             "album_target": int(cfg.get("album_target", 0))})
+            if path == "/api/people":
+                if not cfg.get("face_people"):
+                    return self.send_json(200, {"on": False})
+                tag, unchanged = self.fresh_etag(store.faceidx.version)
+                if unchanged:
+                    return
+                body = store.people_page(bool(cfg.get("face_search")), self.face_threshold())
+                body["on"] = True
+                return self.send_json(200, body, etag=tag)
+            if path == "/api/people/photo":
+                sha = (parse_qs(url.query).get("id") or [""])[0]
+                if not SHA_RE.match(sha) or sha not in store.items:
+                    return self.send_json(404, {"error": "Unknown photo."})
+                if not cfg.get("face_people"):
+                    return self.send_json(200, {"on": False, "faces": []})
+                return self.send_json(200, {"on": True, "faces": store.photo_people(
+                    sha, bool(cfg.get("face_search")), self.face_threshold())})
             if path == "/api/faces/missing":
-                if not cfg.get("face_search"):
+                if not (cfg.get("face_search") or cfg.get("face_people")):
                     return self.send_json(200, {"off": True, "items": [], "left": 0})
                 items, left = store.faces_wanted()
                 return self.send_json(200, {"off": False, "items": items, "left": left})
@@ -4073,7 +4539,8 @@ class Handler(BaseHTTPRequestHandler):
                 with store.lock:
                     photos = sum(1 for it in store.items.values() if it["meta"]["status"] != "rejected"
                                  and os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT)
-                return self.send_json(200, dict(store.faceidx.stats(), on=bool(cfg.get("face_search")), photos=photos))
+                return self.send_json(200, dict(store.faceidx.stats(), on=bool(cfg.get("face_search")),
+                                                people_on=bool(cfg.get("face_people")), photos=photos))
             m = SELFIE_RE.match(path)
             if m and m.group(2):
                 found = store.faceidx.selfie_path(m.group(1))
@@ -4277,6 +4744,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.handle_spread()
         if path == "/api/reel" and self.is_laptop():
             return self.handle_reel()
+        if path == "/api/people" and self.is_laptop():
+            return self.handle_people()
         if path == "/api/faces/forget-all" and self.is_laptop():
             self.read_json()
             self.app["store"].faceidx.forget_all()

@@ -2129,6 +2129,137 @@ class ServerTest(unittest.TestCase):
             cfg.update(face_search=False, face_match=45)
             store.faceidx.forget_all()
 
+    # -- People in the Library
+    def test_people_in_the_library(self):
+        cfg, store = self.app["config"], self.store
+        fx = store.faceidx
+        ma, baba, riya = face_vec(21), face_vec(22), face_vec(23)
+        big, small = [0.3, 0.2, 0.2, 0.25], [0.1, 0.1, 0.02, 0.03]
+        tok = "people-phone-riya-0123456789"
+
+        def faces(sha, *found):
+            self.assertEqual(self.post("/api/faces/" + sha, {"faces": [{"b": b, "d": packed(v)} for b, v in found]})[0], 200)
+
+        def people():
+            return self.req("GET", "/api/people")[1]
+
+        def act(**body):
+            return self.post("/api/people", body)
+
+        def titles(query=""):
+            return [(g["title"], g["count"]) for g in self.req("GET", "/api/library/sections?view=people" + query)[1]["groups"]]
+
+        def photo(sha):
+            return sorted((f["person"] or {}).get("name", "?") for f in self.req("GET", "/api/people/photo?id=" + sha)[1]["faces"])
+
+        try:
+            self.assertEqual(people(), {"on": False})
+            self.assertEqual(self.req("GET", "/api/people/photo?id=" + "0" * 64)[0], 404)
+            cfg["face_people"] = True  # faces are read while either face setting is on
+            self.assertFalse(self.req("GET", "/api/faces/missing")[1]["off"])
+            p1, p2, p3, p4 = [self.upload(os.urandom(3000), name="P%d.jpg" % i, guest="Mitu") for i in range(4)]
+            self.move([p1, p2, p3, p4], "approved")
+            faces(p1, (big, face_vec(31, 0.004, ma)), (big, face_vec(32, 0.004, baba)))
+            faces(p2, (big, face_vec(33, 0.004, ma)))
+            faces(p3, (big, face_vec(34, 0.004, baba)), (small, face_vec(99)))  # the crowd behind isn't grouped
+            faces(p4, (big, face_vec(35, 0.004, ma)))
+
+            # Unnamed groups, in the most photos first; a group's id is the face that started it
+            body = people()
+            self.assertEqual(body["people"], [])
+            self.assertEqual([(u["id"], u["count"]) for u in body["unnamed"]], [(p1 + ".0", 3), (p1 + ".1", 2)])
+            self.assertEqual(body["unnamed"][0]["faces"][0], {"id": p1, "b": big, "thumb": False})
+            g_ma, g_baba = p1 + ".0", p1 + ".1"
+
+            # Naming a group tags every photo with that face, and each one read later
+            st, r = act(action="name", group=g_ma, name="  Ma  ")
+            self.assertEqual(st, 200)
+            ma_id = r["id"]
+            body = people()
+            self.assertEqual([(p["name"], p["count"], p["source"]) for p in body["people"]], [("Ma", 3, "named")])
+            self.assertEqual([u["id"] for u in body["unnamed"]], [g_baba])
+            p5 = self.upload(os.urandom(3000), name="P5.jpg", guest="Mitu")
+            self.move([p5], "approved")
+            faces(p5, (big, face_vec(36, 0.004, ma)))
+            self.assertEqual(people()["people"][0]["count"], 4)
+            self.assertEqual(act(action="name", group=g_baba, name="Baba")[0], 200)
+
+            # The People view: most photos first, or A-Z; a photo with both is in both
+            self.assertEqual(titles(), [("Ma", 4), ("Baba", 2)])
+            self.assertEqual(titles("&sort=name"), [("Baba", 2), ("Ma", 4)])
+            groups = self.req("GET", "/api/library/sections?view=people")[1]["groups"]
+            self.assertIn(p1, groups[0]["sections"][0]["ids"])
+            self.assertIn(p1, groups[1]["sections"][0]["ids"])
+            self.assertEqual(titles("&fav=1"), [])
+            self.assertEqual((photo(p1), photo(p3)), (["Baba", "Ma"], ["Baba"]))
+
+            # Polls get a 304 until faces or names change
+            tag = self.raw("GET", "/api/people")[1]["etag"]
+            self.assertEqual(self.req("GET", "/api/people", headers={"If-None-Match": tag})[0], 304)
+            act(action="rename", id=ma_id, name="Maa")
+            self.assertEqual(self.req("GET", "/api/people", headers={"If-None-Match": tag})[0], 200)
+
+            # Not in this photo; naming the face in that photo puts it back
+            self.assertEqual(act(action="notin", id=ma_id, photo=p2)[0], 200)
+            self.assertEqual((titles()[0], photo(p2)), (("Maa", 3), ["?"]))
+            self.assertEqual(act(action="name", group=g_ma, name="maa", photo=p2)[1]["id"], ma_id)  # any case: the same person
+            self.assertEqual(titles()[0], ("Maa", 4))
+
+            # Renaming to another person's name makes them one
+            baba_id = next(p["id"] for p in people()["people"] if p["name"] == "Baba")
+            self.assertEqual(act(action="rename", id=baba_id, name="MAA")[1]["id"], ma_id)
+            self.assertEqual(titles(), [("Maa", 5)])
+            self.assertEqual(act(action="remove", id=baba_id)[0], 404)
+
+            # Kept across a restart
+            fresh = app.FaceIndex(store.root)
+            self.assertEqual((fresh.groups, fresh.people), (fx.groups, fx.people))
+
+            # Hiding a group (a waiter); showing hidden ones again; forgetting a name
+            self.assertEqual(act(action="hide", group=g_baba)[0], 200)
+            self.assertEqual((titles(), people()["hidden"], photo(p3)), ([("Maa", 4)], 1, []))
+            self.assertEqual(act(action="unhide")[0], 200)
+            self.assertEqual([u["id"] for u in people()["unnamed"]], [g_baba])
+            self.assertEqual(act(action="remove", id=ma_id)[0], 200)
+            self.assertEqual((titles(), len(people()["unnamed"])), ([], 2))
+
+            # Find me guests are people too, by the name they send photos with
+            cfg["face_search"] = True
+            p6 = self.upload(os.urandom(3000), name="P6.jpg", guest="Riya", token=tok)
+            self.move([p6], "approved")
+            owner = hashlib.sha256(tok.encode()).hexdigest()
+            with fx.lock:
+                fx.guests[owner] = {"d": {"front": packed(riya)}, "r": {}, "notme": []}
+                fx._set_descriptors(owner)
+            faces(p6, (big, face_vec(37, 0.004, riya)), (small, face_vec(98)))
+            self.assertIn(("Riya", 1, "findme"), [(p["name"], p["count"], p["source"]) for p in people()["people"]])
+            self.assertEqual(photo(p6), ["Riya"])
+            # ... and naming someone the same joins them up
+            act(action="name", group=g_ma, name="riya")
+            self.assertEqual([(p["name"], p["count"]) for p in people()["people"]], [("riya", 5)])
+            cfg["face_search"] = False
+            self.assertEqual([(p["name"], p["count"]) for p in people()["people"]], [("riya", 4)])
+            cfg["face_search"] = True
+            act(action="remove", id=people()["people"][0]["id"])
+            self.assertEqual(act(action="notin", id="f" + owner, photo=p6)[0], 200)  # the guest's own "Not me"
+            self.assertEqual(people()["people"], [])
+
+            # Bad requests, and phones can't reach any of it
+            for bad in ({"action": "name", "group": g_ma}, {"action": "name", "group": g_ma, "name": "x" * 41},
+                        {"action": "name", "group": "nope", "name": "A"}, {"action": "rename", "id": "zz", "name": "A"},
+                        {"action": "jump"}, {"action": "notin", "id": ma_id}):
+                self.assertEqual(act(**bad)[0], 400, bad)
+            self.assertEqual(act(action="name", group="0" * 64 + ".0", name="A")[0], 404)
+            self.assertEqual(self.req("GET", "/api/library/sections?view=nope")[0], 400)
+            self.as_guest()
+            self.assertEqual(self.req("GET", "/api/people")[0], 404)
+            self.assertEqual(self.req("GET", "/api/people/photo?id=" + p1)[0], 404)
+            self.assertEqual(act(action="unhide")[0], 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            cfg.update(face_people=False, face_search=False)
+            store.faceidx.forget_all()
+
     # -- album pages
     def test_album_pages_save_the_layout_and_the_spreads(self):
         jpeg = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + os.urandom(2000)
@@ -2401,6 +2532,30 @@ class FaceMatchTest(unittest.TestCase):
         self.assertGreater(math.dist(anna, ben), 0.45)  # different people really are apart
         self.assertEqual(app.match_faces([ben], faces, 0.01), [(0.0, "b" * 64), (0.0, "c" * 64)])  # both have Ben
         self.assertEqual(app.match_faces([], faces, 0.5), [])
+
+    def test_faces_read_before_groups_are_grouped_once(self):
+        root = tempfile.mkdtemp()
+        try:
+            ma, baba = face_vec(41), face_vec(42)
+            os.makedirs(os.path.join(root, ".faces"))
+            log = os.path.join(root, ".faces", "faces.jsonl")
+            big = [0.3, 0.2, 0.2, 0.25]
+            with open(log, "w", encoding="utf-8") as fh:  # the 1.5 format: no "g"
+                for i, vs in enumerate(([ma], [face_vec(43, 0.004, ma), baba], [], [face_vec(44, 0.004, baba)])):
+                    fh.write(json.dumps({"id": "%064x" % (i + 1), "f": [{"b": big, "d": packed(v)} for v in vs]}) + "\n")
+            fx = app.FaceIndex(root)
+            a, b, d = "%064x" % 1, "%064x" % 2, "%064x" % 4
+            self.assertEqual(fx.groups, {a + ".0": {a: 0, b: 0}, b + ".1": {b: 1, d: 0}})
+            self.assertEqual(len(fx.read), 4)
+            with open(log, encoding="utf-8") as fh:
+                lines = [json.loads(x) for x in fh]
+            self.assertEqual([[f["g"] for f in x["f"]] for x in lines], [[a + ".0"], [a + ".0", b + ".1"], [], [b + ".1"]])
+            again = app.FaceIndex(root)  # read back as saved: nothing regrouped
+            self.assertEqual((again.groups, again.faces), (fx.groups, fx.faces))
+            self.assertEqual(app.person_name("  Ma \t Baba "), "Ma Baba")
+            self.assertIsNone(app.person_name("x\x01"))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
 
     def test_descriptors_are_checked(self):
         v = face_vec(3)

@@ -70,8 +70,8 @@
   output{min-width:44px;align-self:center;font-weight:700;color:var(--shell)}
   #soundOpts{display:flex;flex-direction:column;gap:12px}
   #soundOpts.off{opacity:.5}
-  #ftpOpts,#findOpts{display:grid;gap:14px}
-  #findOpts[hidden]{display:none}
+  #ftpOpts,#findOpts,#faceOpts{display:grid;gap:14px}
+  #findOpts[hidden],#faceOpts[hidden]{display:none}
   #ftpOpts[hidden]{display:none}
   .ftpbox{border:1px solid rgba(242,169,59,.35);border-radius:12px;padding:12px 14px;display:grid;gap:8px;font-size:14px}
   .ftpbox .info b{font-family:ui-monospace,Consolas,monospace;font-size:15px;color:var(--shell)}
@@ -265,17 +265,21 @@
   </section>
 
   <section class="card" aria-labelledby="hFind">
-    <h2 id="hFind"><span class="num">10</span>Find me: guests find the photos they’re in</h2>
+    <h2 id="hFind"><span class="num">10</span>Faces: Find me, and People in the Library</h2>
     <label class="tick"><input type="checkbox" id="face_search">
-      <span><b>Let guests find their photos with a selfie</b><br><span class="help">On <b>My photos</b>, a guest agrees, takes a selfie and sees the approved photos they’re in, to save on their phone. Faces are read by this laptop’s browser while <b>Review</b> or <b>Library</b> is open (not minimised); nothing goes on the internet. Each selfie is deleted as soon as it has been read. Off unless you tick this.</span></span></label>
+      <span><b>Let guests find their photos with a selfie</b><br><span class="help">On the <b>Find me</b> tab, a guest agrees, takes a selfie and sees the approved photos they’re in, to save on their phone. Faces are read by this laptop’s browser while <b>Review</b> or <b>Library</b> is open (not minimised); nothing goes on the internet. Each selfie is deleted as soon as it has been read. Off unless you tick this.</span></span></label>
     <div id="findOpts" hidden>
-      <div class="ftpbox" id="findBox" aria-live="polite"></div>
       <label class="f">How close a face must be to the selfie
         <span class="pw"><input type="range" id="face_match" min="35" max="60" step="1"><output id="face_match_out" class="help"></output></span>
       </label>
       <p class="help" data-more="Choosing how close">Stricter finds fewer wrong people but can miss some photos; looser finds more. A guest can tap <b>Not me</b> on a wrong one, and in the Library any photo can be left out of Find me.</p>
+    </div>
+    <label class="tick"><input type="checkbox" id="face_people">
+      <span><b>Sort the Library by who’s in each photo</b><br><span class="help">The Library gets a <b>People</b> view. The same faces are read on this laptop and the same face across photos is put together; name it once (“Ma”, “Rahul”) and every photo with that person is tagged, including ones that come later. With Find me on, guests who took selfies show up under the name they send photos with. Nothing goes on the internet.</span></span></label>
+    <div id="faceOpts" hidden>
+      <div class="ftpbox" id="findBox" aria-live="polite"></div>
       <div><button class="btn small" type="button" id="faceForget">Delete all face data</button></div>
-      <p class="help">After the wedding, delete everyone’s face data: guests’ selfie codes and the faces found in photos.</p>
+      <p class="help">After the wedding, delete everyone’s face data: guests’ selfie codes, the faces found in photos and the names given to them.</p>
     </div>
   </section>
 </main>
@@ -307,7 +311,8 @@
                 guest_language: $("guest_language").value, event_date: $("event_date").value,
                 gallery_theme: state.theme, ftp_enabled: $("ftp_enabled").checked, ftp_user: $("ftpUser").value.trim(),
                 ftp_password: $("ftpPass").value.trim(), ftp_from: $("ftpFrom").value.trim(), ftp_event: $("ftpEvent").value,
-                ftp_dest: $("ftpDest").value, face_search: $("face_search").checked };
+                ftp_dest: $("ftpDest").value, face_search: $("face_search").checked,
+                face_people: $("face_people").checked };
     NUMS.forEach(function (k) { out[k] = $(k).value === "" ? null : Number($(k).value); });
     return out;
   }
@@ -320,6 +325,7 @@
     $("soundOpts").classList.toggle("off", !$("wall_sound").checked);
     $("ftpOpts").hidden = !$("ftp_enabled").checked;
     $("findOpts").hidden = !$("face_search").checked;
+    $("faceOpts").hidden = !faceOn();
     var fmv = Number($("face_match").value);
     $("face_match_out").textContent = (fmv / 100).toFixed(2) + " · " + (fmv <= 40 ? "strict" : fmv >= 50 ? "loose" : fmv === 45 ? "balanced (suggested)" : "balanced");
     findBox();
@@ -425,7 +431,7 @@
     state.theme = cfg.gallery_theme || "ivory"; renderThemes();
     $("ftp_enabled").checked = !!cfg.ftp_enabled; $("ftpUser").value = cfg.ftp_user || ""; $("ftpPass").value = cfg.ftp_password || "";
     $("ftpFrom").value = cfg.ftp_from || ""; $("ftpDest").value = cfg.ftp_dest || "approved";
-    $("face_search").checked = !!cfg.face_search;
+    $("face_search").checked = !!cfg.face_search; $("face_people").checked = !!cfg.face_people;
     state.ftpEvent = cfg.ftp_event || ""; ftpEvents(true);
     NUMS.forEach(function (k) { $(k).value = cfg[k]; });
     renderEvents(); renderFrames(); backupWarn(); songs();
@@ -482,30 +488,32 @@
     $("ftpPass").value = out; refresh();
   });
 
-  // ---- Find me (face search)
+  // ---- Faces: Find me and People
+  function faceOn(saved) { var c = saved || { face_search: $("face_search").checked, face_people: $("face_people").checked }; return !!(c.face_search || c.face_people); }
   function findBox() {
     var box = $("findBox"), st = state.faces, saved = state.saved || {};
-    if (!$("face_search").checked) return;
+    if (!faceOn()) return;
     box.innerHTML = "";
     function line(text, cls) { var p = document.createElement("div"); if (cls) p.className = cls; p.textContent = text; box.appendChild(p); }
-    if (!saved.face_search || !st) { line("Save settings to switch Find me on."); return; }
+    if (!faceOn(saved) || !st) { line("Save settings to start reading faces."); return; }
     var done = Math.min(st.read + st.failed, st.photos);
     line(done >= st.photos ? "Faces read in all " + st.photos + " photos (" + st.faces + " faces)." :
          "Faces read in " + done + " of " + st.photos + " photos so far (" + st.faces + " faces). Keep Review or Library open on this laptop until it’s done.",
          done >= st.photos ? "ok" : "");
     if (st.failed) line(st.failed + " couldn’t be read by this browser (HEIC, for example).");
-    line(st.guests ? st.guests + (st.guests === 1 ? " guest has" : " guests have") + " used Find me." : "No guest has used Find me yet.");
+    if (saved.face_search) line(st.guests ? st.guests + (st.guests === 1 ? " guest has" : " guests have") + " used Find me." : "No guest has used Find me yet.");
+    if (saved.face_people) line(st.people ? st.people + (st.people === 1 ? " person is" : " people are") + " named in the Library." : "No one named in the Library yet: open Library, then People.");
     if (st.waiting) line(st.waiting + (st.waiting === 1 ? " selfie is" : " selfies are") + " waiting to be read: keep Review or Library open.", "warn");
   }
   var findTimer = null;
   function findPoll() {
     clearTimeout(findTimer);
-    if (document.hidden || !$("face_search").checked || !(state.saved || {}).face_search) { findTimer = setTimeout(findPoll, 4000); return; }
+    if (document.hidden || !faceOn() || !faceOn(state.saved)) { findTimer = setTimeout(findPoll, 4000); return; }
     UI.api("/api/faces/status", undefined, { quiet: true }).then(function (j) { state.faces = j; findBox(); })
       .catch(function () {}).then(function () { findTimer = setTimeout(findPoll, 4000); });
   }
   $("faceForget").addEventListener("click", function () {
-    if (!window.confirm("Delete all face data?\n\nGuests’ selfie codes and the faces found in photos are deleted from this laptop. Photos are not touched. If Find me stays on, faces in photos are read again.")) return;
+    if (!window.confirm("Delete all face data?\n\nGuests’ selfie codes, the faces found in photos and the names given to them in the Library are deleted from this laptop. Photos are not touched. While Find me or People is on, faces in photos are read again.")) return;
     UI.busy($("faceForget"), UI.api("/api/faces/forget-all", {})).then(function () { UI.toast("All face data deleted"); findPoll(); }).catch(function () {});
   });
 

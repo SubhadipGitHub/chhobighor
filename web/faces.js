@@ -1,5 +1,6 @@
-/* Chhobighor face reader for "Find me". Runs in the laptop's Review and Library
- * pages, next to thumbs.js, and only while Find me is switched on in Settings.
+/* Chhobighor face reader for "Find me" and the Library's People view. Runs in the
+ * laptop's Review and Library pages, next to thumbs.js, while either is switched on
+ * in Settings (the server answers {off: true} otherwise).
  *
  * The server can't see faces; the laptop's browser can, with the vendored model
  * in /vendor/face/ (face-api.js and TensorFlow.js, loaded only when there is work).
