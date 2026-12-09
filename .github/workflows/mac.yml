@@ -1,0 +1,120 @@
+name: Mac build
+
+# Builds the Mac app on real Macs (Apple Silicon and Intel) with build_mac.command,
+# tests it, and keeps the result as a download. macOS runner minutes count 10x on a
+# private repository, so this runs by hand (Actions > Mac build > Run workflow) and
+# when the Mac build files change, not on every pull request.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - build_mac.command
+      - start_mac.command
+      - tools/smoke_build.py
+      - tools/webkit_laptop.py
+      - .github/workflows/mac.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build + test (${{ matrix.mac }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, mac: apple-silicon }
+          - { os: macos-26-intel, mac: intel }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: The launchers can be double-clicked (executable, LF)
+        run: |
+          for f in start_mac.command build_mac.command; do
+            test -x "$f" || { echo "::error::$f is not executable"; exit 1; }
+            if grep -q $'\r' "$f"; then echo "::error::$f has CRLF line endings"; exit 1; fi
+          done
+          bash -n start_mac.command && bash -n build_mac.command
+
+      - name: How long finding the network address takes
+        run: |
+          python - <<'EOF'
+          import socket, time, chhobighor
+          name = socket.gethostname()
+          t = time.time()
+          try:
+              socket.getaddrinfo(name, None, socket.AF_INET)
+              res = "resolved"
+          except OSError as err:
+              res = "failed: %s" % err
+          print("own name %s: lookup %s in %.1f s" % (name, res, time.time() - t))
+          t = time.time()
+          print("local_ipv4s:", chhobighor.local_ipv4s(0), "in %.2f s" % (time.time() - t))
+          EOF
+
+      - name: Unit tests on macOS
+        run: python -m unittest discover -s tests -v
+
+      - name: start_mac.command runs the app
+        run: |
+          # As a double-click would, minus the browser: it finds Python 3.10+ and starts the server.
+          sed 's/"$PY" chhobighor.py/"$PY" chhobighor.py --no-browser --port 8298 --no-port80 --folder "$RUNNER_TEMP\/launcher-data"/' \
+            start_mac.command > "$RUNNER_TEMP/start_test.command"
+          cp chhobighor.py "$RUNNER_TEMP/" && cp -R web "$RUNNER_TEMP/"
+          (cd "$RUNNER_TEMP" && bash start_test.command < /dev/null > launcher.log 2>&1 &)
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8298/api/status && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:8298/api/status | python -c "import json,sys; print('launcher started the app:', json.load(sys.stdin)['version'])"
+          pkill -INT -f "chhobighor.py --no-browser --port 8298" || true
+
+      - name: Build with build_mac.command
+        run: bash build_mac.command < /dev/null
+
+      - name: What was built
+        run: |
+          ls -l dist/
+          file dist/Chhobighor
+          codesign -dv dist/Chhobighor 2>&1 | head -5 || true
+
+      - name: Smoke-test the build (empty folder, setup, laptop, phone, Ctrl+C)
+        run: |
+          VERSION=$(python -c "import chhobighor; print(chhobighor.VERSION)")
+          python tools/smoke_build.py dist/Chhobighor --dir "$RUNNER_TEMP/app" --version "$VERSION"
+
+      - name: Laptop screens in Safari's engine (WebKit), against the build
+        # Apple Silicon only: nearly every Mac a couple has now, and the Intel runners have
+        # no graphics, so WebKit there crawls (3 previews took 4 minutes).
+        if: matrix.mac == 'apple-silicon'
+        run: |
+          python -m pip install --quiet playwright
+          python -m playwright install webkit
+          ("$RUNNER_TEMP/app/Chhobighor" --port 8197 --no-browser --no-port80 > "$RUNNER_TEMP/webkit-run.log" 2>&1 &)
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8197/api/status >/dev/null && break; sleep 0.5; done
+          python tools/webkit_laptop.py http://127.0.0.1:8197 "$RUNNER_TEMP/screens"
+          pkill -INT -f "app/Chhobighor --port 8197" || true
+
+      - name: Package (tar keeps the executable bit; a zip artifact would drop it)
+        run: tar -czf "Chhobighor-mac-${{ matrix.mac }}.tar.gz" -C dist Chhobighor
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Chhobighor-mac-${{ matrix.mac }}
+          path: Chhobighor-mac-${{ matrix.mac }}.tar.gz
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens-${{ matrix.mac }}
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+          retention-days: 14
