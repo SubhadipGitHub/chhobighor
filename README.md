@@ -244,7 +244,7 @@ Uses Python's standard library only. Nothing to pip install, and no internet is 
 ## Start it
 
 **Windows:** install Python 3.10 or newer from python.org (tick **Add python.exe to PATH**), then double-click `start_windows.bat`.
-**Mac:** double-click `start_mac.command`. If macOS blocks it, right-click it and choose Open.
+**Mac:** install Python 3.10 or newer from python.org (the `python3` that comes with Apple's developer tools can be 3.9, too old), then double-click `start_mac.command`. If macOS blocks it, right-click it and choose Open.
 **Any OS:** `python3 chhobighor.py` (options: `--port 8090`, `--folder D:\Wedding\Chhobighor`, `--no-browser`).
 
 The Review screen opens in your browser. **Join screen** shows the two QR codes on their own; **Open TV wall** is the slideshow (which also shows the QR codes).
@@ -344,6 +344,8 @@ tests/               python -m unittest discover -s tests
 start_windows.bat    double-click launcher (Windows)
 start_mac.command    double-click launcher (Mac)
 build_windows.bat    optional: makes a single Chhobighor.exe with PyInstaller
+build_mac.command    optional: makes a single Mac app (dist/Chhobighor) with PyInstaller
+tools/               test a built app (smoke_build.py) and the laptop screens in Safari's engine
 ```
 
 `build_windows.bat` needs internet once, to install PyInstaller, on the machine you build on. It makes `dist\Chhobighor.exe` (about 17 MB, with the face model and fonts inside) and copies your `config.json` next to it.
@@ -354,6 +356,12 @@ build_windows.bat    optional: makes a single Chhobighor.exe with PyInstaller
 - Without `config.json`, it opens the setup screen and makes one.
 - The first time, Windows Firewall asks about **Chhobighor.exe** (even if it asked about Python before): tick **both Private and Public**.
 - To stop it, press **Ctrl+C** in the black window, or close the window.
+
+**The Mac app.** `build_mac.command` (double-click, on a Mac, with internet once) makes `dist/Chhobighor`, one file of about 20 MB that runs without Python, with your `config.json` copied beside it. A build runs only on the kind of Mac it was made on: **Apple Silicon** (M1 and later) or **Intel** (Apple menu → About This Mac → Chip or Processor). Ready-made builds of both come from GitHub: **Actions → Mac build → Run workflow**, then download `Chhobighor-mac-apple-silicon` or `Chhobighor-mac-intel` from the run and unpack the `.tar.gz` inside (double-click it).
+- Put `Chhobighor` and `config.json` in a folder of their own and double-click `Chhobighor`: Terminal opens with the addresses, then the Review screen opens in the browser. Photos go into `ChhobighorData` in the same folder.
+- The first time, macOS says it "cannot be opened because the developer cannot be verified" (the app isn't signed with an Apple developer account): **right-click → Open → Open** once. If it still refuses, open Terminal in that folder and run `xattr -d com.apple.quarantine Chhobighor`.
+- When macOS asks whether Chhobighor may "accept incoming network connections", choose **Allow**, or phones can't reach it.
+- To stop it, press **Ctrl+C** in the Terminal window.
 
 ## Before the wedding
 

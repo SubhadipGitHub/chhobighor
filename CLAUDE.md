@@ -24,6 +24,9 @@ python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --confi
 python -m unittest discover -s tests -v    # all tests (122, about 30 s; PageScriptTest needs Node.js, else skipped)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (about 17 MB, 36 s; tested 2026-12-09, see Tests)
+build_mac.command                          # the same on a Mac -> dist/Chhobighor (PyInstaller in build/venv; finds Python 3.10+)
+python tools/smoke_build.py dist/Chhobighor.exe --version 1.0.0   # test a build from an empty folder (any OS; stdlib)
+python tools/webkit_laptop.py http://127.0.0.1:8197 out/          # laptop screens in WebKit (needs Playwright)
 ```
 
 `start_windows.bat` and `start_mac.command` are double-click launchers for non-technical users. There is no linter config, no package manager and no build step for the web pages. Git remote: private GitHub repo `SubhadipGitHub/chhobighor`, branch `main`. `.gitignore` excludes `ChhobighorData/`, test data, `config.json` and build output.
@@ -34,7 +37,7 @@ build_windows.bat                          # optional PyInstaller one-file exe -
 - Commits use Conventional Commits: `type(scope): summary`, with the reason in the body.
 - Open PRs with `gh pr create` and fill in every section of `.github/pull_request_template.md`, including **How it was validated** with the real test output. Don't tick boxes for checks that weren't done.
 - PRs are squash-merged. A human merges; Claude doesn't merge unless asked.
-- CI runs `.github/workflows/tests.yml` (unit tests plus the offline/stdlib guard). PR review is **manual** for now. The GitHub workflow `.github/workflows/claude-review.yml` is disabled, and no `ANTHROPIC_API_KEY` secret is set. Don't re-enable it unless the user asks. When asked to review, use the local `pr-reviewer` agent (`.claude/agents/pr-reviewer.md`).
+- CI runs `.github/workflows/tests.yml` (unit tests plus the offline/stdlib guard). `.github/workflows/mac.yml` builds and tests the Mac app on `macos-latest` (Apple Silicon) and `macos-26-intel`: the launchers are executable, unit tests on macOS, `start_mac.command` starts the app, `build_mac.command`, `tools/smoke_build.py` on the binary, `tools/webkit_laptop.py` against it, then the binary as a `.tar.gz` artifact (a zip artifact drops the executable bit). macOS minutes count 10x on a private repo, so it runs by hand (`workflow_dispatch`) and when those files change. `.command` files must stay executable in git (`git add --chmod=+x`). PR review is **manual** for now. The GitHub workflow `.github/workflows/claude-review.yml` is disabled, and no `ANTHROPIC_API_KEY` secret is set. Don't re-enable it unless the user asks. When asked to review, use the local `pr-reviewer` agent (`.claude/agents/pr-reviewer.md`).
 
 ## Hard constraints
 
