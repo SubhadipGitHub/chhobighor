@@ -2358,6 +2358,28 @@ class ServerTest(unittest.TestCase):
             shutil.rmtree(os.path.join(self.store.root, "albums", "Riya _ Arun highlights"), ignore_errors=True)
             shutil.rmtree(os.path.join(self.store.root, "albums", "Guest reels"), ignore_errors=True)
 
+    def test_a_dropped_phone_connection_prints_no_traceback(self):
+        import contextlib
+        srv = app._HttpServer(("127.0.0.1", 0), app.Handler)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(out):
+                for err in (ConnectionResetError(10054, "phone left the Wi-Fi"), ConnectionAbortedError(10053, "aborted"),
+                            BrokenPipeError(32, "broken pipe"), TimeoutError("idle")):
+                    try:
+                        raise err
+                    except OSError:
+                        srv.handle_error(None, ("192.168.137.20", 50000))
+                self.assertEqual(out.getvalue(), "")
+                try:
+                    raise ValueError("a real bug")
+                except ValueError:
+                    srv.handle_error(None, ("192.168.137.20", 50000))
+            self.assertIn("a real bug", out.getvalue())  # anything else is still shown
+            self.assertIsInstance(self.srv, app._HttpServer)  # the app's own server is this one
+        finally:
+            srv.server_close()
+
     def test_status_for_the_top_bar(self):
         sha = self.upload(name="status.jpg")
         st, body = self.req("GET", "/api/status")
