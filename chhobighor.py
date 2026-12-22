@@ -1466,6 +1466,8 @@ class FaceIndex:
             self.guest_d.pop(owner, None)
             if self.guests.pop(owner, None) is not None:
                 self._save_guests()
+            if self.shares.pop("f" + owner, None) is not None:
+                self._save_people()  # a phone link to them as a person ends too, for good
             self.version += 1
 
     def forget_all(self):
@@ -2868,6 +2870,7 @@ class Store:
         self.measure_leases = {}       # sha -> lease expiry (a page is measuring its preview)
         self.measure_failed = set()
         self.faceidx = FaceIndex(self.root)
+        self.share_cache = {}          # person id -> (versions, person): who a phone link shows
         self.settings_path = os.path.join(self.root, "settings.json")
         self.cover_path = os.path.join(self.root, "cover.jpg")  # the gallery cover, drawn by the laptop browser
         self.likes_path = os.path.join(self.root, "likes.json")
@@ -3246,18 +3249,26 @@ class Store:
                     out.append({"id": sha, "url": "/thumb/" + sha, "kind": "photo", "measure": True})
         return out, left
 
-    def faces_wanted(self, limit=2):
-        """Selfies, photos and videos for a laptop page to read faces in: approved first,
-        photos before videos (a video takes a few frames). The sorted list is kept until
-        the items change (faces.js asks often)."""
+    def face_items(self, videos):
+        """How many items faces are read in: photos, and videos only while People is on
+        (Find me never shows videos, so reading them for it alone would be wasted)."""
+        with self.lock:
+            return sum(1 for it in self.items.values() if it["meta"]["status"] != "rejected"
+                       and (videos or os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT))
+
+    def faces_wanted(self, limit=2, videos=True):
+        """Selfies, photos and (with `videos`: People is on) videos for a laptop page to read
+        faces in: approved first, and within that photos before videos (a video takes a few
+        frames). The sorted list is kept until the items change (faces.js asks often)."""
         with self.lock:
             cached = getattr(self, "_face_photos", None)
-            if not cached or cached[0] != self.version:
+            if not cached or cached[0] != (self.version, videos):
                 order = sorted((it["meta"]["status"] != "approved",
                                 os.path.splitext(it["path"])[1].lower() in VIDEO_EXT,
                                 it["meta"].get("received_at", ""), sha)
-                               for sha, it in self.items.items() if it["meta"]["status"] != "rejected")
-                cached = self._face_photos = (self.version, [p[-1] for p in order])
+                               for sha, it in self.items.items() if it["meta"]["status"] != "rejected"
+                               and (videos or os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT))
+                cached = self._face_photos = ((self.version, videos), [p[-1] for p in order])
         out, left = self.faceidx.wanted(cached[1], limit)
         with self.lock:
             for w in out:
@@ -3518,20 +3529,38 @@ class Store:
     # -- a person's phone link (/p/<token>): one person's approved photos and videos
     def shared(self, token, find_on, threshold):
         """The person a phone link is for ({id, name, shas, ...}), or None: an unknown or
-        revoked token, a name since removed, a Find me guest while Find me is off."""
+        revoked token, a name since removed, a Find me guest while Find me is off.
+
+        A phone asks this for every tile, so the answer is kept until the items, the faces
+        or names, or the Find me settings change: a phone's request never compares faces."""
         pid = self.faceidx.shared_person(token)
         if not pid:
             return None
-        return next((p for p in self.people(find_on, threshold) if p["id"] == pid), None)
+        key = (self.version, self.faceidx.version, find_on, threshold)
+        cache = self.share_cache
+        hit = cache.get(pid)
+        if hit and hit[0] == key:
+            return hit[1]
+        person = next((p for p in self.people(find_on, threshold) if p["id"] == pid), None)
+        if len(cache) > 64:
+            cache.clear()
+        cache[pid] = (key, person)
+        return person
+
+    def link_shows(self, it):
+        """May a person's phone link show this item? Approved, and not left out of Find me:
+        a Find me guest's photos come from the same face matches, and "Leave out of Find me"
+        is how the couple keeps a photo off guests' phones."""
+        return it["meta"]["status"] == "approved" and not it["meta"].get("nofind")
 
     def shared_items(self, shas):
-        """What the link shows: the approved ones of these items, as the gallery shows them
+        """What the link shows: the items it may show (link_shows), as the gallery shows them
         (no notes to the couple, phone details or paths), in the order they were taken."""
         with self.lock:
             out = []
             for sha in shas:
                 it = self.items.get(sha)
-                if it and it["meta"]["status"] == "approved":
+                if it and self.link_shows(it):
                     p = self.public(sha, it)
                     out.append({k: p[k] for k in ("id", "kind", "ext", "guest", "event", "taken_at", "size", "thumb")})
         out.sort(key=lambda p: (p["taken_at"], p["id"]))
@@ -3541,7 +3570,7 @@ class Store:
         """(path, meta) of one item a link may load right now, else None."""
         with self.lock:
             it = self.items.get(sha) if sha in shas else None
-            if it and it["meta"]["status"] == "approved":
+            if it and self.link_shows(it):
                 return it["path"], dict(it["meta"])
         return None
 
@@ -4716,11 +4745,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/faces/missing":
                 if not (cfg.get("face_search") or cfg.get("face_people")):
                     return self.send_json(200, {"off": True, "items": [], "left": 0})
-                items, left = store.faces_wanted()
+                items, left = store.faces_wanted(videos=bool(cfg.get("face_people")))
                 return self.send_json(200, {"off": False, "items": items, "left": left})
             if path == "/api/faces/status":
-                with store.lock:  # photos and videos to read faces in
-                    photos = sum(1 for it in store.items.values() if it["meta"]["status"] != "rejected")
+                photos = store.face_items(bool(cfg.get("face_people")))
                 return self.send_json(200, dict(store.faceidx.stats(), on=bool(cfg.get("face_search")),
                                                 people_on=bool(cfg.get("face_people")), photos=photos))
             m = SELFIE_RE.match(path)

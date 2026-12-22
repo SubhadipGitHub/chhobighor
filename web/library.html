@@ -758,11 +758,16 @@
     return imgs[id];
   }
   // A face seen in a video has a fifth number in its box: the second it was at. That
-  // frame is drawn from the video (one at a time: each one opens the video).
-  var frameQ = Promise.resolve();
+  // frame is drawn from the video (one at a time: each one opens the video), at most
+  // FRAME_EDGE px like faces.js read it, and only the last FRAMES_KEPT are kept: this page
+  // stays open all night, and a 4K frame alone is 33 MB.
+  var frameQ = Promise.resolve(), frameKeys = [], FRAME_EDGE = 1280, FRAMES_KEPT = 24;
   function videoFrame(id, t) {
     var key = id + "@" + t;
-    if (!imgs[key]) imgs[key] = frameQ = frameQ.catch(function () {}).then(function () {
+    if (imgs[key]) return imgs[key];
+    frameKeys.push(key);
+    while (frameKeys.length > FRAMES_KEPT) delete imgs[frameKeys.shift()];
+    return imgs[key] = frameQ = frameQ.catch(function () {}).then(function () {
       return new Promise(function (resolve, reject) {
         var v = document.createElement("video"), timer;
         function done(c) {
@@ -772,16 +777,16 @@
         v.muted = true; v.preload = "auto";
         v.onloadedmetadata = function () { v.currentTime = t; };
         v.onseeked = function () {
-          if (!v.videoWidth) return done(null);
-          var c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
-          c.getContext("2d").drawImage(v, 0, 0); done(c);
+          var w = v.videoWidth, h = v.videoHeight, k = Math.min(1, FRAME_EDGE / Math.max(w, h));
+          if (!w) return done(null);
+          var c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+          c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); done(c);
         };
         v.onerror = function () { done(null); };
         timer = setTimeout(function () { done(null); }, 20000);
         v.src = "/media/" + id;
       });
     });
-    return imgs[key];
   }
   function faceEl(f, size) {
     var c = document.createElement("canvas"), px = Math.round(size * Math.min(2, window.devicePixelRatio || 1));
@@ -847,7 +852,10 @@
   function openShare(g, ids) {
     shareFor = { key: g.key, name: g.title, ids: ids, token: g.share || "" };
     $("shTitle").textContent = "Share " + g.title + "’s photos";
-    $("shInfo").textContent = count(ids.length) + " with " + g.title + " in them" + (state.fav || state.event !== null ? " (in this filter)" : "") + ".";
+    shareFor.filtered = state.fav || state.event !== null;
+    $("shInfo").textContent = count(ids.length) + " with " + g.title + " in them" + (shareFor.filtered ? " in this filter" : "") + ".";
+    $("shCopy").innerHTML = UI.icon("folder");
+    $("shCopy").appendChild(document.createTextNode(" Copy " + (ids.length === 1 ? "it" : (shareFor.filtered ? "these " : "all ") + ids.length) + " to a folder"));
     paintShareLink();
     $("shareDlg").showModal();
   }
@@ -861,7 +869,8 @@
     if (!s) return;
     if (!s.token) {
       var p = document.createElement("p");
-      p.textContent = "Make a link that opens just " + s.name + "’s photos and videos on a phone on the wedding Wi-Fi, to look through and save. Only someone with the link can open it, and you can stop it at any time.";
+      p.textContent = "Make a link that opens just " + s.name + "’s photos and videos on a phone on the wedding Wi-Fi, to look through and save" +
+        (s.filtered ? " (all that are on the wall, not only this filter)" : "") + ". Only someone with the link can open it, and you can stop it at any time.";
       var mk = shareBtn("Make a phone link", "qr", true);
       mk.addEventListener("click", function () {
         UI.busy(mk, post("/api/people", { action: "share", id: s.key })).then(function (j) {
@@ -880,7 +889,8 @@
     txt.appendChild(how);
     if (url) { var u = document.createElement("span"); u.className = "url"; u.textContent = url.replace(/^http:\/\//, ""); txt.appendChild(u); }
     var note = document.createElement("span");
-    note.textContent = "Anyone with this link on the Wi-Fi can see and save these. Photos of " + s.name + " added later show up too; ones taken off the wall don’t.";
+    note.textContent = "Anyone with this link on the Wi-Fi can see and save " + s.name + "’s photos and videos on the wall" +
+      (s.filtered ? ", all of them, not only this filter" : "") + ". Ones added later show up too; ones taken off the wall or left out of Find me don’t.";
     txt.appendChild(note);
     var btns = document.createElement("div"); btns.className = "sh-btns";
     if (url) {
