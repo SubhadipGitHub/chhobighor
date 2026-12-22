@@ -291,6 +291,15 @@ PEOPLE_NAME_MAX = 40
 PEOPLE_MAX = 500
 FACE_ID_RE = re.compile(r"^[0-9a-f]{64}\.\d{1,6}$")   # a face, and the group it started: "<photo sha>.<n>"
 PERSON_ID_RE = re.compile(r"^([0-9a-f]{12}|f[0-9a-f]{64})$")  # named by the couple, or "f" + a Find me phone
+# Videos are read for faces too, in a few frames (web/faces.js); a video face's box has a
+# fifth number, the second of the video it was seen at, so the Library can cut it out.
+VIDEO_FACE_SECONDS_MAX = 24 * 3600
+# A person's phone link: the couple shares one person's photos and videos with a secret
+# link (/p/<token>), shown as a QR in the Library. Revoked with "Stop sharing".
+SHARE_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+SHARE_PAGE_RE = re.compile(r"^/p/([0-9a-f]{32})$")
+SHARE_API_RE = re.compile(r"^/api/p/([0-9a-f]{32})$")
+SHARE_ITEM_RE = re.compile(r"^/p/([0-9a-f]{32})/(zip|[0-9a-f]{64})(/thumb)?$")
 # "My photos": each phone keeps a random id (web/device.js: localStorage, mirrored in
 # this cookie so <img> requests carry it). Sidecars keep only its SHA-256 ("owners").
 DEVICE_COOKIE = "chg_dev"
@@ -1049,6 +1058,17 @@ def descriptor_text(d):
     return base64.b64encode(struct.pack("<128f", *d)).decode("ascii")
 
 
+def face_box(b, video=False):
+    """A face's box as faces.js sends it, [x, y, w, h] as shares (0-1) of the picture, or
+    None. A face seen in a video has a fifth number: the second of the video it was at."""
+    if not isinstance(b, list) or len(b) not in ((4, 5) if video else (4,)) or not all(
+            isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in b):
+        return None
+    if not all(0 <= x <= 1 for x in b[:4]) or (len(b) == 5 and not 0 <= b[4] <= VIDEO_FACE_SECONDS_MAX):
+        return None
+    return [round(x, 4) for x in b[:4]] + ([round(b[4], 2)] if len(b) == 5 else [])
+
+
 def person_name(text):
     """A name the couple typed for a person, tidied, or None if it can't be one."""
     if not isinstance(text, str):
@@ -1104,7 +1124,9 @@ class FaceIndex:
       PEOPLE_SAME, or starts one (its id is the face's, "<sha>.<n>"); the group is
       saved on the face's line ("g"). The couple names groups: .faces/people.json holds
       {"people": {id: {"name", "g": [groups], "no": [photos it isn't them in]}},
-      "hidden": [groups]}.
+      "hidden": [groups], "shares": {person id: token}}: a person's phone link (/p/<token>).
+    - Videos are read in a few frames: a video face's box has a fifth number, the second
+      it was seen at.
     Neither folder is ever served to phones or backed up. forget_all() deletes both."""
 
     def __init__(self, root):
@@ -1120,6 +1142,7 @@ class FaceIndex:
         self.gdesc = {}       # group -> the descriptor faces are compared with (the face that started it)
         self.people = {}      # person id -> {"name", "g": [groups], "no": [shas]}
         self.hidden = set()   # groups the couple hid (a waiter, a face on a poster)
+        self.shares = {}      # person id -> the token of their phone link
         self.boxes = {}       # sha -> number of faces found
         self.read = set()     # photos whose faces are known (also those with none)
         self.failed = set()   # the laptop browser couldn't decode these
@@ -1148,10 +1171,7 @@ class FaceIndex:
                         d = descriptor_from(f.get("d")) if isinstance(f, dict) else None
                         if not d:
                             continue
-                        b = f.get("b")
-                        if not (isinstance(b, list) and len(b) == 4 and all(
-                                isinstance(x, (int, float)) and not isinstance(x, bool) for x in b)):
-                            b = [0, 0, 0, 0]
+                        b = face_box(f.get("b"), video=True) or [0, 0, 0, 0]
                         g = f.get("g")
                         if not isinstance(g, str) or (g and not FACE_ID_RE.match(g)):
                             g, old = "", True  # read before faces were grouped
@@ -1185,6 +1205,10 @@ class FaceIndex:
                         "g": [g for g in p.get("g", []) if isinstance(g, str) and FACE_ID_RE.match(g)],
                         "no": [x for x in p.get("no", []) if isinstance(x, str) and SHA_RE.match(x)]}
             self.hidden = {g for g in saved.get("hidden", []) if isinstance(g, str) and FACE_ID_RE.match(g)}
+            shares = saved.get("shares")
+            self.shares = {pid: tok for pid, tok in (shares.items() if isinstance(shares, dict) else ())
+                           if isinstance(pid, str) and PERSON_ID_RE.match(pid)
+                           and isinstance(tok, str) and SHARE_TOKEN_RE.match(tok)}
         except (OSError, ValueError, AttributeError, TypeError):
             pass
         try:
@@ -1442,6 +1466,8 @@ class FaceIndex:
             self.guest_d.pop(owner, None)
             if self.guests.pop(owner, None) is not None:
                 self._save_guests()
+            if self.shares.pop("f" + owner, None) is not None:
+                self._save_people()  # a phone link to them as a person ends too, for good
             self.version += 1
 
     def forget_all(self):
@@ -1453,6 +1479,7 @@ class FaceIndex:
             self.faces, self.boxes, self.read, self.failed, self.leases = {}, {}, set(), set(), {}
             self.guests, self.guest_d, self.waiting, self.match = {}, {}, {}, {}
             self.fmeta, self.groups, self.gdesc, self.people, self.hidden = {}, {}, {}, {}, set()
+            self.shares = {}
             self.version += 1
 
     def matches(self, owner, threshold):
@@ -1473,7 +1500,8 @@ class FaceIndex:
     # -- people (the Library's People view)
     def _save_people(self):
         os.makedirs(self.dir, exist_ok=True)
-        write_json(self.people_path, {"people": self.people, "hidden": sorted(self.hidden)}, compact=True)
+        write_json(self.people_path, {"people": self.people, "hidden": sorted(self.hidden), "shares": self.shares},
+                   compact=True)
         self.version += 1
 
     def _person_called(self, name):
@@ -1569,6 +1597,8 @@ class FaceIndex:
                 into["g"] += [g for g in p["g"] if g not in into["g"]]
                 into["no"] = sorted(set(into["no"]) | set(p["no"]))
                 del self.people[pid]
+                if pid in self.shares:  # the link moves to the one kept, unless they have their own
+                    self.shares.setdefault(other, self.shares.pop(pid))
                 pid = other
             else:
                 p["name"] = name
@@ -1580,6 +1610,7 @@ class FaceIndex:
         with self.lock:
             if self.people.pop(pid, None) is None:
                 return None
+            self.shares.pop(pid, None)  # their phone link stops working
             self._save_people()
             return pid
 
@@ -1613,6 +1644,32 @@ class FaceIndex:
                 p["no"].append(sha)
                 self._save_people()
             return pid
+
+    # -- a person's phone link
+    def share(self, pid):
+        """The token of this person's phone link, made the first time."""
+        with self.lock:
+            if pid not in self.shares:
+                self.shares[pid] = secrets.token_hex(16)
+                self._save_people()
+            return self.shares[pid]
+
+    def unshare(self, pid):
+        """Stop sharing: the old link stops working (sharing again makes a new one)."""
+        with self.lock:
+            if self.shares.pop(pid, None) is not None:
+                self._save_people()
+
+    def share_token(self, pid):
+        with self.lock:
+            return self.shares.get(pid, "")
+
+    def shared_person(self, token):
+        """The person id a link's token is for, or None."""
+        if not isinstance(token, str) or not SHARE_TOKEN_RE.match(token):
+            return None
+        with self.lock:
+            return next((pid for pid, tok in self.shares.items() if hmac.compare_digest(tok, token)), None)
 
     def photo_faces(self, sha):
         """The grouped faces in one photo, with the person each is: [{i, b, group, person}]."""
@@ -2813,6 +2870,7 @@ class Store:
         self.measure_leases = {}       # sha -> lease expiry (a page is measuring its preview)
         self.measure_failed = set()
         self.faceidx = FaceIndex(self.root)
+        self.share_cache = {}          # person id -> (versions, person): who a phone link shows
         self.settings_path = os.path.join(self.root, "settings.json")
         self.cover_path = os.path.join(self.root, "cover.jpg")  # the gallery cover, drawn by the laptop browser
         self.likes_path = os.path.join(self.root, "likes.json")
@@ -3043,6 +3101,7 @@ class Store:
                     seen.update(ids)
                     groups.append({"title": person["name"], "kind": "person", "key": person["id"],
                                    "source": person["source"], "face": self.face_json(person["face"]),
+                                   "share": person.get("share", ""),
                                    "count": len(ids), "sections": [section("p|" + person["id"], ids)]})
             if sort == "name":
                 groups.sort(key=lambda g: (g["title"].casefold(), -g["count"]))
@@ -3190,18 +3249,33 @@ class Store:
                     out.append({"id": sha, "url": "/thumb/" + sha, "kind": "photo", "measure": True})
         return out, left
 
-    def faces_wanted(self, limit=2):
-        """Selfies and photos for a laptop page to read faces in: approved photos first.
-        The sorted photo list is kept until the items change (faces.js asks often)."""
+    def face_items(self, videos):
+        """How many items faces are read in: photos, and videos only while People is on
+        (Find me never shows videos, so reading them for it alone would be wasted)."""
+        with self.lock:
+            return sum(1 for it in self.items.values() if it["meta"]["status"] != "rejected"
+                       and (videos or os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT))
+
+    def faces_wanted(self, limit=2, videos=True):
+        """Selfies, photos and (with `videos`: People is on) videos for a laptop page to read
+        faces in: approved first, and within that photos before videos (a video takes a few
+        frames). The sorted list is kept until the items change (faces.js asks often)."""
         with self.lock:
             cached = getattr(self, "_face_photos", None)
-            if not cached or cached[0] != self.version:
-                order = sorted((it["meta"]["status"] != "approved", it["meta"].get("received_at", ""), sha)
-                               for sha, it in self.items.items()
-                               if it["meta"]["status"] != "rejected"
-                               and os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT)
-                cached = self._face_photos = (self.version, [p[-1] for p in order])
-        return self.faceidx.wanted(cached[1], limit)
+            if not cached or cached[0] != (self.version, videos):
+                order = sorted((it["meta"]["status"] != "approved",
+                                os.path.splitext(it["path"])[1].lower() in VIDEO_EXT,
+                                it["meta"].get("received_at", ""), sha)
+                               for sha, it in self.items.items() if it["meta"]["status"] != "rejected"
+                               and (videos or os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT))
+                cached = self._face_photos = ((self.version, videos), [p[-1] for p in order])
+        out, left = self.faceidx.wanted(cached[1], limit)
+        with self.lock:
+            for w in out:
+                it = self.items.get(w.get("id"))
+                if it:
+                    w["kind"] = "video" if os.path.splitext(it["path"])[1].lower() in VIDEO_EXT else "photo"
+        return out, left
 
     def guest_names(self):
         """Phone hash -> the name it sends photos with most (for Find me guests in People)."""
@@ -3238,6 +3312,8 @@ class Store:
                     p = {"id": "f" + owner, "name": name, "shas": shas, "face": face, "source": "findme"}
                     out.append(p)
                     by_name[name.casefold()] = p
+        for p in out:
+            p["share"] = self.faceidx.share_token(p["id"])
         return out
 
     def face_json(self, face):
@@ -3252,7 +3328,7 @@ class Store:
         with self.lock:
             approved = {sha for sha, it in self.items.items() if it["meta"]["status"] == "approved"}
         people = [{"id": p["id"], "name": p["name"], "count": len(p["shas"] & approved),
-                   "face": self.face_json(p["face"]), "source": p["source"]}
+                   "face": self.face_json(p["face"]), "source": p["source"], "share": p["share"]}
                   for p in self.people(find_on, threshold)]
         people.sort(key=lambda p: (-p["count"], p["name"].casefold()))
         unnamed, total = self.faceidx.unnamed(PEOPLE_SUGGEST, approved)
@@ -3447,6 +3523,54 @@ class Store:
         with self.lock:
             it = self.items.get(sha)
             if it and self.gallery_visible(it):
+                return it["path"], dict(it["meta"])
+        return None
+
+    # -- a person's phone link (/p/<token>): one person's approved photos and videos
+    def shared(self, token, find_on, threshold):
+        """The person a phone link is for ({id, name, shas, ...}), or None: an unknown or
+        revoked token, a name since removed, a Find me guest while Find me is off.
+
+        A phone asks this for every tile, so the answer is kept until the items, the faces
+        or names, or the Find me settings change: a phone's request never compares faces."""
+        pid = self.faceidx.shared_person(token)
+        if not pid:
+            return None
+        key = (self.version, self.faceidx.version, find_on, threshold)
+        cache = self.share_cache
+        hit = cache.get(pid)
+        if hit and hit[0] == key:
+            return hit[1]
+        person = next((p for p in self.people(find_on, threshold) if p["id"] == pid), None)
+        if len(cache) > 64:
+            cache.clear()
+        cache[pid] = (key, person)
+        return person
+
+    def link_shows(self, it):
+        """May a person's phone link show this item? Approved, and not left out of Find me:
+        a Find me guest's photos come from the same face matches, and "Leave out of Find me"
+        is how the couple keeps a photo off guests' phones."""
+        return it["meta"]["status"] == "approved" and not it["meta"].get("nofind")
+
+    def shared_items(self, shas):
+        """What the link shows: the items it may show (link_shows), as the gallery shows them
+        (no notes to the couple, phone details or paths), in the order they were taken."""
+        with self.lock:
+            out = []
+            for sha in shas:
+                it = self.items.get(sha)
+                if it and self.link_shows(it):
+                    p = self.public(sha, it)
+                    out.append({k: p[k] for k in ("id", "kind", "ext", "guest", "event", "taken_at", "size", "thumb")})
+        out.sort(key=lambda p: (p["taken_at"], p["id"]))
+        return out
+
+    def shared_item(self, shas, sha):
+        """(path, meta) of one item a link may load right now, else None."""
+        with self.lock:
+            it = self.items.get(sha) if sha in shas else None
+            if it and self.link_shows(it):
                 return it["path"], dict(it["meta"])
         return None
 
@@ -4153,7 +4277,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_people(self):
         """POST /api/people: the couple names faces in the Library.
         {action: name, group, name[, photo]} | {action: rename, id, name} | {action: remove, id}
-        | {action: hide, group} | {action: unhide} | {action: notin, id, photo}."""
+        | {action: hide, group} | {action: unhide} | {action: notin, id, photo}
+        | {action: share, id} (-> token of their phone link) | {action: unshare, id}."""
         body = self.read_json()
         body = body if isinstance(body, dict) else {}
         fx, action = self.app["store"].faceidx, body.get("action")
@@ -4179,9 +4304,18 @@ class Handler(BaseHTTPRequestHandler):
         elif action == "notin" and pid and photo:
             # a Find me guest isn't in it either: the same as their own "Not me"
             done = fx.not_in(pid, photo) if len(pid) == 12 else (pid if fx.not_me(pid[1:], photo) else None)
+        elif action == "share" and pid:
+            cfg = self.app["config"]
+            if not any(p["id"] == pid for p in self.app["store"].people(bool(cfg.get("face_search")),
+                                                                       self.face_threshold())):
+                return self.send_json(404, {"error": "No such person."})
+            return self.send_json(200, {"ok": True, "id": pid, "token": fx.share(pid)})
+        elif action == "unshare" and pid:
+            fx.unshare(pid)  # also for someone no longer listed: their link must stop
+            done = pid
         else:
-            return self.send_json(400, {"error": "Send action: name, rename, remove, hide, unhide or notin, "
-                                                 "with the group, id, name or photo it needs."})
+            return self.send_json(400, {"error": "Send action: name, rename, remove, hide, unhide, notin, share "
+                                                 "or unshare, with the group, id, name or photo it needs."})
         if done is None:
             return self.send_json(404, {"error": "No such person or group of faces."})
         return self.send_json(200, {"ok": True, "id": done if isinstance(done, str) else None})
@@ -4274,6 +4408,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(413, {"error": "Too big to download at once. Save photos one by one."})
         title = "%s - %s.zip" % (cfg["couple"] or "Wedding", event or "All photos") if event != "" else \
                 "%s - Unsorted.zip" % (cfg["couple"] or "Wedding")
+        return self.send_zip(items, title, store.gallery_item)
+
+    def send_zip(self, items, title, item_of):
+        """Stream these items ({id, size}) as a zip named `title`; item_of(sha) re-checks
+        each one may still be loaded ((path, meta) or None) as it is added."""
         self.send_response(200)
         self.send_header("Content-Type", "application/zip")
         self.send_header("Content-Disposition", content_disposition(title))
@@ -4284,7 +4423,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with zipfile.ZipFile(_StreamSink(self.wfile), "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
                 for i in items:
-                    found = store.gallery_item(i["id"])
+                    found = item_of(i["id"])
                     if not found:
                         continue
                     path, meta = found
@@ -4467,6 +4606,46 @@ class Handler(BaseHTTPRequestHandler):
             want_file = parse_qs(url.query).get("dl") == ["1"]
             name = download_name(meta, os.path.splitext(media)[1].lower(), cfg["couple"]) if want_file else None
             return self.send_media(media, download_name=name, cache=False)
+        # -- a person's phone link: only that person's approved items, only while it is shared
+        m = SHARE_PAGE_RE.match(path)
+        if m:
+            return self.send_file("gallery.html")  # the gallery page, in its "one person" mode
+        m = SHARE_API_RE.match(path) or SHARE_ITEM_RE.match(path)
+        if m:
+            person = store.shared(m.group(1), bool(cfg.get("face_search")), self.face_threshold()) \
+                if cfg.get("face_people") else None
+            if not person:
+                return self.send_json(404, {"error": "This link doesn't work any more."})
+            if path.startswith("/api/"):
+                tag, unchanged = self.fresh_etag(store.faceidx.version)
+                if unchanged:
+                    return
+                return self.send_json(200, {"enabled": True, "person": person["name"], "couple": cfg["couple"],
+                                            "date": cfg.get("event_date", ""), "theme": cfg.get("gallery_theme", "ivory"),
+                                            "items": store.shared_items(person["shas"]),
+                                            "zip_max_mb": cfg["gallery_zip_max_mb"]}, etag=tag)
+            if m.group(2) == "zip":  # photos only, as in the gallery: videos are saved one by one
+                event = (parse_qs(url.query, keep_blank_values=True).get("event") or [None])[0]
+                items = [i for i in store.shared_items(person["shas"])
+                         if i["kind"] == "photo" and (event is None or (i["event"] or "") == event)]
+                if not items or m.group(3):
+                    return self.send_json(404, {"error": "No photos here."})
+                if sum(i["size"] for i in items) > int(cfg["gallery_zip_max_mb"]) * 1048576:
+                    return self.send_json(413, {"error": "Too big to download at once. Save photos one by one."})
+                return self.send_zip(items, "%s - %s.zip" % (cfg["couple"] or "Wedding", person["name"]),
+                                     lambda sha: store.shared_item(person["shas"], sha))
+            sha = m.group(2)
+            found = store.shared_item(person["shas"], sha)
+            if not found:
+                return self.send_json(404, {"error": "Not found"})
+            media, meta = found
+            if m.group(3):
+                if sha not in store.thumbs:
+                    return self.send_json(404, {"error": "No preview yet"})
+                return self.send_media(store.thumb_path(sha), cache=False)
+            want_file = parse_qs(url.query).get("dl") == ["1"]
+            name = download_name(meta, os.path.splitext(media)[1].lower(), cfg["couple"]) if want_file else None
+            return self.send_media(media, download_name=name, cache=False)
         if path == "/api/upload/status":
             uid = (parse_qs(url.query).get("id") or [""])[0]
             if not ID_RE.match(uid):
@@ -4522,6 +4701,9 @@ class Handler(BaseHTTPRequestHandler):
                 if unchanged:
                     return
                 people = store.people(find_on, self.face_threshold()) if view == "people" and people_on else []
+                find = " ".join((q.get("q") or [""])[0].split()).casefold()[:PEOPLE_NAME_MAX]
+                if find:  # search by name: anyone whose name has these letters in it
+                    people = [p for p in people if find in p["name"].casefold()]
                 body = store.library_sections(view, q.get("fav") == ["1"], (q.get("event") or [None])[0],
                                               int(cfg["moment_gap_minutes"]), people,
                                               "name" if q.get("sort") == ["name"] else "count")
@@ -4563,12 +4745,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/faces/missing":
                 if not (cfg.get("face_search") or cfg.get("face_people")):
                     return self.send_json(200, {"off": True, "items": [], "left": 0})
-                items, left = store.faces_wanted()
+                items, left = store.faces_wanted(videos=bool(cfg.get("face_people")))
                 return self.send_json(200, {"off": False, "items": items, "left": left})
             if path == "/api/faces/status":
-                with store.lock:
-                    photos = sum(1 for it in store.items.values() if it["meta"]["status"] != "rejected"
-                                 and os.path.splitext(it["path"])[1].lower() not in VIDEO_EXT)
+                photos = store.face_items(bool(cfg.get("face_people")))
                 return self.send_json(200, dict(store.faceidx.stats(), on=bool(cfg.get("face_search")),
                                                 people_on=bool(cfg.get("face_people")), photos=photos))
             m = SELFIE_RE.match(path)
@@ -4741,19 +4921,19 @@ class Handler(BaseHTTPRequestHandler):
                 store.faceidx.fail(sha)
                 return self.send_json(200, {"ok": True})
             faces = body.get("faces")
+            video = os.path.splitext(store.items[sha]["path"])[1].lower() in VIDEO_EXT
             clean = []
             if isinstance(faces, list) and len(faces) <= FACES_PER_PHOTO:
                 for f in faces:
-                    b = f.get("b") if isinstance(f, dict) else None
-                    if not (isinstance(b, list) and len(b) == 4 and all(
-                            isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x <= 1 for x in b)) \
-                            or descriptor_from(f.get("d")) is None:
+                    b = face_box(f.get("b"), video) if isinstance(f, dict) else None
+                    if b is None or descriptor_from(f.get("d")) is None:
                         break
-                    clean.append(([round(x, 4) for x in b], f["d"]))
+                    clean.append((b, f["d"]))
                 else:
                     store.faceidx.record(sha, clean)
                     return self.send_json(200, {"ok": True, "faces": len(clean)})
-            return self.send_json(400, {"error": "Send faces: [{b: [x, y, w, h] from 0 to 1, d}] (at most %d), or failed."
+            return self.send_json(400, {"error": "Send faces: [{b: [x, y, w, h] from 0 to 1 (and, in a video, "
+                                                 "the second it was seen at), d}] (at most %d), or failed."
                                                   % FACES_PER_PHOTO})
         if path == "/api/album" and self.is_laptop():
             body = self.read_json()

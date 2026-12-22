@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -2255,6 +2256,172 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.req("GET", "/api/people")[0], 404)
             self.assertEqual(self.req("GET", "/api/people/photo?id=" + p1)[0], 404)
             self.assertEqual(act(action="unhide")[0], 404)
+        finally:
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            cfg.update(face_people=False, face_search=False)
+            store.faceidx.forget_all()
+
+    def test_people_in_videos_search_and_phone_links(self):
+        cfg, store = self.app["config"], self.store
+        ma, baba = face_vec(41), face_vec(42)
+        big = [0.3, 0.2, 0.2, 0.25]
+
+        def faces(sha, *found):
+            return self.post("/api/faces/" + sha, {"faces": [{"b": b, "d": packed(v)} for b, v in found]})
+
+        def titles(query=""):
+            return [(g["title"], g["count"]) for g in self.req("GET", "/api/library/sections?view=people" + query)[1]["groups"]]
+
+        def act(**body):
+            return self.post("/api/people", body)
+
+        try:
+            cfg["face_people"] = True
+            p1, p2, p3 = [self.upload(jpeg_with_exif("2026:12:14 1%d:00:00" % i), name="S%d.jpg" % i, guest="Mitu")
+                          for i in range(3)]
+            video = mp4_with_creation(dt.datetime(2026, 12, 13, 12, 0, tzinfo=dt.timezone.utc))  # the day before
+            v1 = self.upload(video, name="V1.mp4", guest="Mitu")
+            self.move([p1, p2, p3, v1], "approved")
+
+            # Videos are read for faces too, after the photos
+            wanted, _left = store.faces_wanted(limit=10000)
+            kinds = {w["id"]: w["kind"] for w in wanted if "id" in w}
+            self.assertEqual((kinds[p1], kinds[v1]), ("photo", "video"))
+            order = [w["id"] for w in wanted if "id" in w]
+            self.assertLess(order.index(p1), order.index(v1))
+            with store.faceidx.lock:
+                store.faceidx.leases.clear()
+
+            # A face in a video has the second it was seen at; a photo's box has no fifth number
+            self.assertEqual(faces(p1, (big, face_vec(51, 0.004, ma)), (big, face_vec(52, 0.004, baba)))[0], 200)
+            self.assertEqual(faces(p2, (big, face_vec(53, 0.004, ma)))[0], 200)
+            self.assertEqual(faces(p3, (big, face_vec(54, 0.004, baba)))[0], 200)
+            self.assertEqual(faces(p1, (big + [3.5], face_vec(51, 0.004, ma)))[0], 400)
+            self.assertEqual(faces(v1, (big + [99999], face_vec(55, 0.004, ma)))[0], 400)
+            self.assertEqual(faces(v1, (big + [3.5], face_vec(55, 0.004, ma)))[0], 200)
+            vface = self.req("GET", "/api/people/photo?id=" + v1)[1]["faces"]
+            self.assertEqual([f["b"] for f in vface], [big + [3.5]])
+            self.assertEqual(app.FaceIndex(store.root).fmeta[v1][0][0], big + [3.5])  # kept across a restart
+
+            # One photo, two people: it is in both groups; the video is with the photos
+            ma_id = act(action="name", group=p1 + ".0", name="Ma")[1]["id"]
+            act(action="name", group=p1 + ".1", name="Baba")
+            self.assertEqual(titles(), [("Ma", 3), ("Baba", 2)])
+            ma_group = self.req("GET", "/api/library/sections?view=people")[1]["groups"][0]
+            self.assertEqual(set(ma_group["sections"][0]["ids"]), {p1, p2, v1})
+            self.assertEqual(ma_group["share"], "")
+
+            # Search by name: any part, any case
+            self.assertEqual(titles("&q=MA"), [("Ma", 3)])
+            self.assertEqual(titles("&q=%20ab%20"), [("Baba", 2)])
+            self.assertEqual(titles("&q=zz"), [])
+
+            # A phone link for one person
+            st, r = act(action="share", id=ma_id)
+            self.assertEqual(st, 200, r)
+            token = r["token"]
+            self.assertRegex(token, r"^[0-9a-f]{32}$")
+            self.assertEqual(act(action="share", id=ma_id)[1]["token"], token)  # the same link again
+            self.assertEqual(act(action="share", id="0" * 12)[0], 404)
+            self.assertEqual(self.req("GET", "/api/library/sections?view=people")[1]["groups"][0]["share"], token)
+            self.assertEqual([p["share"] for p in self.req("GET", "/api/people")[1]["people"] if p["name"] == "Ma"], [token])
+
+            self.as_guest()
+            st, page = self.req("GET", "/p/" + token)
+            self.assertEqual(st, 200)
+            self.assertIn(b"<title>Gallery", page)
+            st, body = self.req("GET", "/api/p/" + token)
+            self.assertEqual((st, body["person"], body["couple"]), (200, "Ma", CFG["couple"]))
+            self.assertEqual([i["id"] for i in body["items"]], [v1, p1, p2])  # in the order they were taken
+            self.assertEqual({i["kind"] for i in body["items"]}, {"photo", "video"})
+            for i in body["items"]:
+                self.assertEqual(set(i), {"id", "kind", "ext", "guest", "event", "taken_at", "size", "thumb"})
+            st, h, data = self.raw("GET", "/p/%s/%s?dl=1" % (token, p1))
+            self.assertEqual((st, hashlib.sha256(data).hexdigest()), (200, p1))
+            self.assertIn("attachment", h["content-disposition"])
+            self.assertEqual(h["cache-control"], "no-store")
+            self.assertEqual(self.raw("GET", "/p/%s/%s" % (token, v1))[0], 200)
+            self.assertEqual(self.req("GET", "/p/%s/%s" % (token, p3))[0], 404)  # Baba's, not Ma's
+            self.assertEqual(self.req("GET", "/p/%s/%s/thumb" % (token, p1))[0], 404)  # no preview yet
+            st, _h, data = self.raw("GET", "/p/%s/zip" % token)
+            self.assertEqual(st, 200)
+            self.assertEqual(len(zipfile.ZipFile(io.BytesIO(data)).namelist()), 2)  # photos only
+            self.assertEqual(self.raw("GET", "/p/%s/zip?event=Nope" % token)[0], 404)
+
+            # A photo taken off the wall leaves the link; phones can't share or stop sharing
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.move([p2], "review")
+            self.as_guest()
+            self.assertEqual([i["id"] for i in self.req("GET", "/api/p/" + token)[1]["items"]], [v1, p1])
+            self.assertEqual(self.req("GET", "/p/%s/%s" % (token, p2))[0], 404)
+            self.assertEqual(act(action="unshare", id=ma_id)[0], 404)
+            self.assertEqual(self.req("GET", "/api/p/" + "0" * 32)[0], 404)
+            self.assertEqual(self.req("GET", "/api/p/" + token[:31])[0], 404)
+
+            # People switched off, or the link stopped: it doesn't work any more
+            cfg["face_people"] = False
+            self.assertEqual(self.req("GET", "/api/p/" + token)[0], 404)
+            cfg["face_people"] = True
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.assertEqual(act(action="unshare", id=ma_id)[0], 200)
+            self.assertEqual(self.req("GET", "/api/p/" + token)[0], 404)
+            self.assertEqual(self.req("GET", "/p/%s/%s" % (token, p1))[0], 404)
+            again = act(action="share", id=ma_id)[1]["token"]
+            self.assertNotEqual(again, token)
+            self.assertEqual(app.FaceIndex(store.root).shares, {ma_id: again})  # kept across a restart
+
+            # Renamed into another person: the link follows; removing the name ends it
+            baba_id = next(p["id"] for p in self.req("GET", "/api/people")[1]["people"] if p["name"] == "Baba")
+            self.assertEqual(act(action="rename", id=ma_id, name="baba")[1]["id"], baba_id)
+            self.assertEqual(self.req("GET", "/api/p/" + again)[1]["person"], "Baba")
+            act(action="remove", id=baba_id)
+            self.assertEqual(self.req("GET", "/api/p/" + again)[0], 404)
+            self.assertEqual(store.faceidx.shares, {})
+
+            # Videos are read only while People is on: Find me never shows them
+            store.faceidx.read.discard(v1)
+            ids = [w.get("id") for w in store.faces_wanted(limit=10000, videos=False)[0]]
+            self.assertNotIn(v1, ids)
+            self.assertIn(v1, [w.get("id") for w in store.faces_wanted(limit=10000)[0]])
+            with store.faceidx.lock:
+                store.faceidx.read.add(v1)
+                store.faceidx.leases.clear()
+
+            # A Find me guest as a person: their link never shows what Find me leaves out
+            tok = "share-phone-mitu-0123456789"
+            owner = hashlib.sha256(tok.encode()).hexdigest()
+            cfg["face_search"] = True
+            p4 = self.upload(jpeg_with_exif("2026:12:14 18:00:00"), name="S4.jpg", guest="Mitu", token=tok)
+            self.move([p4], "approved")
+            with store.faceidx.lock:
+                store.faceidx.guests[owner] = {"d": {"front": packed(ma)}, "r": {}, "notme": []}
+                store.faceidx._set_descriptors(owner)
+            self.assertIn(v1, store.faceidx.match[owner])  # the video matches ...
+            self.as_guest()
+            found = self.req("GET", "/api/mine", headers={"X-Guest-Token": tok})[1]["find"]["found"]
+            self.assertEqual([f["id"] for f in found], [p1])  # ... but Find me shows photos only
+            self.assertEqual(act(action="share", id="f" + owner)[0], 404)  # phones can't share
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            st, r = act(action="share", id="f" + owner)
+            self.assertEqual(st, 200, r)
+            link = r["token"]
+            self.assertEqual([i["id"] for i in self.req("GET", "/api/p/" + link)[1]["items"]], [v1, p1])
+            self.assertEqual(self.post("/api/items/update", {"ids": [p1], "nofind": True})[0], 200)
+            self.as_guest()
+            self.assertEqual([i["id"] for i in self.req("GET", "/api/p/" + link)[1]["items"]], [v1])
+            self.assertEqual(self.req("GET", "/p/%s/%s?dl=1" % (link, p1))[0], 404)
+            app.Handler.is_laptop = REAL_IS_LAPTOP
+            self.post("/api/items/update", {"ids": [p1], "nofind": False})
+            self.assertEqual(len(self.req("GET", "/api/p/" + link)[1]["items"]), 2)
+
+            # The guest forgets their face: their link ends for good, even if they come back
+            store.faceidx.forget(owner)
+            self.assertNotIn("f" + owner, store.faceidx.shares)
+            self.assertNotIn("f" + owner, app.FaceIndex(store.root).shares)
+            with store.faceidx.lock:
+                store.faceidx.guests[owner] = {"d": {"front": packed(ma)}, "r": {}, "notme": []}
+                store.faceidx._set_descriptors(owner)
+            self.assertEqual(self.req("GET", "/api/p/" + link)[0], 404)
         finally:
             app.Handler.is_laptop = REAL_IS_LAPTOP
             cfg.update(face_people=False, face_search=False)

@@ -8,7 +8,10 @@
  *  - a guest's selfie (queued oldest first: someone is waiting on their phone): the
  *    largest face's 128-number descriptor, with how big it is and whether anyone else is
  *    as close, goes to POST /api/selfie/<id>; the server judges it and deletes the selfie;
- *  - a photo: every face's box and descriptor go to POST /api/faces/<sha>.
+ *  - a photo: every face's box and descriptor go to POST /api/faces/<sha>;
+ *  - a video: VIDEO_FRAMES frames (the one its preview shows, about 1 s in, and others
+ *    spread through it). A face seen in several frames is kept once, where it is largest;
+ *    its box gets a fifth number, the second it was seen at, so the Library can cut it out.
  * Photos are read at up to 1280 px, so faces in group shots are found. Faces smaller
  * than MIN_FACE px are left out: their descriptors match the wrong people too easily.
  *
@@ -28,6 +31,9 @@
   var MIN_FACE = 40;      // px at that size
   var MIN_SCORE = 0.6;    // detector confidence
   var TIMEOUT = 60000;    // per item; the first one also warms the model up
+  var VIDEO_FRAMES = 6;   // frames read through a video
+  var SAME = 0.42;        // one face in two frames of a video (the server's PEOPLE_SAME)
+  var MAX_FACES = 60;     // the server's FACES_PER_PHOTO
   var model = null, busy = false, timer = null;
   function later(ms) { clearTimeout(timer); timer = setTimeout(round, ms); }
 
@@ -75,6 +81,45 @@
     return withTimeout(p, function () { img.onload = img.onerror = null; img.removeAttribute("src"); });
   }
 
+  // Frames of a video on canvases at up to EDGE px: [{c, t}], t the second each was at.
+  function frames(url) {
+    var v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto";
+    var p = new Promise(function (resolve, reject) {
+      var out = [], times = null;
+      function plan() {
+        var d = isFinite(v.duration) ? v.duration : 0;
+        times = [Math.max(0.01, Math.min(1, d / 2))];  // where thumbs.js takes the preview
+        for (var k = 1; k < VIDEO_FRAMES; k++) {
+          var at = d * k / VIDEO_FRAMES;
+          if (at - times[times.length - 1] > 0.5) times.push(at);
+        }
+        v.currentTime = times.shift();
+      }
+      v.onerror = function () { reject(new Error("decode")); };
+      v.onloadedmetadata = function () {
+        if (isFinite(v.duration)) plan();
+        else v.currentTime = 1e9;  // a WebM with no length in its header: seeking to the end finds it
+      };
+      v.onseeked = function () {
+        if (!times) return plan();
+        var w = v.videoWidth, h = v.videoHeight;
+        if (!w || !h) return reject(new Error("decode"));  // sound only: e.g. HEVC this browser can't play
+        var k = Math.min(1, EDGE / Math.max(w, h)), c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+        out.push({ c: c, t: Math.round(v.currentTime * 100) / 100 });
+        if (times.length) v.currentTime = times.shift(); else resolve(out);
+      };
+    });
+    v.src = url;
+    return withTimeout(p, function () {
+      v.onloadedmetadata = v.onseeked = v.onerror = null; v.removeAttribute("src"); v.load();
+    });
+  }
+
+  function dist(a, b) { var s = 0; for (var i = 0; i < a.length; i++) { var x = a[i] - b[i]; s += x * x; } return Math.sqrt(s); }
+
   function faces(f, canvas) {
     return f.detectAllFaces(canvas, new f.SsdMobilenetv1Options({ minConfidence: MIN_SCORE, maxResults: 60 }))
       .withFaceLandmarks().withFaceDescriptors().then(function (found) {
@@ -109,6 +154,34 @@
     });
   }
 
+  function readVideo(f, it) {
+    return frames(it.url).then(function (list) {
+      var kept = [], chain = Promise.resolve();  // one per face: the largest sighting
+      list.forEach(function (fr) {
+        chain = chain.then(function () {
+          return faces(f, fr.c).then(function (found) {
+            found.forEach(function (x) {
+              var e = { x: x, t: fr.t, w: fr.c.width, h: fr.c.height }, same = -1;
+              for (var i = 0; i < kept.length && same < 0; i++) if (dist(kept[i].x.descriptor, x.descriptor) < SAME) same = i;
+              if (same < 0) kept.push(e);
+              else if (x.detection.box.area > kept[same].x.detection.box.area) kept[same] = e;
+            });
+          });
+        });
+      });
+      return chain.then(function () {
+        kept.sort(function (a, b) { return b.x.detection.box.area - a.x.detection.box.area; });
+        return post("/api/faces/" + it.id, { faces: kept.slice(0, MAX_FACES).map(function (e) {
+          var b = e.x.detection.box;
+          return { b: [unit(b.x / e.w), unit(b.y / e.h), unit(b.width / e.w), unit(b.height / e.h), e.t],
+                   d: packed(e.x.descriptor) };
+        }) });
+      });
+    }, function (e) {
+      if (e.message === "decode" && !leaving) return post("/api/faces/" + it.id, { failed: true });
+    });
+  }
+
   function readSelfie(f, it) {
     return picture(it.url).then(function (c) {
       return faces(f, c).then(function (found) {
@@ -137,7 +210,9 @@
       return ready().then(function (f) {
         var chain = Promise.resolve();
         items.forEach(function (it) {
-          chain = chain.then(function () { return (it.selfie ? readSelfie(f, it) : readPhoto(f, it)); }).catch(function () {});
+          chain = chain.then(function () {
+            return it.selfie ? readSelfie(f, it) : it.kind === "video" ? readVideo(f, it) : readPhoto(f, it);
+          }).catch(function () {});
         });
         return chain.then(function () { return items.length; });
       });
