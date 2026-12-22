@@ -695,7 +695,7 @@
     $("expInfo").textContent = "Copies " + plural(n, "item") + " into a new folder under albums, in the order they were taken, with a page that opens them in any browser. The originals stay where they are.";
     $("expName").value = suggestName();
     var who = {};
-    Object.keys(state.picked).forEach(function (id) { var it = state.cache[id]; if (it) who[(it.guest || "").trim().toLowerCase() || " "] = 1; });
+    Object.keys(state.picked).forEach(function (id) { var it = state.cache[id]; if (it) who[(it.guest || "").trim().toLowerCase() || "\u0000"] = 1; });
     var g = Object.keys(who).length;
     $("expGuests").textContent = "Each guest’s photos in their own folder" + (g > 1 ? " (" + g + " guests here)" : "") + ", ready to send them after the wedding. Photos without a name go in “No name”.";
     $("exportDlg").showModal(); $("expName").select();
