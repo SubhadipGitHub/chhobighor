@@ -125,14 +125,25 @@
   .pcard .guess{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px}
   .pfoot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;color:var(--muted);font-size:13px}
   .pnone{color:var(--muted);font-size:14px;margin:0}
-  h2.person{align-items:center}
+  h2.person{align-items:center;flex-wrap:wrap}
   h2.person .face{width:44px;height:44px}
-  h2.person .pbtns{margin-left:auto;display:flex;gap:6px}
+  h2.person .pbtns{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px}
   .lbfaces{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--muted);font-size:13px}
   .fchip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:4px 14px 4px 4px;border-radius:999px;border:1px solid rgba(247,241,230,.22);background:transparent;color:var(--shell);font:600 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
   .fchip .face{width:36px;height:36px}
   .fchip.unknown{border-style:dashed;color:var(--marigold)}
   .fchip:focus-visible{outline:2px dashed var(--marigold);outline-offset:3px}
+  .pfind{min-height:36px;width:220px;max-width:100%;padding:0 12px;border-radius:10px;border:1px solid rgba(247,241,230,.25);background:var(--card);color:var(--shell);font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  /* Sharing one person's photos and videos: a copy in a folder, or a link for a phone */
+  dialog.share-dlg{width:min(580px,calc(100vw - 32px))}
+  .sh-part{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:var(--dusk);margin-top:10px}
+  .sh-part > b{font-size:15px}
+  dialog .sh-part p{margin:0}
+  .sh-link{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  .sh-link .gqr{width:150px;height:150px}
+  .sh-link .txt{flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px;font-size:14px;color:var(--muted)}
+  .sh-link .url{font-weight:700;word-break:break-all;color:var(--shell)}
+  .sh-btns{display:flex;flex-wrap:wrap;gap:6px}
   @media (max-width:640px){ .lb-stage{padding:0 8px} .nav{display:none} h1{font-size:26px} }
 </style>
 </head>
@@ -152,6 +163,7 @@
       <button type="button" data-view="people" aria-pressed="false" hidden title="Photos sorted by who’s in them (Settings, card 10)">People</button>
       <button type="button" data-view="loved" aria-pressed="false" hidden title="Photos guests gave a heart in the gallery, most first">♥ Most loved</button>
     </div>
+    <input type="search" class="pfind" id="pFind" placeholder="Find a person…" aria-label="Find a person by name" maxlength="40" hidden>
     <button type="button" class="chip star" id="favOnly" aria-pressed="false">★ Favourites</button>
     <div class="chips" id="events" role="group" aria-label="Filter by event"></div>
     <span class="spacer"></span>
@@ -265,6 +277,21 @@
   </form>
 </dialog>
 
+<dialog id="shareDlg" class="share-dlg" aria-labelledby="shTitle">
+  <h3 id="shTitle">Share</h3>
+  <p id="shInfo"></p>
+  <div class="sh-part">
+    <b>A copy in a folder</b>
+    <p>Copies them into a new folder under albums on this laptop, in the order they were taken, ready for a USB stick or to send later. The originals stay where they are.</p>
+    <div><button class="btn small primary" type="button" id="shCopy" data-icon="folder">Copy to a folder</button></div>
+  </div>
+  <div class="sh-part">
+    <b>On a phone</b>
+    <div id="shLink"></div>
+  </div>
+  <div class="row"><button class="btn" type="button" id="shClose">Close</button></div>
+</dialog>
+
 <script src="/vendor/qrcode.js"></script>
 <script src="/ui.js"></script>
 <script>
@@ -277,7 +304,7 @@
   var CHUNK = 60;
   var state = { view: "moments", fav: false, event: null, etag: null, query: "", data: null, layout: "",
                 cache: {}, sigs: {}, order: [], picked: {}, open: -1, tileEls: {}, tileSig: {},
-                settings: {}, albums: [], events: [], sort: "count" };
+                settings: {}, albums: [], events: [], sort: "count", find: "" };
 
   function fmtDay(iso) {
     var d = new Date(iso); if (isNaN(d)) return "";
@@ -307,7 +334,8 @@
   function query() {
     return "/api/library/sections?view=" + state.view + (state.fav ? "&fav=1" : "") +
       (state.event !== null ? "&event=" + encodeURIComponent(state.event) : "") +
-      (state.view === "people" && state.sort === "name" ? "&sort=name" : "");
+      (state.view === "people" && state.sort === "name" ? "&sort=name" : "") +
+      (state.view === "people" && state.find ? "&q=" + encodeURIComponent(state.find) : "");
   }
   var failed = false;
   function load(force) {
@@ -466,6 +494,7 @@
     empty.hidden = j.shown > 0;
     empty.textContent = !j.total ? "Nothing approved yet. Approve photos on the Review screen, or import them, and they appear here."
       : state.view === "loved" ? "No hearts yet. Once the guest gallery is open, guests can tap ♥ on the photos they love."
+      : state.view === "people" && state.find ? "No one named “" + state.find + "”. Any part of a name works, in any case."
       : state.view === "people" ? (j.people_on ? "No one named yet. Name the faces under “Who’s this?” and their photos gather here, one group per person."
         : "Switch on People in Settings (card 10) to sort the photos by who’s in them.")
       : state.fav ? "No favourites here yet. Hover a photo and tap ★, or press S in the large view." : "Nothing matches this filter.";
@@ -565,6 +594,7 @@
   function summary() {
     document.querySelector('.bar .seg [data-view="loved"]').hidden = !state.data.loved && state.view !== "loved";
     document.querySelector('.bar .seg [data-view="people"]').hidden = !state.data.people_on && state.view !== "people";
+    $("pFind").hidden = state.view !== "people" || !state.data.people_on;
     var j = state.data, fav = j.favourites || 0, goal = j.album_target || 0;
     // The album pick target from Settings: ★ favourites counted against it.
     var album = !goal ? "" : fav === goal ? " · album picks complete (" + goal + ")"
@@ -693,9 +723,19 @@
     b.addEventListener("click", function () {
       if (state.view === b.dataset.view) return;
       state.view = b.dataset.view;
+      $("pFind").hidden = state.view !== "people";
       document.querySelectorAll(".bar .seg button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
       reload(); loadPeople(true);
     });
+  });
+  // Find a person: the People view shows only those whose name has these letters in it.
+  var findTimer = null;
+  $("pFind").addEventListener("input", function () {
+    clearTimeout(findTimer);
+    findTimer = setTimeout(function () {
+      var v = $("pFind").value.replace(/\s+/g, " ").trim();
+      if (v !== state.find) { state.find = v; reload(); }
+    }, 250);
   });
   Array.prototype.forEach.call(document.querySelectorAll("#pSort button"), function (b) {
     b.addEventListener("click", function () {
@@ -717,12 +757,38 @@
     });
     return imgs[id];
   }
+  // A face seen in a video has a fifth number in its box: the second it was at. That
+  // frame is drawn from the video (one at a time: each one opens the video).
+  var frameQ = Promise.resolve();
+  function videoFrame(id, t) {
+    var key = id + "@" + t;
+    if (!imgs[key]) imgs[key] = frameQ = frameQ.catch(function () {}).then(function () {
+      return new Promise(function (resolve, reject) {
+        var v = document.createElement("video"), timer;
+        function done(c) {
+          clearTimeout(timer); v.onloadedmetadata = v.onseeked = v.onerror = null; v.removeAttribute("src"); v.load();
+          if (c) resolve(c); else reject(new Error("frame"));
+        }
+        v.muted = true; v.preload = "auto";
+        v.onloadedmetadata = function () { v.currentTime = t; };
+        v.onseeked = function () {
+          if (!v.videoWidth) return done(null);
+          var c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+          c.getContext("2d").drawImage(v, 0, 0); done(c);
+        };
+        v.onerror = function () { done(null); };
+        timer = setTimeout(function () { done(null); }, 20000);
+        v.src = "/media/" + id;
+      });
+    });
+    return imgs[key];
+  }
   function faceEl(f, size) {
     var c = document.createElement("canvas"), px = Math.round(size * Math.min(2, window.devicePixelRatio || 1));
     c.className = "face"; c.width = c.height = px; c.setAttribute("aria-hidden", "true");
     if (!f) return c;
-    picture(f.id, f.thumb).then(function (im) {
-      var W = im.naturalWidth, H = im.naturalHeight, b = f.b;
+    (f.b && f.b.length > 4 ? videoFrame(f.id, f.b[4]) : picture(f.id, f.thumb)).then(function (im) {
+      var W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, b = f.b;
       var side = Math.min(Math.max(b[2] * W, b[3] * H) * 1.6, W, H);  // the face with a little room around it
       var cx = (b[0] + b[2] / 2) * W, cy = (b[1] + b[3] / 2) * H;
       var sx = Math.max(0, Math.min(W - side, cx - side / 2)), sy = Math.max(0, Math.min(H - side, cy - side / 2));
@@ -732,10 +798,24 @@
   }
   function people(n) { return n === 1 ? "1 person" : n + " people"; }
   function personHeading(g) {
-    var h = heading(g.title, plural(g.count, "photo") + (g.source === "findme" ? " · found with their Find me selfie" : ""));
+    var h = heading(g.title, plural(g.count, "item") + (g.share ? " · shared on phones" : "") +
+      (g.source === "findme" ? " · found with their Find me selfie" : ""));
     h.classList.add("person");
     h.insertBefore(faceEl(g.face, 44), h.firstChild);
     var bs = document.createElement("span"); bs.className = "pbtns";
+    var ids = [];  // the photos and videos they are in: references to the originals, never copies
+    g.sections.forEach(function (s) { ids = ids.concat(s.ids); });
+    var sa = document.createElement("button"); sa.type = "button"; sa.className = "btn small"; sa.textContent = "Select all";
+    sa.title = "Select every photo and video " + g.title + " is in (then star, move or export them)";
+    sa.addEventListener("click", function () {
+      ids.forEach(function (id) { state.picked[id] = 1; }); refreshPicks();
+      UI.toast(plural(ids.length, "item") + " with " + g.title + " selected", { type: "info" });
+    });
+    var sh = document.createElement("button"); sh.type = "button"; sh.className = "btn small" + (g.share ? " primary" : "");
+    sh.innerHTML = UI.icon("qr"); sh.appendChild(document.createTextNode(" Share…"));
+    sh.title = "Copy " + g.title + "’s photos and videos to a folder, or show them on a phone";
+    sh.addEventListener("click", function () { openShare(g, ids); });
+    bs.appendChild(sa); bs.appendChild(sh);
     bs.appendChild(reelLink("/reel?person=" + encodeURIComponent(g.key), g.title));
     h.appendChild(bs);
     if (g.source === "named") {
@@ -760,6 +840,78 @@
     return a;
   }
   function peopleChanged() { loadPeople(true); load(false); if (state.open >= 0) showFaces(state.cache[state.order[state.open]], true); }
+
+  // ---- sharing one person: a copy in albums/, or a secret link a phone on the Wi-Fi opens
+  var shareFor = null, guestBase = "";
+  function count(n) { return n === 1 ? "1 photo or video" : n + " photos and videos"; }
+  function openShare(g, ids) {
+    shareFor = { key: g.key, name: g.title, ids: ids, token: g.share || "" };
+    $("shTitle").textContent = "Share " + g.title + "’s photos";
+    $("shInfo").textContent = count(ids.length) + " with " + g.title + " in them" + (state.fav || state.event !== null ? " (in this filter)" : "") + ".";
+    paintShareLink();
+    $("shareDlg").showModal();
+  }
+  function shareBtn(text, icon, primary) {
+    var b = document.createElement("button"); b.type = "button"; b.className = "btn small" + (primary ? " primary" : "");
+    if (icon) b.innerHTML = UI.icon(icon);
+    b.appendChild(document.createTextNode((icon ? " " : "") + text)); return b;
+  }
+  function paintShareLink() {
+    var box = $("shLink"), s = shareFor; box.innerHTML = "";
+    if (!s) return;
+    if (!s.token) {
+      var p = document.createElement("p");
+      p.textContent = "Make a link that opens just " + s.name + "’s photos and videos on a phone on the wedding Wi-Fi, to look through and save. Only someone with the link can open it, and you can stop it at any time.";
+      var mk = shareBtn("Make a phone link", "qr", true);
+      mk.addEventListener("click", function () {
+        UI.busy(mk, post("/api/people", { action: "share", id: s.key })).then(function (j) {
+          s.token = j.token; paintShareLink(); load(false);
+        }).catch(function () {});
+      });
+      box.appendChild(p); box.appendChild(mk);
+      return;
+    }
+    var url = guestBase ? guestBase + "/p/" + s.token : "";
+    var wrap = document.createElement("div"); wrap.className = "sh-link";
+    if (url) { var qr = document.createElement("div"); qr.className = "gqr"; qr.setAttribute("role", "img"); qr.setAttribute("aria-label", "QR code for " + s.name + "’s photos"); qr.innerHTML = svgFor(url); wrap.appendChild(qr); }
+    var txt = document.createElement("div"); txt.className = "txt";
+    var how = document.createElement("span");
+    how.textContent = url ? "Scan with the phone’s camera (on the wedding Wi-Fi), or open:" : "The laptop has no Wi-Fi address yet. Check the Network page, then open this again.";
+    txt.appendChild(how);
+    if (url) { var u = document.createElement("span"); u.className = "url"; u.textContent = url.replace(/^http:\/\//, ""); txt.appendChild(u); }
+    var note = document.createElement("span");
+    note.textContent = "Anyone with this link on the Wi-Fi can see and save these. Photos of " + s.name + " added later show up too; ones taken off the wall don’t.";
+    txt.appendChild(note);
+    var btns = document.createElement("div"); btns.className = "sh-btns";
+    if (url) {
+      var cp = shareBtn("Copy link", "", false);
+      cp.addEventListener("click", function () {
+        (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { UI.toast("Link copied"); },
+          function () { window.prompt("Copy the link:", url); });
+      });
+      var op = document.createElement("a"); op.className = "btn small"; op.href = "/p/" + s.token; op.target = "_blank"; op.rel = "noopener";
+      op.textContent = "See what they see";
+      btns.appendChild(cp); btns.appendChild(op);
+    }
+    var stop = shareBtn("Stop sharing", "stop", false);
+    stop.addEventListener("click", function () {
+      if (!window.confirm("Stop sharing " + s.name + "’s photos?\n\nThe link and its QR code stop working at once. Sharing again makes a new link.")) return;
+      UI.busy(stop, post("/api/people", { action: "unshare", id: s.key })).then(function () {
+        s.token = ""; paintShareLink(); load(false); UI.toast("Stopped sharing " + s.name + "’s photos");
+      }).catch(function () {});
+    });
+    btns.appendChild(stop); txt.appendChild(btns);
+    wrap.appendChild(txt); box.appendChild(wrap);
+  }
+  $("shClose").addEventListener("click", function () { $("shareDlg").close(); });
+  $("shCopy").addEventListener("click", function () {
+    var s = shareFor; if (!s) return;
+    UI.busy($("shCopy"), post("/api/export", { ids: s.ids, name: s.name, per_guest: false })).then(function (j) {
+      UI.toast("Copied " + plural(j.count, "item") + " to albums/" + j.name,
+               { action: "Open folder", onAction: function () { openFolder({ which: "albums", album: j.name }); } });
+      load(false);
+    }).catch(function () {});
+  });
   function nameGroup(group, name, photo, btn) {
     name = (name || "").trim();
     if (!name) return Promise.resolve();
@@ -789,7 +941,7 @@
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     $("pInfo").textContent = (j.people.length ? people(j.people.length) + " named. " : "") +
-      "Name a face once and every photo with that person is sorted under the name, including ones read later. Faces are read on this laptop while Review or Library is open.";
+      "Name a face once and every photo and video with that person is sorted under the name, including ones read later. Faces are read on this laptop while Review or Library is open.";
     strip.innerHTML = "";
     if (!j.unnamed.length) {
       var none = document.createElement("p"); none.className = "pnone";
@@ -841,14 +993,14 @@
   var faceAsk = 0;
   function showFaces(it, refresh) {
     var box = $("lbFaces");
-    if (!it || !(state.data || {}).people_on || it.kind === "video") { box.hidden = true; box.dataset.id = ""; return; }
+    if (!it || !(state.data || {}).people_on) { box.hidden = true; box.dataset.id = ""; return; }
     if (box.dataset.id === it.id && !refresh) return;
     box.dataset.id = it.id;
     var n = ++faceAsk;
     UI.api("/api/people/photo?id=" + it.id, undefined, { quiet: true }).then(function (j) {
       if (n !== faceAsk) return;
       box.innerHTML = ""; box.hidden = !j.faces.length;
-      var lbl = document.createElement("span"); lbl.textContent = "In this photo:"; box.appendChild(lbl);
+      var lbl = document.createElement("span"); lbl.textContent = it.kind === "video" ? "In this video:" : "In this photo:"; box.appendChild(lbl);
       j.faces.forEach(function (f) {
         var b = document.createElement("button"); b.type = "button"; b.className = "fchip" + (f.person ? "" : " unknown");
         b.appendChild(faceEl({ id: it.id, b: f.b, thumb: f.thumb }, 36));
@@ -1048,7 +1200,8 @@
   });
   function net() {
     fetch("/api/net", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (n) {
-      var url = n.guest_url ? n.guest_url.replace(/\/$/, "") + "/gallery" : "";
+      guestBase = n.guest_url ? n.guest_url.replace(/\/$/, "") : "";
+      var url = guestBase ? guestBase + "/gallery" : "";
       if (url !== galleryUrl) {
         galleryUrl = url; $("gUrl").textContent = url.replace(/^http:\/\//, "");
         $("gQr").innerHTML = url ? svgFor(url) : "";

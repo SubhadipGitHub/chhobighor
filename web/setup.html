@@ -497,8 +497,8 @@
     function line(text, cls) { var p = document.createElement("div"); if (cls) p.className = cls; p.textContent = text; box.appendChild(p); }
     if (!faceOn(saved) || !st) { line("Save settings to start reading faces."); return; }
     var done = Math.min(st.read + st.failed, st.photos);
-    line(done >= st.photos ? "Faces read in all " + st.photos + " photos (" + st.faces + " faces)." :
-         "Faces read in " + done + " of " + st.photos + " photos so far (" + st.faces + " faces). Keep Review or Library open on this laptop until it’s done.",
+    line(done >= st.photos ? "Faces read in all " + st.photos + " photos and videos (" + st.faces + " faces)." :
+         "Faces read in " + done + " of " + st.photos + " photos and videos so far (" + st.faces + " faces). Keep Review or Library open on this laptop until it’s done.",
          done >= st.photos ? "ok" : "");
     if (st.failed) line(st.failed + " couldn’t be read by this browser (HEIC, for example).");
     if (saved.face_search) line(st.guests ? st.guests + (st.guests === 1 ? " guest has" : " guests have") + " used Find me." : "No guest has used Find me yet.");

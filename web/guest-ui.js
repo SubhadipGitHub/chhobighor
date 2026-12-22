@@ -2,7 +2,7 @@
  * tour and the help sheet, shared by the guests' phone pages (send, My photos,
  * gallery). Load after i18n.js and device.js; style is in brand.css (body.g).
  *
- * A page calls GUI.start("send" | "mine" | "find" | "gallery", function (info) {...}): the
+ * A page calls GUI.start("send" | "mine" | "find" | "gallery" | "person", function (info) {...}): the
  * shell fetches /api/info once, sets the couple's default language, draws itself,
  * hands the page the info, and shows the tour on a phone's first visit.
  *
@@ -156,7 +156,8 @@
 
   // ---- the first-visit tour: hello and language, name, how it works, Find me
   function tour(force) {
-    if (tourBox || (!force && store(TOUR_KEY))) return;
+    // Not on a person's link (/p/...): whoever opens it came to see their photos, not to send.
+    if (tourBox || (!force && (store(TOUR_KEY) || page === "person"))) return;
     var steps = ["hello", "name", "how"].concat(info.find_me ? ["find"] : []), i = 0;
     tourBox = document.createElement("div"); tourBox.className = "g-onb";
     tourBox.setAttribute("role", "dialog"); tourBox.setAttribute("aria-modal", "true");

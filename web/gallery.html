@@ -122,7 +122,12 @@
   var t = I18N.t;
   var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   var state = { items: [], event: null, shown: [], open: -1, sig: "", zipMax: 500, couple: "", off: false, unreachable: false, liked: {},
-                date: "", cover: "" };
+                date: "", cover: "", person: "", gone: false };
+  // At /p/<token> this page shows one person's photos and videos: a link the couple shared
+  // from the Library's People view. No hearts there; the link can be stopped at any time.
+  var SHARE = (location.pathname.match(/^\/p\/([0-9a-f]{32})\/?$/) || [])[1] || "";
+  var API = SHARE ? "/api/p/" + SHARE : "/api/gallery", BASE = SHARE ? "/p/" + SHARE + "/" : "/g/";
+  if (SHARE) $("vLike").hidden = true;
 
   function fmtWhen(iso) {
     var d = new Date(iso); if (isNaN(d)) return "";
@@ -152,8 +157,16 @@
 
   function load() {
     // no-cache: the server answers 304 when nothing changed, which saves the phones' Wi-Fi
-    fetch("/api/gallery", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
-      state.couple = j.couple || ""; state.unreachable = false;
+    fetch(API, { cache: "no-cache" }).then(function (r) {
+      if (SHARE && r.status === 404) return { gone: true };
+      return r.json();
+    }).then(function (j) {
+      state.unreachable = false;
+      if (j.gone) {
+        state.items = []; state.sig = "gone"; state.gone = true; closeViewer();
+        return paint();
+      }
+      state.couple = j.couple || ""; state.person = j.person || ""; state.gone = false;
       look(j);
       if (!j.enabled) {
         state.items = []; state.sig = "off"; state.off = true; closeViewer();
@@ -174,14 +187,20 @@
 
   // Everything with words in it, in the current language. Runs again on a language switch.
   function paintHead() {
-    $("title").textContent = state.couple ? t("gallery_of", { couple: state.couple }) : t("gallery_default");
-    document.title = t("gallery_title") + " · " + (state.couple || "Chhobighor");
+    $("title").textContent = state.person ? t("p_title", { name: state.person })
+      : state.couple ? t("gallery_of", { couple: state.couple }) : t("gallery_default");
+    document.title = (state.person ? t("p_title", { name: state.person }) : t("gallery_title")) + " · " + (state.couple || "Chhobighor");
     $("date").textContent = state.date ? fmtDate(state.date) : "";
     $("date").hidden = !state.date;
   }
   function paint() {
     paintHead();
     if (state.unreachable) return notice(t("g_unreachable_title"), t("g_unreachable_text"));
+    if (state.gone) {
+      $("sub").textContent = "";
+      $("events").innerHTML = ""; $("tools").innerHTML = ""; $("grid").innerHTML = "";
+      return notice(t("p_gone_title"), t("p_gone_text"));
+    }
     if (state.off) {
       $("sub").textContent = t("g_off_sub");
       $("events").innerHTML = ""; $("tools").innerHTML = ""; $("grid").innerHTML = "";
@@ -217,7 +236,7 @@
     var tools = $("tools"); tools.innerHTML = "";
     if (photos.length > 1 && bytes <= state.zipMax * 1048576) {
       var a = document.createElement("a");
-      a.href = "/g/zip" + (state.event === null ? "" : "?event=" + encodeURIComponent(state.event));
+      a.href = BASE + "zip" + (state.event === null ? "" : "?event=" + encodeURIComponent(state.event));
       a.textContent = t("g_save_all", { n: photos.length, size: fmtMb(bytes) });
       tools.appendChild(a);
       if (IOS) tools.appendChild(document.createTextNode(" " + t("g_ios_zip")));
@@ -230,7 +249,7 @@
       t.setAttribute("aria-label", I18N.t(it.kind === "video" ? "g_video_by" : "g_photo_by", { who: it.guest || I18N.t("g_a_guest") }) + (it.event ? ", " + it.event : ""));
       if (it.thumb || (it.kind === "photo" && showable(it))) {
         var img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.alt = "";
-        img.src = it.thumb ? "/g/" + it.id + "/thumb" : "/g/" + it.id;
+        img.src = it.thumb ? BASE + it.id + "/thumb" : BASE + it.id;
         img.onerror = function () { img.remove(); ph(t, I18N.t("thumb_photo")); };
         t.appendChild(img);
       } else {
@@ -261,15 +280,15 @@
     if (keep && v.dataset.id === it.id) { state.open = i; pos(); return; }
     state.open = i; v.dataset.id = it.id; clearStage();
     var el;
-    if (it.kind === "video") { el = document.createElement("video"); el.controls = true; el.playsInline = true; el.preload = "metadata"; el.src = "/g/" + it.id; }
+    if (it.kind === "video") { el = document.createElement("video"); el.controls = true; el.playsInline = true; el.preload = "metadata"; el.src = BASE + it.id; }
     else if (!showable(it)) { el = document.createElement("div"); el.className = "nope"; el.textContent = t("g_cant_show"); }
-    else { el = document.createElement("img"); el.alt = t("g_photo_by", { who: it.guest || t("g_a_guest") }); el.src = "/g/" + it.id; }
+    else { el = document.createElement("img"); el.alt = t("g_photo_by", { who: it.guest || t("g_a_guest") }); el.src = BASE + it.id; }
     $("stage").appendChild(el);
     $("vWho").innerHTML = "";
     var b = document.createElement("b"); b.textContent = it.guest || it.event || "";
     var s = document.createElement("span"); s.textContent = [it.guest ? it.event : "", fmtWhen(it.taken_at)].filter(Boolean).join(" · ");
     $("vWho").appendChild(b); $("vWho").appendChild(s);
-    $("vSave").href = "/g/" + it.id + "?dl=1";
+    $("vSave").href = BASE + it.id + "?dl=1";
     $("vSave").textContent = it.kind === "video" ? (it.size ? t("g_save_video_size", { size: fmtMb(it.size) }) : t("g_save_video")) : t("g_save_photo");
     $("vHint").textContent = IOS && it.kind === "photo" ? t("g_ios_tip") : "";
     likeButton(it);
@@ -330,7 +349,7 @@
   });
 
   I18N.onChange(function () { if (state.open >= 0) $("viewer").dataset.id = ""; paint(); });
-  GUI.start("gallery");
+  GUI.start(SHARE ? "person" : "gallery");
   load();
   setInterval(function () { if (!document.hidden && !$("viewer").classList.contains("show")) load(); }, 20000);
 })();
