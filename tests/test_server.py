@@ -2521,7 +2521,7 @@ class ServerTest(unittest.TestCase):
                 self.assertEqual(send(**dict({"data": b"tiny"}, **bad))[0], 400, bad)
             self.as_guest()
             self.assertEqual(self.req("GET", "/reel")[0], 404)
-            self.assertEqual(send()[0], 404)
+            self.assertEqual(send(data=b"tiny")[0], 404)  # tiny, as above: refused unread
         finally:
             app.Handler.is_laptop = REAL_IS_LAPTOP
             shutil.rmtree(os.path.join(self.store.root, "albums", "Riya _ Arun highlights"), ignore_errors=True)
