@@ -371,7 +371,7 @@
       g_tabs: "পাতা",
       tab_send: "পাঠান",
       tab_mine: "আমার ছবি",
-      tab_find: "আমাকে খুঁজুন",
+      tab_find: "আমায় খুঁজুন",
       tab_gallery: "গ্যালারি",
       p_name: "আপনার নাম",
       p_name_ph: "যেমন রিয়া",
