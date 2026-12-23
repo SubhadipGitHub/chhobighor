@@ -75,7 +75,20 @@
       return '<a href="' + tb[1] + '"' + (tb[0] === here ? ' aria-current="page"' : "") + ">" + icon(tb[2]) + "<span>" + esc(t(tb[3])) + "</span></a>";
     }).join("");
     $("gNav").setAttribute("aria-label", t("g_tabs"));
+    fitNav();
   }
+  // A label too wide for its tab (a long translation on a 320 px phone, or a wider phone
+  // font) is set a little smaller instead of wrapping onto a second line, which pushed its
+  // icon out of line with the others. Below 10 px it is cut with "…" (brand.css).
+  function fitNav() {
+    Array.prototype.forEach.call($("gNav").querySelectorAll("a > span"), function (s) {
+      s.style.fontSize = s.style.height = s.style.lineHeight = "";
+      var size = parseFloat(getComputedStyle(s).fontSize) || 12.5, h = s.offsetHeight;
+      while (s.scrollWidth > s.clientWidth + 1 && size > 10) { size -= 0.5; s.style.fontSize = size + "px"; }
+      if (s.style.fontSize) s.style.height = s.style.lineHeight = h + "px";  // same height: the icons stay level
+    });
+  }
+  window.addEventListener("resize", function () { if ($("gNav")) fitNav(); });
 
   // ---- sheets (help, profile)
   function sheet(html, onClose) {
