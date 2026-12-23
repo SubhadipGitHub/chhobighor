@@ -21,11 +21,11 @@ There is no PRD in the repo. The user approved this staged plan on 2026-11-27, o
 ```
 python chhobighor.py                       # start; opens http://localhost:8080/ in the browser
 python chhobighor.py --port 8090 --folder D:\path --no-browser --verbose --config other.json
-python -m unittest discover -s tests -v    # all tests (125, about 35 s; PageScriptTest needs Node.js, else skipped)
+python -m unittest discover -s tests -v    # all tests (126, about 35 s; PageScriptTest needs Node.js, else skipped)
 python -m unittest tests.test_server.ServerTest.test_resume_after_wrong_offset   # one test
 build_windows.bat                          # optional PyInstaller one-file exe -> dist\Chhobighor.exe (about 17 MB, 36 s; tested 2026-12-09, see Tests)
 build_mac.command                          # the same on a Mac -> dist/Chhobighor (PyInstaller in build/venv; finds Python 3.10+)
-python tools/smoke_build.py dist/Chhobighor.exe --version 1.0.0   # test a build from an empty folder (any OS; stdlib)
+python tools/smoke_build.py dist/Chhobighor.exe --version 1.0.0   # test a build from an empty folder (any OS; stdlib; exits 2 if the port is busy, always stops the whole app)
 python tools/webkit_laptop.py http://127.0.0.1:8197 out/          # laptop screens in WebKit (needs Playwright)
 ```
 
@@ -223,7 +223,7 @@ python tools/webkit_laptop.py http://127.0.0.1:8197 out/          # laptop scree
   - A phone is "welcomed" (`app["welcomed"]`, keyed by client IP, for `WELCOME_HOURS`) when it loads `/` or `/send`, or posts `/api/welcome`. The welcome page alone doesn't count.
   - `do_HEAD` exists only for these checks.
   - `welcome.html` detects Android's system sign-in WebView (`; wv)` in the user agent), which has no file chooser (AOSP CaptivePortalLogin doesn't implement `onShowFileChooser`). It then shows Continue plus "open Chrome" instead of Send. `guest.html` shows a similar note in any Android WebView.
-- **Networking.** `local_ipv4s()` collects private IPv4s (socket tricks plus `ipconfig`/`ip`/`ifconfig`) and ranks them. Windows Mobile Hotspot `192.168.137.1` ranks first, then phone-hotspot ranges, then LAN. `network_mode()` labels the result. `start_server()` binds `0.0.0.0` on the first free port from `port` to `port+5`, with `_HttpServer` (threads; `handle_error()` drops `ConnectionError`/`TimeoutError` silently, since phones leave mid-request all the time and a traceback per phone looks like a crash in the console, and prints anything else).
+- **Networking.** `local_ipv4s()` collects private IPv4s (socket tricks plus `ipconfig`/`ip`/`ifconfig`) and ranks them. Windows Mobile Hotspot `192.168.137.1` ranks first, then phone-hotspot ranges, then LAN. `network_mode()` labels the result. `start_server()` binds `0.0.0.0` on the first free port from `port` to `port+5`, with `_HttpServer` (no `SO_REUSEADDR` on Windows, `allow_reuse_address`: there it let a second copy of the app bind a port already listening, so both answered on it; now the second copy moves on; threads; `handle_error()` drops `ConnectionError`/`TimeoutError` silently, since phones leave mid-request all the time and a traceback per phone looks like a crash in the console, and prints anything else).
 
 ## Web pages (`web/`)
 

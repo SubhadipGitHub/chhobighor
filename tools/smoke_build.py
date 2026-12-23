@@ -4,7 +4,9 @@ laptop and by a phone, then stopped.
 
     python tools/smoke_build.py dist/Chhobighor --dir /tmp/app --version 1.0.0
 
-Standard library only. Exits 1 if any check fails. Leaves the folder (with its
+Standard library only. Exits 1 if any check fails, 2 if something already answers on
+the port (an app left running would be tested instead of this build). Always stops the
+app and everything it started, even after a failure. Leaves the folder (with its
 config.json and data) in --dir, so a browser test can start the app there again.
 """
 import argparse
@@ -38,6 +40,32 @@ def request(host, port, method, path, body=None, headers=None):
     return r.status, {k.lower(): v for k, v in r.getheaders()}, data
 
 
+def answers(port):
+    """Is something listening on this port of the laptop?"""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+def stop_tree(proc):
+    """Stop the app and everything it started. A one-file build is a launcher that starts
+    the app itself as a child process: stopping only the launcher (Popen.terminate() on
+    Windows) left the app running, still listening on the port, for the next run to find."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # its own session: the launcher and the app
+        except OSError:
+            pass  # already gone
+    try:
+        proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("exe")
@@ -45,6 +73,10 @@ def main():
     ap.add_argument("--version", help="the version the app should report")
     ap.add_argument("--port", type=int, default=8197)
     args = ap.parse_args()
+    if answers(args.port):
+        print("FAIL  something already answers on port %d: an app left running? Stop it first "
+              "(on Windows, look for Chhobighor.exe in Task Manager)." % args.port, flush=True)
+        sys.exit(2)
 
     home = args.dir or tempfile.mkdtemp(prefix="chhobighor-build-")
     shutil.rmtree(home, ignore_errors=True)
@@ -59,6 +91,19 @@ def main():
     t0 = time.time()
     proc = subprocess.Popen([exe, "--port", str(args.port), "--no-browser", "--no-port80"], cwd=elsewhere,
                             stdout=log, stderr=subprocess.STDOUT, **kw)
+    try:
+        run(args, proc, home, log, log_path, t0)
+    finally:
+        stop_tree(proc)  # whatever happened: never leave it running
+        if not log.closed:
+            log.close()
+    time.sleep(0.5)
+    check("stopped: nothing left on port %d" % args.port, not answers(args.port))
+    print("%d checks failed" % len(failures) if failures else "all checks passed", flush=True)
+    sys.exit(1 if failures else 0)
+
+
+def run(args, proc, home, log, log_path, t0):
     port = args.port
     status = None
     while time.time() - t0 < 90:  # a one-file build unpacks itself first
@@ -73,7 +118,7 @@ def main():
     if status is None:
         log.close()
         print(open(log_path).read())
-        sys.exit(1)
+        return
     if args.version:
         check("reports version " + args.version, status["version"] == args.version, status["version"])
 
@@ -161,8 +206,7 @@ def main():
         check("Ctrl+C stops it cleanly", code == 0, code)
         check("its index is saved on the way out", os.path.exists(os.path.join(data, ".index.json")))
     else:  # Ctrl+C can't be sent to a console from here: see CLAUDE.md for the console test
-        proc.terminate()
-        proc.wait(timeout=20)
+        stop_tree(proc)
     log.close()
     console = open(log_path, encoding="utf-8", errors="replace").read()
     if os.name != "nt":
@@ -170,8 +214,6 @@ def main():
             check("console shows " + repr(line.strip()), line.strip() in console)
         check("no tracebacks in the console", "Traceback" not in console)
     print("\n--- console ---\n" + console.strip() + "\n---------------", flush=True)
-    print("%d checks failed" % len(failures) if failures else "all checks passed", flush=True)
-    sys.exit(1 if failures else 0)
 
 
 if __name__ == "__main__":

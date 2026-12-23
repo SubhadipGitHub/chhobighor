@@ -2521,7 +2521,7 @@ class ServerTest(unittest.TestCase):
                 self.assertEqual(send(**dict({"data": b"tiny"}, **bad))[0], 400, bad)
             self.as_guest()
             self.assertEqual(self.req("GET", "/reel")[0], 404)
-            self.assertEqual(send()[0], 404)
+            self.assertEqual(send(data=b"tiny")[0], 404)  # tiny, as above: refused unread
         finally:
             app.Handler.is_laptop = REAL_IS_LAPTOP
             shutil.rmtree(os.path.join(self.store.root, "albums", "Riya _ Arun highlights"), ignore_errors=True)
@@ -2618,6 +2618,24 @@ class ServerTest(unittest.TestCase):
 
 class ExtraPortTest(unittest.TestCase):
     """The second listener (port 80 in real use) serves the same app, best effort."""
+
+    def test_a_second_copy_never_shares_the_port(self):
+        # On Windows, SO_REUSEADDR let a second copy bind a port the first was listening on,
+        # so phones reached either copy. The second copy must move to the next port instead,
+        # and its extra listener must report a port in use as busy.
+        tmp = tempfile.mkdtemp(prefix="chg-twice-")
+        srv, a = app.start_server(dict(app.DEFAULT_CONFIG), 18940, os.path.join(tmp, "d"))
+        try:
+            srv2, b = app.start_server(dict(app.DEFAULT_CONFIG), 18940, os.path.join(tmp, "e"), extra_port=18940)
+            try:
+                self.assertEqual(a["port"], 18940)
+                self.assertEqual(b["port"], 18941)
+                self.assertTrue(b["port80"].startswith("Port 18940 is busy"), b["port80"])
+            finally:
+                srv2.server_close()
+        finally:
+            srv.server_close()
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_extra_port_serves_and_busy_port_is_reported(self):
         tmp = tempfile.mkdtemp(prefix="chg-extra-")

@@ -1953,8 +1953,15 @@ class _HttpServer(ThreadingHTTPServer):
     """The web server. Phones drop connections all the time (Wi-Fi lost, screen
     locked, tab closed); Python prints a full traceback for each, which in the
     laptop's console window looks like the app crashing. Those are left out: any
-    other error is still printed."""
+    other error is still printed.
+
+    On Windows, SO_REUSEADDR (HTTPServer's default) lets a second program bind a port
+    that is already listening, so a second copy of the app (the exe double-clicked twice)
+    would share the port instead of start_server() moving to the next one, and phones
+    would reach either copy. It is kept elsewhere: there it only lets a restart reuse
+    the port at once."""
     daemon_threads = True
+    allow_reuse_address = os.name != "nt"
 
     def server_bind(self):
         # HTTPServer.server_bind() looks up this computer's full name (socket.getfqdn)
